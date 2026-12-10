@@ -42,14 +42,15 @@ function harness({ phone = true, storage = new Map(), blobData = new Map(), serv
     scrollIntoView(options) { this.scrolled = true; (this.scrollCalls ||= []).push(clone(options)); }
   }
   const calls = [], timers = new Map(), events = new Map(), urls = [], revoked = [], connection = [], notices = []; let timerId = 0, panel, authCount = 0, failOnce = "", pendingResponse = null;
-  const root = new Element(), document = { hidden: false, activeElement: null, createElement: tag => new Element(tag), addEventListener(name, handler) { events.set(name, handler); } };
+  const root = new Element(), document = { documentElement: { lang: "zh-CN" }, hidden: false, activeElement: null, createElement: tag => new Element(tag), addEventListener(name, handler) { events.set(name, handler); } };
   class BrowserURL extends URL { static createObjectURL(file) { const url = `blob:${urls.length}`; urls.push({ file, url }); return url; } static revokeObjectURL(url) { revoked.push(url); } }
-  const runtime = { document, navigator: {}, URL: BrowserURL, URLSearchParams, AbortController, FormData, File, Blob, TypeError, TextEncoder, localStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) }, window: { isSecureContext: secure, location: { href: "http://fixture.test/mobile.html" }, setTimeout(fn, delay) { const id = ++timerId; timers.set(id, { fn, delay }); return id; }, clearTimeout(id) { timers.delete(id); } }, async fetch(url, options) {
+  const runtime = { document, navigator: {}, URL: BrowserURL, URLSearchParams, AbortController, FormData, File, Blob, TypeError, TextEncoder, localStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) }, window: { isSecureContext: secure, location: { href: "http://fixture.test/mobile.html" }, innerWidth: 960, innerHeight: 720, addEventListener() {}, setTimeout(fn, delay) { const id = ++timerId; timers.set(id, { fn, delay }); return id; }, clearTimeout(id) { timers.delete(id); } }, async fetch(url, options) {
     const path = url.slice(server.base.length + 1).split("?")[0], data = options.body instanceof FormData ? options.body : options.body ? JSON.parse(options.body) : null, call = { url, options, path, data }; calls.push(call);
     if (pendingResponse?.path === path) { const waiting = pendingResponse; pendingResponse = null; return waiting.promise; }
     const result = backend(path, data, new URLSearchParams(url.split("?")[1] || "")); if (failOnce === path) { failOnce = ""; throw new TypeError("Lost response after acceptance"); } return response(result);
   } };
   function backend(path, data, query) {
+    if (path === "reveal-attachment") return { revealed: true };
     if (data?.context) { assert.deepEqual(Object.keys(data.context).filter(key => !["sourceMessageId", "selectedText", "optionId", "attachmentIds", "referenceIds"].includes(key)), [], "Context must match the backend whitelist."); assert.ok(data.context.attachmentIds.length <= 4, "Backend accepts at most four referenced pictures."); }
     if (data?.action === "result_import") { assert.deepEqual(Object.keys(data.args), ["paths"]); assert.ok(data.args.paths.length >= 1 && data.args.paths.length <= 4); }
     if (path === "config") return server.config;
@@ -126,6 +127,29 @@ const workflowSaved = h => JSON.parse([...h.storage.entries()].find(([key]) => k
 const assertNoExecution = h => assert.equal(h.calls.some(call => ["discuss", "app-work", "submit", "retry"].includes(call.path)), false);
 const filter = process.argv[2] === "--filter" ? new RegExp(process.argv[3] || "", "i") : null;
 async function test(name, run) { if (filter && !filter.test(name)) return; await run(); console.log(`PASS ${name}`); count++; }
+await test("desktop selects the original image attachment by ID and keeps the native preview", async () => {
+  const h = harness({ phone: false }), id = "a".repeat(32), asset = h.server.asset(id);
+  asset.previewUrl = `${asset.url}&preview=1`;
+  h.server.detail.record.primaryAttachmentId = id;
+  h.server.detail.attachments = [asset];
+  h.runtime.document.documentElement.lang = "en";
+  await h.start();
+  const main = h.all("img").find(item => item.parentElement?.className === "workflow-main-image");
+  main.click();
+  const lightbox = h.all("div").find(item => item.className === "workflow-lightbox");
+  assert.equal(lightbox.hidden, false);
+  assert.ok(lightbox.children[1].src.endsWith(`/attachment?id=${id}`));
+  lightbox.children[0].click();
+  const thumbnail = h.all("button").find(item => item.className.includes("workflow-thumbnail"));
+  const menu = h.all("div").find(item => item.className === "workflow-image-menu");
+  menu.bounds = { width: 170, height: 44 };
+  thumbnail.fire("contextmenu", { currentTarget: thumbnail, clientX: 200, clientY: 100 });
+  assert.equal(menu.hidden, false);
+  assert.equal(menu.children[0].textContent, "Reveal in Explorer");
+  await menu.children[0].click();
+  assert.equal(menu.hidden, true);
+  assert.deepEqual(h.calls.filter(call => call.path === "reveal-attachment").map(call => call.data), [{ id }]);
+});
 await test("task Chat modes remain explicit with empty input and one separate send action", async () => {
   const h = harness(), task = addTask(h.server, { body: "" }); h.server.detail.attachments = []; h.server.detail.record.primaryAttachmentId = null; await h.start(); await h.panel.openTask(task);
   const modes = h.all("div").find(item => item.className === "workflow-task-modes"), actions = h.all("div").find(item => item.className === "workflow-compose-actions"), before = h.calls.length;

@@ -213,7 +213,7 @@ class DesktopWorkflowChecks(unittest.TestCase):
         identifier, png = created["record"]["id"], tiny_png()
         body = (f'--{boundary}\r\nContent-Disposition: form-data; name="requestId"\r\n\r\n{uuid.uuid4()}\r\n'
                 f'--{boundary}\r\nContent-Disposition: form-data; name="recordId"\r\n\r\n{identifier}\r\n'
-                f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="fixture.png"\r\n'
+                f'--{boundary}\r\nContent-Disposition: form-data; name="files"; filename="Generated Fixture.png"\r\n'
                 'Content-Type: image/png\r\n\r\n').encode() + png + f"\r\n--{boundary}--\r\n".encode()
         status, uploaded, _ = self.request("/api/workflow/upload", "POST", raw=body, headers={"Content-Type": "multipart/form-data; boundary=" + boundary})
         self.assertEqual(status, 200, uploaded)
@@ -223,6 +223,17 @@ class DesktopWorkflowChecks(unittest.TestCase):
         self.assertEqual(int(headers["Content-Length"]), len(png))
         self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
         self.assertEqual(self.request(url)[1], png)
+        original = self.workflow.attachment(url.split('?', 1)[1])['path']
+        route, request = '/api/workflow/reveal-attachment', {'id': uploaded['attachments'][0]['id']}
+        with patch('workflow_http.reveal_file_in_explorer') as reveal:
+            self.assertEqual(self.request(route, 'POST', request)[:2], (200, {'revealed': True}))
+            reveal.assert_called_once_with(original)
+            reveal.reset_mock()
+            self.assertEqual(self.request(route, 'POST', {**request, 'preview': True})[0], 400)
+            self.assertEqual(self.request(route, 'POST', request, {'Origin': 'https://other.example'})[0], 403)
+            original.unlink()
+            self.assertEqual(self.request(route, 'POST', request)[0], 404)
+            reveal.assert_not_called()
 
     def test_private_files_directory_case_and_encoded_get_head_are_denied(self):
         fixtures = {"workflow.sqlite3": b"PRIVATE SQLITE", "workflow-model-credentials.json": b"PRIVATE SECRET",

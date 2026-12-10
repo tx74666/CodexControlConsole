@@ -1,6 +1,7 @@
 """Desktop-only Image manager dispatch; the HTTP host enforces local origin."""
 import re
 from urllib.parse import parse_qs
+from external_app_launcher import reveal_file_in_explorer
 
 
 def _state_with_notion(state, notion):
@@ -58,6 +59,10 @@ def _image_post(service, action, payload, notion=None):
         return _state_with_notion(service.configure(payload), notion)
     if not isinstance(payload.get('expectedRoot'), str) or not payload['expectedRoot']:
         raise ValueError('图片文件夹身份缺失，请重新读取。')
+    if action == 'reveal' and set(payload) == {'expectedRoot', 'path', 'space'}:
+        item = service.image(payload['path'], payload['expectedRoot'], space=payload['space'])
+        reveal_file_in_explorer(item['path'])
+        return {'revealed': True}
     if action in {'scan', 'apply', 'restore', 'metadata', 'naming-apply', 'naming-restore', 'delete', 'delete-restore'} and notion is not None and notion.busy:
         raise ValueError('图片正在同步，请等本次结果返回后再修改本地图片或方案。')
     if action == 'scan' and not set(payload) - {'expectedRoot'}:

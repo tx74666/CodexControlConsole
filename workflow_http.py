@@ -1,6 +1,7 @@
 """Shared workflow routes; host handlers enforce desktop or paired-phone access."""
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode
 import json
+from external_app_launcher import ExplorerRevealError, reveal_file_in_explorer
 from workflow_service import WorkflowError
 
 
@@ -132,6 +133,19 @@ def workflow_get(service, action, query, *, prefix="/api/workflow", desktop=Fals
 def workflow_post(service, action, body, *, prefix="/api/workflow", desktop=False, authorize=None):
     if service is None:
         raise WorkflowError("电脑端工作组件尚未更新。", 503)
+    if action == "reveal-attachment":
+        if not desktop:
+            raise WorkflowError("请在电脑打开文件资源管理器。", 403, "explorer_unavailable")
+        if not isinstance(body, dict) or set(body) != {"id"} or not isinstance(body["id"], str):
+            raise WorkflowError("图片附件请求无效。")
+        item = service.attachment(urlencode({"id": body["id"]}))
+        if not item["mimeType"].startswith("image/"):
+            raise WorkflowError("此操作仅适用于本机图片。", 415, "image_not_local")
+        try:
+            reveal_file_in_explorer(item["path"])
+        except ExplorerRevealError as error:
+            raise WorkflowError(str(error), error.status, error.code) from error
+        return {"revealed": True}
     guide = {"mobile/dialogue/guide-source": "mobile_dialogue_guide_source",
              "mobile/dialogue/guide-reply": "mobile_dialogue_guide_reply"}
     if action in guide:

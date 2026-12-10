@@ -215,6 +215,11 @@ class WorkflowHttpChecks(unittest.TestCase):
         self.assertEqual(self.request(PREFIX + "record?id=" + identifier + "&id=" + identifier)[0], 400)
         self.assertEqual(self.request(PREFIX + "records?path=../private")[0], 400)
 
+    def test_phone_cannot_reveal_a_local_attachment(self):
+        self.pair()
+        status, result, _ = self.request(PREFIX + 'reveal-attachment', 'POST', {'id': 'a' * 32})
+        self.assertEqual(status, 404, result)
+
     def test_multipart_image_audio_registered_attachment_head_get_and_deduplication(self):
         self.pair()
         identifier = self.create()["record"]["id"]

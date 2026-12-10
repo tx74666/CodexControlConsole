@@ -115,6 +115,25 @@ class ImageHTTPChecks(unittest.TestCase):
             status, _ = self.request('POST', '/api/images/scan', payload)
             self.assertEqual(status, 403)
 
+    def test_reveal_passes_the_exact_local_original_to_explorer(self):
+        relative = '生成图片/场景 A, 01.png'
+        original = self.root / relative
+        original.parent.mkdir()
+        Image.new('RGB', (8, 8)).save(original)
+        payload = {'expectedRoot': str(self.root), 'path': relative, 'space': 'root'}
+        route = '/api/images/reveal'
+        with patch('image_manager_http.reveal_file_in_explorer') as reveal:
+            self.assertEqual(self.request('POST', route, payload), (200, {'revealed': True}))
+            reveal.assert_called_once_with(original)
+            reveal.reset_mock()
+            self.assertEqual(self.request('POST', route, payload, {'Origin': 'https://other.example'})[0], 403)
+            self.assertEqual(self.request('GET', route)[0], 400)
+            self.assertEqual(self.request('POST', route + '?path=other', payload)[0], 400)
+            self.assertEqual(self.request('POST', route, {**payload, 'path': '../outside.png'})[0], 400)
+            self.assertEqual(self.request('POST', route, {**payload, 'path': str(original)})[0], 400)
+            self.assertEqual(self.request('POST', route, {**payload, 'path': 'missing.png'})[0], 404)
+            reveal.assert_not_called()
+
     def test_naming_actions_are_explicit_post_only_and_strictly_scoped(self):
         from image_manager_http import image_post
         expected = {'expectedRoot':str(self.root), 'entries':[]}

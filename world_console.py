@@ -2436,10 +2436,10 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
         if parsed.path.startswith("/api/images/"):
             if not self.require_local_request():
                 return
+            action = parsed.path.removeprefix("/api/images/")
             try:
                 if parsed.query:
                     raise ValueError("图片操作地址无效。")
-                action = parsed.path.removeprefix("/api/images/")
                 if action == "upload":
                     fields, files = self.read_multipart_form(97 * 1024 * 1024)
                     if set(fields) != {"expectedRoot"} or any(file.get('field') != 'files' for file in files):
@@ -2459,7 +2459,8 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             except RequestBodyError as error:
                 self.send_json({"error": str(error)}, status=error.status)
             except ValueError as error:
-                self.send_json({"error": str(error)}, status=getattr(error, "status", 400))
+                self.send_json({"error": str(error), **({"code": error.code} if action == "reveal"
+                    and getattr(error, "code", None) else {})}, status=getattr(error, "status", 400))
             except (OSError, RuntimeError):
                 self.send_json({"error": "图片操作尚未完成，请保留当前选择并核对原计划。"}, status=503)
             return

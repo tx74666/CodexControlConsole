@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#111a27">
   <title>Console · Image manager</title>
   <link rel="icon" href="favicon.ico">
-  <link rel="stylesheet" href="image-manager.css?v=images-variants-1.1.51-20261101">
+  <link rel="stylesheet" href="image-manager.css?v=1.2.1">
   <script src="image-manager-i18n.js?v=images-1.1.51-20261101" defer></script>
-  <script src="image-manager.js?v=images-variants-1.1.51-20261101" defer></script>
+  <script src="image-manager.js?v=1.2.1" defer></script>
 </head>
 <body>
   <main class="image-shell">
@@ -66,7 +66,10 @@
     </section>
     <footer class="page-footer"><span id="lastSync">尚无同步记录</span><span data-image-en="Keep originals · Review replacements · Sync when needed">保留原图 · 确认替换 · 按需同步</span></footer>
     <div id="imagePasteMenu" class="image-paste-menu" role="menu" aria-label="图片操作" data-image-en-aria-label="Image actions" hidden><button id="imagePasteCommand" type="button" role="menuitem" data-image-en="Paste image">粘贴图片</button></div>
-    <div id="imageContextMenu" class="image-paste-menu" role="menu" aria-label="图片操作" data-image-en-aria-label="Image actions" hidden><button id="imageDeleteCommand" type="button" role="menuitem" data-image-en="Delete image" hidden>删除图片</button></div>
+    <div id="imageContextMenu" class="image-paste-menu" role="menu" aria-label="图片操作" data-image-en-aria-label="Image actions" hidden>
+      <button id="imageRevealCommand" type="button" role="menuitem" data-image-en="Reveal in Explorer">在文件资源管理器中显示</button>
+      <button id="imageDeleteCommand" type="button" role="menuitem" data-image-en="Delete image" hidden>删除图片</button>
+    </div>
   </main>
 
   <dialog id="previewDialog" class="preview-dialog" aria-labelledby="previewTitle"><div class="dialog-heading"><h2 id="previewTitle">图片预览</h2><button id="closePreview" class="icon-button" type="button" aria-label="关闭图片预览" data-image-en-aria-label="Close image preview">×</button></div><div id="previewImageWrap"></div><p id="previewMeta" class="muted"></p></dialog>

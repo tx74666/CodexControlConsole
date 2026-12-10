@@ -14,6 +14,56 @@ _RECENT_LAUNCHES = {}
 _RECENT_LAUNCH_SECONDS = 5.0
 
 
+class ExplorerRevealError(ValueError):
+    def __init__(self, message, status, code):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+
+def reveal_file_in_explorer(path):
+    """Select an already authorized file in the interactive Windows shell."""
+    unavailable = ('当前环境无法打开 Windows 文件资源管理器。', 503, 'explorer_unavailable')
+    if sys.platform != 'win32':
+        raise ExplorerRevealError(*unavailable)
+    path = Path(path)
+    if not path.is_absolute() or not path.is_file():
+        raise ExplorerRevealError('本机图片文件已移动或不存在。', 404, 'image_file_missing')
+
+    try:
+        shell = ctypes.WinDLL('shell32')
+        com = ctypes.WinDLL('ole32')
+        com.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+        com.CoInitializeEx.restype = ctypes.HRESULT
+        com.CoUninitialize.restype = None
+        com.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+        com.CoTaskMemFree.restype = None
+        shell.SHParseDisplayName.argtypes = [wintypes.LPCWSTR, ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_void_p), wintypes.DWORD, ctypes.c_void_p]
+        shell.SHParseDisplayName.restype = ctypes.HRESULT
+        shell.SHOpenFolderAndSelectItems.argtypes = [ctypes.c_void_p, wintypes.UINT,
+            ctypes.c_void_p, wintypes.DWORD]
+        shell.SHOpenFolderAndSelectItems.restype = ctypes.HRESULT
+
+        if com.CoInitializeEx(None, 2) < 0:  # COINIT_APARTMENTTHREADED
+            raise ExplorerRevealError(*unavailable)
+        item = ctypes.c_void_p()
+        try:
+            if shell.SHParseDisplayName(str(path), None, ctypes.byref(item), 0, None) < 0 or not item:
+                if not path.is_file():
+                    raise ExplorerRevealError('本机图片文件已移动或不存在。', 404, 'image_file_missing')
+                raise ExplorerRevealError(*unavailable)
+            # With zero child items, the full PIDL identifies the one file to select.
+            if shell.SHOpenFolderAndSelectItems(item, 0, None, 0) < 0:
+                raise ExplorerRevealError(*unavailable)
+        finally:
+            if item:
+                com.CoTaskMemFree(item)
+            com.CoUninitialize()
+    except OSError as error:
+        raise ExplorerRevealError(*unavailable) from error
+
+
 def _normalized_path(value):
     return os.path.normcase(os.path.abspath(str(Path(value).expanduser().resolve())))
 

@@ -55,7 +55,7 @@
   let namingDrafts = new Map();
   let namingFocus = null;
   let previewItem = null;
-  let deletionTarget = null;
+  let deletionTarget = null, revealTarget = null;
   let deletionRequest = null;
   let folderTimer = 0;
   let folderInFlight = false;
@@ -1560,9 +1560,10 @@
     if (!menu || menu.hidden) return;
     menu.hidden = true;
     byId("imageDeleteCommand").hidden = true;
-    const target = deletionTarget;
+    const target = revealTarget;
     deletionTarget = null;
-    if (restoreFocus) target?.focus?.focus?.({ preventScroll: true });
+    revealTarget = null;
+    if (restoreFocus) target?.trigger?.focus?.({ preventScroll: true });
     queueFolderRefresh(true);
   }
   function deletionScope(value, snapshot, includePlan = true) {
@@ -1578,25 +1579,41 @@
       && candidate.incoming?.path === snapshot.path && candidate.incoming.sha256 === snapshot.sha256 && candidate.incoming.space !== "device")?.incoming;
   }
   function showImageContextMenu(event, item) {
-    if (busy || pendingOperation || deletionUncertain() || !root || !item || item.space === "device" || !safeImagePath(item.path)
-        || !/^[a-f0-9]{64}$/i.test(str(item.sha256)) || textPasteTarget(event.target)
+    if (!root || !safeImagePath(item?.path) || textPasteTarget(event.target)
         || byId("metadataDialog").open || byId("namingDialog").open || byId("previewDialog").open) return;
+    const menu = byId("imageContextMenu");
+    if (!menu) return;
     const indexed = (state?.items || []).some(current => imageKey(current) === imageKey(item));
     const candidate = plan?.candidates?.find(candidate => imageKey(candidate.incoming) === imageKey(item));
-    if (!indexed && (!candidate || reviewNeedsScan)) return;
+    const canDelete = !busy && !pendingOperation && !deletionUncertain() && item.space !== "device"
+      && /^[a-f0-9]{64}$/i.test(str(item.sha256)) && (indexed || Boolean(candidate && !reviewNeedsScan));
     event.preventDefault();
     closePasteMenu(); closeImageContextMenu();
-    deletionTarget = { root, deviceRoot: str(state?.deviceRoot), pageId: configuredPageId(), planId: planId(plan), generation,
+    revealTarget = { root, path: item.path, space: item.space === "device" ? "device" : "root", generation, trigger: event.currentTarget };
+    if (canDelete) deletionTarget = { root, deviceRoot: str(state?.deviceRoot), pageId: configuredPageId(), planId: planId(plan), generation,
       path: item.path, sha256: item.sha256, indexed, candidateId: candidate?.id, fingerprint: annotationFingerprint(item), focus: event.target,
       fields: [byId("libraryRoot").value, byId("deviceRoot").value, byId("notionPage").value] };
-    const menu = byId("imageContextMenu");
-    if (!menu) { deletionTarget = null; return; }
     menu.style.setProperty("--image-paste-x", `${Number.isFinite(event.clientX) ? event.clientX : 8}px`);
     menu.style.setProperty("--image-paste-y", `${Number.isFinite(event.clientY) ? event.clientY : 8}px`);
     menu.hidden = false;
-    byId("imageDeleteCommand").hidden = false;
-    byId("imageDeleteCommand").disabled = false;
-    byId("imageDeleteCommand").focus({ preventScroll: true });
+    byId("imageDeleteCommand").hidden = !canDelete;
+    byId("imageRevealCommand").focus({ preventScroll: true });
+  }
+  async function revealImage() {
+    const target = revealTarget;
+    if (!target || !assertCurrent(target.generation, target.root)) return;
+    closeImageContextMenu(true);
+    try {
+      await call("reveal", { payload: { expectedRoot: target.root, path: target.path, space: target.space } });
+    } catch (error) {
+      if (!assertCurrent(target.generation, target.root)) return;
+      const message = error.httpStatus === 404
+        ? text("本机图片文件已移动或不存在。", "The local image has moved or is missing.")
+        : error.code === "explorer_unavailable"
+          ? text("当前环境无法打开 Windows 文件资源管理器。", "Windows File Explorer is unavailable here.")
+          : text("无法定位这张本机图片，请重新载入图库后再试。", "Could not locate this local image. Reload the library and try again.");
+      notice(message, true);
+    }
   }
   function rememberDeletion(value) {
     deletionRequest = value;
@@ -2021,6 +2038,7 @@
   byId("checkOperation").addEventListener("click", resumeOperation);
   byId("restoreImages").addEventListener("click", restoreImages);
   byId("imageDeleteCommand")?.addEventListener("click", deleteImage);
+  byId("imageRevealCommand")?.addEventListener("click", revealImage);
   byId("undoDelete")?.addEventListener("click", undoOrCheckDeletion);
   byId("metadataForm").addEventListener("submit", saveMetadata);
   byId("metadataSaveOnly").addEventListener("click", event => saveMetadata(event, false));
@@ -2092,9 +2110,13 @@
       if (event.key === "Escape") event.preventDefault();
       closePasteMenu(event.key === "Escape");
     }
-    if (byId("imageContextMenu") && !byId("imageContextMenu").hidden && ["Escape", "Tab"].includes(event.key)) {
-      if (event.key === "Escape") event.preventDefault();
-      closeImageContextMenu(event.key === "Escape");
+    if (revealTarget && ["Escape", "Tab"].includes(event.key)) {
+      if (event.key === "Escape") { event.preventDefault(); closeImageContextMenu(true); }
+      else closeImageContextMenu();
+    }
+    if (revealTarget && !byId("imageDeleteCommand").hidden && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+      event.preventDefault();
+      byId(document.activeElement === byId("imageRevealCommand") ? "imageDeleteCommand" : "imageRevealCommand").focus();
     }
   });
   if (typeof window !== "undefined") {

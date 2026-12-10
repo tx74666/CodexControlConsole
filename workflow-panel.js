@@ -93,6 +93,26 @@
     if (!phone) { settingsFields.append(label("电脑后台接收任务", background), button("保存后台接收设置", () => void configureBackground()), label("提供方 ID", providerId), label("API 地址", endpoint), label("协议", protocol), label("模型", model), label("语音转写模型", transcriptionModel), label("API key 环境变量（可选）", keyEnv), label("API key（只写入，不回显）", apiKey), label("本机服务不需要 API key（仅 loopback）", anonymous), button("保存模型设置", () => void configureModel()), permissions, label("项目 ID（已有 ID 会更新该项目）", projectId), label("项目名称", projectName), label("项目目录", projectPath), label("指定命令与脚本运行程序（JSON；留空保留已有配置）", commandConfig), schemaHelp, label("允许此项目运行生成的脚本（Windows 账户权限）", allowScripts), button("保存项目授权", () => void configureProject())); settings.append(settingsFields); }
     const lightbox = node("div", "", "workflow-lightbox"), fullImage = node("img"); fullImage.alt = "工作图片大图"; lightbox.setAttribute("role", "dialog"); lightbox.setAttribute("aria-label", "查看工作图片大图"); lightbox.append(button("关闭大图", () => { lightbox.hidden = true; }), fullImage); lightbox.hidden = true;
     root.classList.add("workflow-panel"); root.dataset.phone = String(phone); root.replaceChildren(header, list, viewTools, saveImages, status, showOutput, latestOutput, workspace, composer, review, outbox, settings, lightbox);
+    const imageMenu = !phone ? node("div", "", "workflow-image-menu") : null;
+    const revealCommand = imageMenu && button("", () => void revealAttachment());
+    let revealTarget = null;
+    if (imageMenu) {
+      imageMenu.hidden = true;
+      imageMenu.setAttribute("role", "menu");
+      revealCommand.setAttribute("role", "menuitem");
+      imageMenu.append(revealCommand);
+      root.append(imageMenu);
+      image.addEventListener("click", openImage);
+      image.addEventListener("contextmenu", event => showImageMenu(event, state.detail?.attachments.find(item => item.id === state.primaryId)));
+      document.addEventListener("pointerdown", event => { if (!imageMenu.contains(event.target)) closeImageMenu(); });
+      document.addEventListener("keydown", event => {
+        if (!revealTarget || !["Escape", "Tab"].includes(event.key)) return;
+        if (event.key === "Escape") event.preventDefault();
+        closeImageMenu(event.key === "Escape");
+      });
+      window.addEventListener("blur", () => closeImageMenu());
+      window.addEventListener("resize", () => closeImageMenu());
+    }
     function revealPrimaryImage() {
       if (!phone || !state.active || state.private || state.layout === "text" || image.hidden || !image.src || document.activeElement !== draft) return;
       const bounds = figure.getBoundingClientRect?.(), controls = composer.getBoundingClientRect?.(), top = window.visualViewport?.offsetTop || 0;
@@ -621,9 +641,16 @@
       }
       return labels.size === 1 ? [...labels][0] : "来源未确认";
     }
-    function renderDetail() { image.hidden = !state.detail; thumbnails.replaceChildren(); logText.textContent = ""; explanationText.textContent = state.task?.body || state.detail?.record.description || state.detail?.record.title || ""; title.textContent = phone ? "工作记录" : state.detail?.record.title || "工作记录"; title.hidden = Boolean(state.task); conversationSummary.textContent = state.task ? "Output · 讨论与修改" : "评价与讨论";
+    function renderDetail() { if (revealTarget?.recordId !== state.recordId) closeImageMenu(); image.hidden = !state.detail; thumbnails.replaceChildren(); logText.textContent = ""; explanationText.textContent = state.task?.body || state.detail?.record.description || state.detail?.record.title || ""; title.textContent = phone ? "工作记录" : state.detail?.record.title || "工作记录"; title.hidden = Boolean(state.task); conversationSummary.textContent = state.task ? "Output · 讨论与修改" : "评价与讨论";
       const attachments = state.detail?.attachments || [], main = attachments.find(item => item.id === state.primaryId), url = safeAsset(main?.previewUrl || main?.url); image.src = url; image.hidden = !url; enlarge.hidden = !url; imageEmpty.hidden = Boolean(url);
-      for (const asset of attachments.filter(item => /^image\//.test(item.mimeType || item.mime || item.type || ""))) { const url = safeAsset(asset.previewUrl || asset.url); if (!url) continue; const thumb = node("img"); thumb.src = url; thumb.alt = asset.name || "工作图片"; const pick = button("", () => { state.primaryId = asset.id; state.selectedAttachments = [asset.id]; save(); renderDetail(); update(); }, "workflow-thumbnail"); pick.setAttribute("aria-label", `查看并引用 ${asset.name || "图片"}`); pick.setAttribute("aria-pressed", String(asset.id === state.primaryId)); pick.append(thumb); thumbnails.append(pick); }
+      for (const asset of attachments.filter(item => /^image\//.test(item.mimeType || item.mime || item.type || ""))) {
+        const url = safeAsset(asset.previewUrl || asset.url); if (!url) continue;
+        const thumb = node("img"); thumb.src = url; thumb.alt = asset.name || "工作图片";
+        const pick = button("", () => { state.primaryId = asset.id; state.selectedAttachments = [asset.id]; save(); renderDetail(); update(); }, "workflow-thumbnail");
+        pick.setAttribute("aria-label", `查看并引用 ${asset.name || "图片"}`); pick.setAttribute("aria-pressed", String(asset.id === state.primaryId));
+        if (imageMenu) pick.addEventListener("contextmenu", event => showImageMenu(event, asset));
+        pick.append(thumb); thumbnails.append(pick);
+      }
       const messageNodes = [], currentCards = new Set(), sourceCounts = new Map(), workOutputs = new Map(), capturedOutputs = new Map(); for (const message of state.detail?.messages || []) sourceCounts.set(message.id, (sourceCounts.get(message.id) || 0) + 1); for (const job of state.detail?.jobs || []) { if (job.action === "native_work" && (job.resultMessageId || job.result?.messageId)) workOutputs.set(job.resultMessageId || job.result.messageId, job); const captured = capturedTaskChat(job, state.detail); if (captured) capturedOutputs.set(captured.id, captured.capture); }
       for (const asset of attachments.filter(item => /^audio\//.test(item.mimeType || item.mime || item.type || ""))) messageNodes.push(button(`转写录音：${asset.name || "录音"}`, () => void transcribeAttachment(asset.id)));
       for (const [position, message] of (state.detail?.messages || []).entries()) { const cacheKey = `${state.recordId}:${message.id}${sourceCounts.get(message.id) > 1 ? `:duplicate:${position}` : ""}`, workOutput = workOutputs.get(message.id), capture = capturedOutputs.get(message.id), sourceLabel = answerSource(message), fingerprint = JSON.stringify([message, sourceCounts.get(message.id), Boolean(state.task), workOutput ? workOutput.result?.executionVerified === true : null, capture || null, sourceLabel]), cached = messageCards.get(cacheKey); currentCards.add(cacheKey); if (cached?.fingerprint === fingerprint) { messageNodes.push(cached.card); continue; } const guide = desktopGuideSource(message), card = node("article", "", "workflow-message"), display = messageDisplay(message); card.dataset.messageId = message.id; if (guide) card.dataset.author = "codex_guide"; card.append(node("strong", guide ? "电脑 · Codex Guide · 回复" : workOutput ? workOutput.result?.executionVerified === true ? "Work · 修改结果" : "Work · App 报告（待核验）" : message.role === "assistant" ? `${sourceLabel} · 回复` : { user: message.guideInput?.target === "codex_guide" && message.guideInput.recordId === state.recordId && message.guideInput.sourceUserMessageId === message.id ? "你 · 目标：Codex Guide" : "你", transcript: "语音文字", result: "执行结果" }[message.role] || message.role || "记录"), node("p", display.text)); if (display.folded) { const original = node("details", "", "workflow-original-answer"); original.append(node("summary", "查看完整 App 回答"), node("p", message.text || message.content || "")); card.append(original); }
@@ -659,6 +686,42 @@
       reconcileCards(jobs, jobNodes); for (const cacheKey of jobCards.keys()) if (!currentJobs.has(cacheKey)) jobCards.delete(cacheKey);
     }
     function openImage() { const asset = state.detail?.attachments.find(item => item.id === state.primaryId), url = safeAsset(asset?.url); if (url) { fullImage.src = url; lightbox.hidden = false; } }
+    const imageText = (zh, en) => document.documentElement.lang === "en" ? en : zh;
+    function closeImageMenu(restoreFocus = false) {
+      if (!revealTarget) return;
+      const trigger = revealTarget.trigger;
+      revealTarget = null;
+      imageMenu.hidden = true;
+      if (restoreFocus) (trigger.isConnected && trigger !== image ? trigger : enlarge).focus({ preventScroll: true });
+    }
+    function showImageMenu(event, asset) {
+      if (!state.active || state.private || !asset) return;
+      event.preventDefault();
+      revealTarget = { id: /^[a-f0-9]{32}$/.test(asset.id) && safeAsset(asset.url) ? asset.id : "", recordId: state.recordId, trigger: event.currentTarget };
+      imageMenu.setAttribute("aria-label", imageText("图片操作", "Image actions"));
+      revealCommand.textContent = imageText("在文件资源管理器中显示", "Reveal in Explorer");
+      imageMenu.hidden = false;
+      const { width, height } = imageMenu.getBoundingClientRect();
+      imageMenu.style.left = `${Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8))}px`;
+      imageMenu.style.top = `${Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8))}px`;
+      revealCommand.focus({ preventScroll: true });
+    }
+    async function revealAttachment() {
+      const target = revealTarget;
+      closeImageMenu(true);
+      if (!target || !state.active || state.private || target.recordId !== state.recordId) return;
+      if (!target.id) { notice(imageText("这张图片没有本机文件。", "This image has no local file."), true); return; }
+      try { await call("reveal-attachment", { id: target.id }); }
+      catch (error) {
+        if (error.cancelled || target.recordId !== state.recordId || !state.active) return;
+        const message = error.status === 404
+          ? imageText("本机图片文件已移动或不存在。", "The local image has moved or is missing.")
+          : error.code === "explorer_unavailable"
+            ? imageText("当前环境无法打开 Windows 文件资源管理器。", "Windows File Explorer is unavailable here.")
+            : imageText("无法定位这张本机图片。", "Could not locate this local image.");
+        notice(message, true);
+      }
+    }
     function canEndNativeWork(job) { const result = job?.result; return job?.recordId === state.recordId && job.action === "native_work" && job.status === "waiting" && job.appDispatch?.sourceType === "workflow_work" && job.appDispatch.status === "needs_review" && result?.executionVerified === false && Boolean(result.verificationError && result.text?.trim() && result.turnId && result.sourceMessageId); }
     async function endNativeWork(jobId) {
       const job = state.detail?.jobs.find(item => item.id === jobId); if (state.busy || state.private || !state.active || document.hidden || !canEndNativeWork(job)) return;
@@ -801,7 +864,7 @@
     document.addEventListener("visibilitychange", () => { window.clearTimeout(state.timer); state.timer = 0; if (document.hidden) { state.voiceEpoch = (state.voiceEpoch || 0) + 1; if (!state.private) saveDraft(); stopVoice("paused"); } else if (state.active) void poll(); });
     function clear() { if (state.private) return; beginNoticeOperation(); notice(""); invalidateHistory(); history.hasMore = false; saveDraft(); activationReload = null; taskOpenEpoch++; workReviewRead++; state.generation += 1; state.sequence += 1; state.voiceEpoch = (state.voiceEpoch || 0) + 1; state.active = false; state.private = true; controllers.forEach(controller => controller.abort()); controllers.clear(); window.clearTimeout(state.timer); stopVoice("clear"); state.voiceFinishing = null; state.busy = state.recording = state.voiceStarting = false; state.detail = null; state.task = null; state.records = []; state.selectedText = ""; state.review = null; state.pending = []; releasePreviews(); draft.value = reviewText.value = apiKey.value = ""; image.src = fullImage.src = ""; lightbox.hidden = true; list.replaceChildren(); renderDetail(); update(); }
     restoreDraft(); renderPending(); renderDetail(); update();
-    return { getWorkSource, setActive(value) { const changed = state.active !== Boolean(value); state.active = Boolean(value); if (state.active && changed) { state.private = false; restoreDraft(); if (state.voiceFinishing) void state.voiceFinishing.finished.then(() => { if (state.active && !state.private) void loadActivatedPanel(); }); else void loadActivatedPanel(); } else if (!state.active) { taskOpenEpoch++; activationReload = null; workReviewRead++; state.voiceEpoch = (state.voiceEpoch || 0) + 1; if (!state.private) saveDraft(); window.clearTimeout(state.timer); stopVoice("paused"); } update(); }, refresh: reload, clear, prepareReload, canReload, hasDraft() { return Boolean(apiKey.value || state.busy || state.recording || state.voiceStarting || state.voiceFinishing || state.pending.length || Object.values(state.pendingCounts).some(count => count > 0) || state.outbox.length || Object.values(state.drafts).some(item => item.text?.trim() || item.review)); }, selectRecord: chooseRecord, openTask, clearTask, getTaskContext() { return !state.private && state.task ? { ...state.task } : null; } };
+    return { getWorkSource, setActive(value) { const changed = state.active !== Boolean(value); state.active = Boolean(value); if (state.active && changed) { state.private = false; restoreDraft(); if (state.voiceFinishing) void state.voiceFinishing.finished.then(() => { if (state.active && !state.private) void loadActivatedPanel(); }); else void loadActivatedPanel(); } else if (!state.active) { closeImageMenu(); taskOpenEpoch++; activationReload = null; workReviewRead++; state.voiceEpoch = (state.voiceEpoch || 0) + 1; if (!state.private) saveDraft(); window.clearTimeout(state.timer); stopVoice("paused"); } update(); }, refresh: reload, clear, prepareReload, canReload, hasDraft() { return Boolean(apiKey.value || state.busy || state.recording || state.voiceStarting || state.voiceFinishing || state.pending.length || Object.values(state.pendingCounts).some(count => count > 0) || state.outbox.length || Object.values(state.drafts).some(item => item.text?.trim() || item.review)); }, selectRecord: chooseRecord, openTask, clearTask, getTaskContext() { return !state.private && state.task ? { ...state.task } : null; } };
   }
   window.CodexWorkflowPanel = { create };
 })();
