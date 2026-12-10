@@ -13,6 +13,7 @@ class Element {
   append(...children) { for (const child of children) child.parentElement = this; this.children.push(...children); }
   replaceChildren(...children) { for (const child of this.children) child.parentElement = null; this.children = []; this.append(...children); }
   setAttribute(k, v) { this.attributes[k] = v; }
+  get isConnected() { return this === this.doc.body || Boolean(this.parentElement?.isConnected); }
   getAttribute(k) { return this.attributes[k] ?? null; }
   addEventListener(name, listener) { (this.events[name] ||= []).push(listener); }
   querySelectorAll(selector) {
@@ -64,12 +65,12 @@ function boot(initial, storage = makeStorage(), embedOptions = null, watchOption
   const replies = new Map();
   let clipboardRead = async () => { throw new Error('Clipboard fixture has no image'); }, clipboardReads = 0;
   class FormData { constructor() { this.fields = []; } append(...field) { this.fields.push(field); } }
-  const context = { document: doc, navigator: { clipboard: { read: () => { clipboardReads++; return clipboardRead(); }, readText() { throw new Error('Text clipboard reads are forbidden'); } } }, Blob, File, sessionStorage: storage, localStorage: storage.localStorage ||= makeStorage(), URLSearchParams, FormData, crypto: crypto, setTimeout: callback => setImmediate(callback), console, fetch: async (url, options) => {
+  const context = { document: doc, navigator: { clipboard: { read: () => { clipboardReads++; return clipboardRead(); }, readText() { throw new Error('Text clipboard reads are forbidden'); } } }, Blob, File, AbortController, sessionStorage: storage, localStorage: storage.localStorage ||= makeStorage(), URL, URLSearchParams, FormData, crypto: crypto, setTimeout: callback => setImmediate(callback), console, fetch: async (url, options) => {
     const action = url.split('/').at(-1).split('?')[0];
     requests.push({ action, url, options, body: typeof options.body === 'string' ? JSON.parse(options.body) : options.body });
     const reply = replies.get(action);
     const result = typeof reply === 'function' ? await reply(requests.at(-1)) : reply || (action === 'state' ? { body: current } : { body: { state: current } });
-    return { ok: result.ok !== false, status: result.status || 200, json: async () => structuredClone(result.body) };
+    return { ok: result.ok !== false, status: result.status || 200, json: async () => structuredClone(result.body), blob: async () => result.blob };
   }};
   const embedMessages = [], embedListeners = windowEvents, embedStyles = {};
   context.window = { location: { search: '', origin: 'http://fixture' }, addEventListener: (type, listener) => { (windowEvents[type] ||= []).push(listener); } };
@@ -97,6 +98,7 @@ function boot(initial, storage = makeStorage(), embedOptions = null, watchOption
     resizeEmbed: height => { embedOptions.height = height; observedResize(); },
     emitWindow: (name, event = {}) => { for (const listener of windowEvents[name] || []) listener(event); },
     setClipboardRead: value => { clipboardRead = value; }, clipboardReadCount: () => clipboardReads,
+    setClipboardWrite: value => { context.navigator.clipboard.writeText = value; },
     disableClipboardRead: () => { context.navigator.clipboard.read = undefined; },
     setDocumentFocus: value => { documentFocused = value; },
     setState: value => { current = structuredClone(value); },
@@ -113,6 +115,51 @@ function boot(initial, storage = makeStorage(), embedOptions = null, watchOption
       }
       clockNow = target; await flush();
     } };
+}
+
+{
+  const original = { ...image, path: '商店/HeaderCapsule_920x430.png', previewPath: 'thumb.png', groupTitle: 'HeaderCapsule', width: 920, height: 430 };
+  const app = boot({ ...initialState, items: [original], plan: null });
+  let finishOriginal;
+  app.replies.set('preview', () => new Promise(resolve => { finishOriginal = resolve; }));
+  await flush();
+  const card = app.elements.imageGrid.querySelector('article');
+  const thumbnail = card.querySelector('img');
+  const copy = card.querySelectorAll('button').find(button => button.className.includes('image-description-button'));
+  assert.ok(thumbnail.src.includes('thumb.png'));
+  assert.equal(thumbnail.draggable, true);
+  assert.equal(copy.draggable, true);
+
+  const formats = new Map([['text/html', '<img src="thumb.png">'], ['text/uri-list', 'thumb.png']]), files = [];
+  const dataTransfer = { files, items: { clear() { files.length = 0; formats.clear(); }, add(file) { files.push(file); return file; } }, clearData(type) { formats.delete(type); }, setData(type, value) { formats.set(type, value); } };
+  const preparation = thumbnail.emit('pointerenter');
+  await thumbnail.emit('dragstart', { dataTransfer, preventDefault() { assert.fail('quick image drag was blocked'); } });
+  const read = app.requests.find(request => request.action === 'preview');
+  assert.equal(new URL(read.url, 'http://fixture').searchParams.get('path'), original.path);
+  assert.equal(app.requests.filter(request => request.action === 'preview').length, 1);
+  const download = `image/png:HeaderCapsule_920x430.png:http://fixture${read.url.replace('/preview?', '/original/HeaderCapsule_920x430.png?')}`;
+  assert.deepEqual([...formats], [['DownloadURL', download], ['text/plain', 'HeaderCapsule · 920 × 430']]);
+  finishOriginal({ blob: new Blob(['original bytes'], { type: 'image/png' }) });
+  await preparation;
+
+  await thumbnail.emit('dragstart', { dataTransfer, preventDefault() { assert.fail('prepared image drag was blocked'); } });
+  assert.equal(files.length, 1);
+  assert.equal(files[0].name, 'HeaderCapsule_920x430.png');
+  assert.equal(await files[0].text(), 'original bytes');
+  assert.deepEqual([...formats], [['DownloadURL', download], ['text/plain', 'HeaderCapsule · 920 × 430']]);
+  assert.equal(dataTransfer.effectAllowed, 'copy');
+  formats.clear();
+  files.length = 0;
+  await copy.emit('dragstart', { dataTransfer });
+  assert.deepEqual([...formats], [['text/plain', 'HeaderCapsule · 920 × 430']]);
+  assert.equal(files.length, 0);
+  let clipboard;
+  app.setClipboardWrite(value => { clipboard = value; });
+  await copy.click();
+  assert.equal(clipboard, 'HeaderCapsule · 920 × 430');
+  await thumbnail.parentElement.click();
+  assert.equal(app.elements.previewDialog.open, true);
+  console.log('PASS drag uses the exact original and a plain-text name and dimensions; standalone text drag, clipboard and click preview work.');
 }
 (async () => {
   assert(html.includes('.ico'));

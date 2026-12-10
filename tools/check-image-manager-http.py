@@ -12,7 +12,7 @@ import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PIL import Image
@@ -133,6 +133,16 @@ class ImageHTTPChecks(unittest.TestCase):
             self.assertEqual(self.request('POST', route, {**payload, 'path': str(original)})[0], 400)
             self.assertEqual(self.request('POST', route, {**payload, 'path': 'missing.png'})[0], 404)
             reveal.assert_not_called()
+
+    def test_drag_download_uses_the_exact_original_name_and_bytes(self):
+        name = '商店 页头.png'
+        source = self.root / name
+        Image.new('RGB', (920, 430)).save(source)
+        query = urlencode({'path': name, 'expectedRoot': str(self.root)})
+        route = '/api/images/original/' + quote(name)
+        self.assertEqual(self.request('GET', route + '?' + query), (200, source.read_bytes()))
+        self.assertEqual(self.request('GET', '/api/images/original/fake.png?' + query)[0], 400)
+        self.assertEqual(self.request('GET', route + '?' + query, headers={'Origin': 'https://other.example'})[0], 403)
 
     def test_naming_actions_are_explicit_post_only_and_strictly_scoped(self):
         from image_manager_http import image_post

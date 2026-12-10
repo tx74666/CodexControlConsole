@@ -1,6 +1,6 @@
 """Desktop-only Image manager dispatch; the HTTP host enforces local origin."""
 import re
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, unquote
 from external_app_launcher import reveal_file_in_explorer
 
 
@@ -37,10 +37,13 @@ def image_get(service, action, query, notion=None, watch=None):
         return notion.operation(values.get('requestId'))
     if action == 'delete-operation' and set(values) == {'expectedRoot', 'requestId'} and values.get('expectedRoot'):
         return _with_notion_state(service.delete_operation(values), notion)
-    if action == 'preview' and not set(values) - {'path', 'expectedRoot', 'space'}:
+    if (action == 'preview' or action.startswith('original/')) and not set(values) - {'path', 'expectedRoot', 'space'}:
         if not values.get('expectedRoot'):
             raise ValueError('请先选择图片文件夹。')
-        return service.image(values.get('path'), values['expectedRoot'], space=values.get('space', 'root'))
+        item = service.image(values.get('path'), values['expectedRoot'], space=values.get('space', 'root'))
+        if action != 'preview' and unquote(action.removeprefix('original/')) != item['name']:
+            raise ValueError('原图文件名与图库记录不匹配。')
+        return item
     raise ValueError('图片读取地址无效。')
 
 

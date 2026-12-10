@@ -1854,7 +1854,7 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
                 action = parsed.path.removeprefix("/api/images/")
                 result = image_get(IMAGE_MANAGER, action, parsed.query, notion=IMAGE_MANAGER_NOTION,
                     watch=IMAGE_MANAGER_WATCH)
-                if action == "preview":
+                if action == "preview" or action.startswith("original/"):
                     self.send_file_response(result['path'], result['mimeType'])
                 else:
                     self.send_json(result)

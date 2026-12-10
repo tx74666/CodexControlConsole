@@ -56,6 +56,7 @@
   let namingFocus = null;
   let previewItem = null;
   let deletionTarget = null, revealTarget = null;
+  let imageDrag = null;
   let deletionRequest = null;
   let folderTimer = 0;
   let folderInFlight = false;
@@ -76,6 +77,8 @@
     ["image/bmp", "bmp"], ["image/x-ms-bmp", "bmp"], ["image/tiff", "tiff"],
     ["image/x-icon", "ico"], ["image/vnd.microsoft.icon", "ico"]
   ]);
+  const dragImageTypes = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp",
+    gif: "image/gif", bmp: "image/bmp", tif: "image/tiff", tiff: "image/tiff", ico: "image/x-icon" };
   const continuations = new Map();
   const pendingStatuses = new Set(["pending", "queued", "running", "in_progress", "starting"]);
   const completeStatuses = new Set(["completed", "succeeded", "success", "done", "needs_review"]);
@@ -609,11 +612,98 @@
     return str(current?.variantId || current?.assetId || current?.sha256 || current?.path);
   }
   function previewUrl(item) {
-    const path = str(item?.previewPath || item?.path);
+    const path = item?.previewPath || item?.path;
+    return imageFileUrl(path, item?.space, imageFileResource(path));
+  }
+  function imageFileResource(path) {
+    return safeImagePath(path) ? `original/${encodeURIComponent(path.split(/[\\/]/).at(-1))}` : "preview";
+  }
+  function imageFileUrl(path, space, resource = "preview") {
     if (!path || !root) return "";
     const query = new URLSearchParams({ path, expectedRoot: root });
-    if (item?.space === "device") query.set("space", "device");
-    return `${endpoint}preview?${query}`;
+    if (space === "device") query.set("space", "device");
+    return `${endpoint}${resource}?${query}`;
+  }
+  function imageDragDescription(item, name = title(item)) {
+    const label = str(name).replace(/\s+/g, " ").trim();
+    const width = Number(item?.width), height = Number(item?.height);
+    return Number.isInteger(width) && width > 0 && Number.isInteger(height) && height > 0
+      ? `${label} · ${width} × ${height}` : label;
+  }
+  function clearImageDrag() {
+    imageDrag?.controller.abort();
+    imageDrag = null;
+  }
+  function bindImageDrag(image, item, name) {
+    if (!safeImagePath(item?.path)) return;
+    const filename = item.path.split(/[\\/]/).at(-1);
+    const url = imageFileUrl(item.path, item.space);
+    const expectedRoot = root;
+    if (!url || !filename) return;
+    const originalUrl = new URL(imageFileUrl(item.path, item.space, imageFileResource(item.path)), window.location.origin).href;
+    const downloadType = dragImageTypes[filename.split(".").at(-1).toLowerCase()] || "application/octet-stream";
+    image.draggable = true;
+
+    async function prepare() {
+      if (!image.isConnected || root !== expectedRoot) return;
+      const key = `${generation}:${url}:${str(item.sha256)}`;
+      if (imageDrag?.key === key && !imageDrag.failed) return;
+      clearImageDrag();
+      const controller = new AbortController();
+      const drag = { key, controller, file: null, failed: false };
+      imageDrag = drag;
+      try {
+        const response = await fetch(url, { credentials: "same-origin", mode: "same-origin", cache: "no-store", redirect: "error", signal: controller.signal });
+        if (!response.ok) throw new Error("Original image is unavailable");
+        const blob = await response.blob();
+        if (!blob.size || !blob.type.startsWith("image/")) throw new Error("Original image response was invalid");
+        if (imageDrag === drag && root === expectedRoot) drag.file = new File([blob], filename, { type: blob.type });
+      } catch (_) {
+        if (imageDrag === drag) drag.failed = true;
+      }
+    }
+    image.addEventListener("pointerenter", prepare);
+    image.addEventListener("pointerdown", event => { if (event.button === 0) void prepare(); });
+    image.addEventListener("dragstart", event => {
+      const transfer = event.dataTransfer;
+      if (!transfer || root !== expectedRoot) {
+        event.preventDefault();
+        return;
+      }
+      const key = `${generation}:${url}:${str(item.sha256)}`;
+      const file = imageDrag?.key === key ? imageDrag.file : null;
+      if (item.previewPath && item.previewPath !== item.path) transfer.items?.clear();
+      if (file && transfer.items?.add && !transfer.files?.length) {
+        try { transfer.items.add(file); } catch (_) { /* The browser can still use the original download URL. */ }
+      }
+      transfer.clearData("text/uri-list");
+      transfer.clearData("text/html");
+      if (!filename.includes(":")) transfer.setData("DownloadURL", `${file?.type || downloadType}:${filename}:${originalUrl}`);
+      transfer.setData("text/plain", imageDragDescription(item, name));
+      transfer.effectAllowed = "copy";
+    });
+  }
+  function imageDescriptionButton(item, name) {
+    const button = node("button", "metadata-button image-description-button");
+    button.type = "button";
+    button.draggable = true;
+    setText(button, text("复制说明", "Copy details"));
+    window.ImageManagerI18n?.setAttribute(button, "title", "点击复制，或拖到输入框", "Click to copy or drag into a text field");
+    const description = () => imageDragDescription(item, name);
+    button.addEventListener("dragstart", event => {
+      if (!event.dataTransfer) return;
+      event.dataTransfer.setData("text/plain", description());
+      event.dataTransfer.effectAllowed = "copy";
+    });
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(description());
+        notice(text("已复制图片名称和尺寸。", "Copied the image name and dimensions."), false, true);
+      } catch (_) {
+        notice(text("无法复制。可把「复制说明」直接拖到输入框。", "Could not copy. Drag Copy details into a text field instead."), true);
+      }
+    });
+    return button;
   }
   function updateControls() {
     for (const id of ["libraryRoot", "deviceRoot", "notionPage", "saveConfig", "syncSource", "syncTarget"]) byId(id).disabled = busy;
@@ -842,7 +932,7 @@
     rememberDecisions();
     renderPlan();
   }
-  function createThumbnail(item, label) {
+  function createThumbnail(item, label, dragName) {
     const button = node("button", "thumbnail-button");
     button.type = "button";
     button.dataset.previewPath = str(item?.path);
@@ -855,8 +945,9 @@
     image.decoding = "async";
     image.addEventListener("error", () => { button.classList.add("image-unavailable"); button.disabled = true; });
     image.src = url;
+    bindImageDrag(image, item, dragName);
     button.append(image);
-    button.addEventListener("click", () => showPreview(item, button));
+    button.addEventListener("click", () => showPreview(item, button, dragName));
     button.addEventListener("contextmenu", event => { event.stopPropagation(); showImageContextMenu(event, item); });
     return button;
   }
@@ -1060,7 +1151,7 @@
     });
     sizeField.append(node("span", "", text("尺寸", "Size")), select);
     const preview = node("div", "asset-group-preview");
-    preview.append(createThumbnail(selected), node("p", "asset-variant-summary", `${variantTitle(selected)} · ${dimensions(selected)}`));
+    preview.append(createThumbnail(selected, undefined, group.title), node("p", "asset-variant-summary", `${variantTitle(selected)} · ${dimensions(selected)}`));
     if (selected.derivedFromId) preview.append(node("span", "derivative-badge", text("派生尺寸 · 已关联来源", "Derived size · source linked")));
     else if (selected.pendingDerivedFromId) preview.append(node("span", "derivative-badge", text("派生来源待同步 / 待关联", "Source awaiting sync / linking")));
     if (selected.hasTransparency === true) preview.append(node("span", "transparency-badge", text("含透明区域", "Contains transparency")));
@@ -1071,7 +1162,9 @@
       } });
     if (navigation) preview.append(navigation);
     const footer = node("div", "asset-group-footer");
-    footer.append(node("p", "image-path", text(`原文件：${str(selected.path)}`, `Original file: ${str(selected.path)}`)), metadataButton(selected));
+    const tools = node("div", "asset-group-tools");
+    tools.append(metadataButton(selected), imageDescriptionButton(selected, group.title));
+    footer.append(node("p", "image-path", text(`原文件：${str(selected.path)}`, `Original file: ${str(selected.path)}`)), tools);
     card.append(header, sizeField, preview, footer);
     card.addEventListener("contextmenu", event => showImageContextMenu(event, selected));
     return card;
@@ -1079,12 +1172,13 @@
   function publishPreviewState(open) {
     if (embedded) window.parent.postMessage({ channel: "console-image-embed-v1", type: "preview", open }, window.location.origin);
   }
-  function showPreview(item, trigger) {
+  function showPreview(item, trigger, dragName) {
     previewFocus = trigger;
     previewItem = item;
     const image = node("img");
     image.alt = title(item);
     image.src = previewUrl(item);
+    bindImageDrag(image, item, dragName);
     byId("previewTitle").textContent = title(item);
     setText(byId("previewMeta"), `${dimensions(item)}${item.path ? ` · ${str(item.path)}` : ""}`);
     byId("previewImageWrap").replaceChildren(image);
@@ -2125,7 +2219,7 @@
     window.addEventListener("blur", () => closeImageContextMenu());
     window.addEventListener("resize", () => closeImageContextMenu());
     window.addEventListener("focus", () => queueFolderRefresh(true));
-    window.addEventListener("pagehide", () => { folderStopped = true; folderRequestSeq++; cancelFolderTimer(); folderWasVisible = false; });
+    window.addEventListener("pagehide", () => { clearImageDrag(); folderStopped = true; folderRequestSeq++; cancelFolderTimer(); folderWasVisible = false; });
     window.addEventListener("pageshow", () => { folderStopped = false; queueFolderRefresh(true); });
   }
   document.addEventListener("visibilitychange", () => { observeFolderVisibility(); if (folderIsVisible()) queueFolderRefresh(true); });

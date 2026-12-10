@@ -157,6 +157,9 @@ h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .candidate-card > .variant-navigation { margin: 0; padding: 0 13px 12px; }
 .asset-group-footer { padding: 11px 15px 14px; }
 .asset-group-footer .image-path { margin-top: 0; }
+.asset-group-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.image-description-button { cursor: grab; }
+.thumbnail-button img[draggable="true"], #previewImageWrap img[draggable="true"] { cursor: grab; }
 .metadata-button { display: inline-block; margin-top: 10px; padding: 4px 0; color: var(--blue); background: transparent; font-size: 10px; }
 .metadata-button:hover:not(:disabled) { text-decoration: underline; }
 .thumbnail-button, #previewImageWrap { background-color: #f8fafc; background-image: conic-gradient(#e0e5ed 25%, transparent 0 50%, #e0e5ed 0 75%, transparent 0); background-size: 16px 16px; }
