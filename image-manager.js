@@ -262,34 +262,38 @@
           : operation.status === "completed" ? "received" : operation.status === "needs_review" ? "pending" : "ready";
       } else status = "ready";
     }
+    const missing = !pulling && !pendingOperation && status === "failed" ? currentRetryOffer() : null;
+    const missingCount = Array.isArray(missing?.missingOriginals) ? missing.missingOriginals.length : 0;
     const labels = {
       unavailable: !configuredPageId() ? text("Notion 未配置", "Notion not configured") : text("Notion 连接未就绪", "Notion connection not ready"),
-      unverified: text("Notion 待同步 · 未核验", "Notion pending · not verified"),
+      unverified: text("Notion 同步未核验", "Notion sync unverified"),
       pending: pulling ? text("Console 图片待确认", "Console images need review") : text("Notion 待同步", "Notion pending sync"),
       syncing: pulling ? text("正在从 Notion 读取", "Reading from Notion") : text("Notion 同步中", "Syncing to Notion"),
-      failed: pulling ? text("读取失败 / 待核对", "Read failed / needs checking") : text("Notion 同步失败 / 待核对", "Notion failed / needs checking"),
+      failed: missingCount ? text(`Notion 有 ${missingCount} 张图片未确认`, `Notion · ${missingCount} ${missingCount === 1 ? "image" : "images"} unconfirmed`)
+        : missing ? text("Notion 有图片未确认", "Notion · Images unconfirmed")
+          : mainOperation(pendingOperation) ? text("Notion 同步待核对", "Notion sync needs checking")
+            : pulling ? text("Notion 读取失败", "Notion import failed") : text("Notion 同步未完成", "Notion sync incomplete"),
       synced: text("Console 内容已同步到 Notion", "Console content verified in Notion"),
       ready: text("可从 Notion 读取到 Console", "Ready to read from Notion"),
       received: text("已读取到 Console", "Read into Console")
     };
     const badge = byId("notionSyncState");
-    if (badge) { badge.dataset.status = status; setText(badge, labels[status]); }
+    badge.dataset.status = status;
+    badge.hidden = !root;
+    setText(badge, labels[status]);
     setText(byId("notionSummary"), labels[status]);
     byId("notionSummary").dataset.connected = String(status === "synced");
-    const hint = !root ? text("先保存当前图片文件夹。", "Save the current image folder first.")
-      : !configuredPageId() ? text("先保存 Notion 页面；Console 图库仍可直接使用。", "Save a Notion page first. The Console library is still available.")
-      : !notionReady() ? text("Notion 连接尚未就绪；Console 图库仍可直接使用。", "Notion is not ready. The Console library is still available.")
-      : pendingOperation ? text("正在核对原请求，方向已锁定；不会按新方向重复发送。", "Checking the original request. Its direction is locked; it will not be resent in another direction.")
-      : pulling ? status === "pending" ? text("先比较从 Notion 读取的图片，再确认替换；不会自动覆盖冲突图片。", "Compare the images read from Notion before confirming replacements. Conflicting images are not overwritten automatically.")
-        : text("把 Notion 原图与方案信息读取到 Console，冲突图片需确认。", "Read originals and variant details from Notion into Console. Conflicts need confirmation.")
-      : scopedRetryRecord()?.stale ? text("上次重试依据已变化，旧记录保留。再次点击同步会为当前内容建立新请求，再按提示核对。", "The previous retry evidence changed; its record is retained. A separate Sync click starts a request for the current content, then follow the check prompts.")
-      : currentRetryOffer() ? text("部分图片尚未确认附到当前 Notion 页。再次点「重试缺失图片」才会发起新请求；旧记录保留。", "Some images are not confirmed on this Notion page. Select Retry missing to start a new request; the original record is retained.")
-      : status === "synced" ? text("当前本地已采用内容已核验同步到 Notion；Inbox 仍需确认，Notion 历史附件保留。", "The adopted local content was verified in Notion. Inbox images still need confirmation; historical Notion attachments are retained.")
-      : status === "failed" ? text("同步未完整完成，请核对原请求；本地图片与未采用的 Inbox 保留。", "Sync has not fully completed. Check the original request; local images and unadopted Inbox images are retained.")
-      : status === "syncing" ? text("正在同步已采用图片，请等待原请求结果。", "Syncing adopted images. Wait for the original request result.")
-      : text("把 Console 已采用图片同步到 Notion；Inbox 仍需确认，历史附件保留。", "Sync adopted Console images to Notion. Inbox still needs confirmation; historical attachments are retained.");
-    setText(byId("notionSyncHint"), hint);
-    if (!mainOperation(pendingOperation)) byId("syncImages").disabled ||= !root || !configuredPageId() || !notionReady();
+    const hint = !root ? text("先在「图库与同步位置」保存图片文件夹。", "Save an image folder under Library and sync locations.")
+      : !configuredPageId() ? text("在「图库与同步位置」添加页面。", "Add a page under Library and sync locations.")
+      : !notionReady() ? text("请检查 Notion 连接。", "Check the Notion connection.")
+      : pendingOperation ? ""
+      : !pulling && scopedRetryRecord()?.stale ? text("上次重试依据已变化，请重新同步。", "The previous retry is out of date. Start a new sync.") : "";
+    const hintElement = byId("notionSyncHint");
+    hintElement.hidden = !hint;
+    setText(hintElement, hint);
+    const syncButton = byId("syncImages");
+    syncButton.setAttribute("aria-describedby", hint ? "notionSyncState notionSyncHint" : "notionSyncState");
+    if (!mainOperation(pendingOperation)) syncButton.disabled ||= !root || !configuredPageId() || !notionReady();
   }
   function advancedSyncAllowed() {
     const source = byId("syncSource").value, target = byId("syncTarget").value;
@@ -432,7 +436,7 @@
     reviewExpanded = Boolean(expanded);
     byId("reviewSection").dataset.expanded = String(reviewExpanded);
     byId("reviewToggle").setAttribute("aria-expanded", String(reviewExpanded));
-    setText(byId("reviewToggle"), reviewExpanded ? text("收起", "Collapse") : text("查看 / 确认", "Review / confirm"));
+    setText(byId("reviewToggle"), reviewExpanded ? text("收起", "Collapse") : text("查看", "Review"));
   }
   function changeLanguage(language) {
     if (!["en", "zh-CN"].includes(language)) return;
@@ -539,9 +543,11 @@
   } catch (_) { /* Theme storage is optional. */ }
 
   function notice(message, error = false, success = false) {
-    setText(byId("operationStatus"), currentText(message));
-    byId("operationStatus").dataset.error = String(error);
-    byId("operationStatus").dataset.tone = success ? "success" : "normal";
+    const status = byId("operationStatus");
+    setText(status, currentText(message));
+    status.hidden = !message;
+    status.dataset.error = String(error);
+    status.dataset.tone = success ? "success" : "normal";
     updateNotionStatus();
     renderFolderStatus();
     if (!busy && folderNeedsMerge && !folderMergeProtected()) queueFolderRefresh(true);
@@ -1023,7 +1029,7 @@
     if (embedded) setText(byId("reviewTitle"), state?.inboxCount ? "Inbox" : text("图片确认", "Image review"));
     setReviewExpanded(reviewExpanded);
     const next = readContinuation(planId(plan));
-    setText(byId("reviewNote"), next ? text(`确认这些图片后，将自动继续同步到${next.target === "notion" ? " Notion" : "设备文件夹"}${next.next ? "及额外设备文件夹" : ""}。替换仍需确认。`, `After confirmation, sync continues to ${next.target === "notion" ? "Notion" : "the device folder"}${next.next ? " and the additional device folder" : ""}. Replacements still require confirmation.`) : text("每张图片分别选择；确认会处理全部候选。同用途、同尺寸可左右切换，冲突卡保留新旧对照。", "Choose an action for each image; confirmation processes all candidates. Browse images with the same purpose and size using the arrows. Conflicts keep the before/after comparison."));
+    setText(byId("reviewNote"), next ? text(`确认后自动继续同步到${next.target === "notion" ? " Notion" : "设备文件夹"}${next.next ? "及额外设备文件夹" : ""}。`, `After confirmation, sync continues to ${next.target === "notion" ? "Notion" : "the device folder"}${next.next ? " and the additional device folder" : ""}.`) : text("分别选择每张图的操作，再一次确认。", "Choose an action for each image, then confirm together."));
     byId("planWarnings").hidden = warnings.length === 0;
     setText(byId("planWarnings"), warnings.length ? text(`以下 ${warnings.length} 项未处理：\n${warningDetails(warnings, "zh-CN")}`, `${warnings.length} items could not be processed:\n${warningDetails(warnings, "en")}`) : "");
     for (const [group, groupCandidates] of candidateGroups(candidates)) {
@@ -1107,7 +1113,8 @@
     }
     const filtered = [...groups.values()].filter(group => !query || group.items.some(item => `${group.title} ${title(item)} ${str(item.title)} ${str(item.variantLabel)} ${variantTitle(item)} ${dimensions(item)} ${str(item.path)}`.toLocaleLowerCase().includes(query)));
     setText(byId("libraryCount"), text(`${items.length} 张`, `${items.length} images`));
-    setText(byId("collectionNote"), query ? text(`找到 ${filtered.length} 组，组内所有尺寸和方案均可查看。`, `${filtered.length} groups found. All sizes and variants are available within each group.`) : text(`${groups.size} 组 · ${items.length} 张图片。按用途与标题分组，选择尺寸和方案查看原图。`, `${groups.size} groups · ${items.length} images. Grouped by purpose and title; choose a size and variant to view the original.`));
+    byId("collectionNote").hidden = !query || !filtered.length;
+    setText(byId("collectionNote"), query && filtered.length ? text(`找到 ${filtered.length} 组`, `${filtered.length} ${filtered.length === 1 ? "group" : "groups"} found`) : "");
     byId("imageGrid").replaceChildren();
     for (const group of filtered) byId("imageGrid").append(renderGroup(group));
     byId("emptyState").hidden = filtered.length !== 0;
@@ -1536,7 +1543,7 @@
       }
       const savedPlan = extractPlan(value) || extractPlan(value.state);
       if (savedPlan) acceptPlan(savedPlan);
-      notice(savedPlan?.candidates?.length ? text("已恢复上次的图片比较，可以继续选择。", "The previous comparison was restored. You can continue choosing.") : root ? text("就绪。外部文件变化后，可点「刷新列表」核对。", "Ready. Choose Refresh list after files change outside Console.") : text("先保存 Console 图库文件夹。", "Save a Console library folder first."), false);
+      notice("");
       const active = value.operation || value.state?.operation || state?.notion?.operation;
       let saved;
       try { saved = JSON.parse(localStorage.getItem(operationKey()) || "null"); } catch (_) { /* The server can also restore its operation. */ }
@@ -2012,7 +2019,7 @@
           rememberRetryOffer(operation);
           clearOperation();
           if (savedMetadata) rememberMetadataJob({ ...savedMetadata, status: "failed", message: text("修改已保存到 Console；部分图片尚未附到 Notion。请用主同步按钮明确重试缺失图片。", "Changes are saved in Console; some images are not attached in Notion. Use the main Sync button to explicitly retry missing images.") });
-          notice(serviceMessage(operation.message, "部分图片尚未确认附到当前页。再次点击同步才会重试缺失图片；旧请求保留。", "Some images are not confirmed on this page. A separate Sync click retries missing images; the original request is retained."), true);
+          notice("");
           return;
         }
         if (["failed", "error", "cancelled", "canceled"].includes(operation.status) && !canRecheckOperation(operation)) clearOperation();

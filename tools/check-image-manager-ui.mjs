@@ -424,7 +424,7 @@ function boot(initial, storage = makeStorage(), embedOptions = null, watchOption
   const selectedRadio = () => inboxCard().querySelectorAll('input').find(input => input.checked);
   assert.equal(inboxCarousel.elements.candidateList.children.length, 1, 'Same-purpose, same-size new Inbox originals share one browsing card');
   assert.equal(inboxCarousel.elements.reviewCount.textContent, '3 项待确认', 'Review count must be original candidates rather than visible cards');
-  assert.match(inboxCarousel.elements.reviewNote.textContent, /每张图片分别选择.*全部候选.*左右切换/);
+  assert.match(inboxCarousel.elements.reviewNote.textContent, /每张图.*一次确认/);
   assert.equal(inboxCard().dataset.candidateId, inboxOptions[0].id);
   assert.equal(selectedRadio().value, 'add', 'The existing new-candidate add default remains unchanged');
   await inboxCard().querySelectorAll('input').find(input => input.value === 'keep').emit('change');
@@ -848,6 +848,9 @@ function boot(initial, storage = makeStorage(), embedOptions = null, watchOption
   assert.equal(missingView.elements.syncDirection.value, 'console-to-notion');
   assert.equal(missingView.elements.syncDirection.disabled, false, 'A confirmed missing-original offer does not keep Sync permanently locked');
   assert.match(missingView.elements.syncImages.textContent, /重试/);
+  assert.equal(missingView.elements.notionSyncState.textContent, 'Notion 有 1 张图片未确认');
+  assert.equal(missingView.elements.notionSyncHint.hidden, true, 'The retry button and one specific status describe the next step');
+  assert.equal(missingView.elements.operationStatus.hidden, true, 'Loading an existing receipt does not add a competing status');
   assert.equal(missingView.requests.filter(request => ['apply','upload'].includes(request.action)).length, 0);
   missingView.elements.syncDirection.value = 'notion-to-console';
   await missingView.elements.syncDirection.emit('change');
@@ -1289,6 +1292,8 @@ function boot(initial, storage = makeStorage(), embedOptions = null, watchOption
   assert.equal(embeddedApp.elements.reviewSection.dataset.expanded, 'false', 'Restored Inbox must not push the primary gallery below eight review cards');
   assert.equal(embeddedApp.elements.candidateList.children.length, 8, 'Collapsing reviews must preserve the real plan');
   assert.equal(embeddedApp.elements.imageGrid.children.length, 2);
+  assert.equal(embeddedApp.elements.operationStatus.hidden, true, 'A restored Inbox needs no separate startup announcement');
+  assert.equal(embeddedApp.elements.collectionNote.hidden, true, 'An unfiltered library needs no browsing tutorial');
   assert.equal(embeddedApp.elements.imageGrid.children.find(card => card.dataset.groupId === 'transparent-logo').querySelectorAll('button').filter(button => button.dataset.variantNavigate).length, 0, 'A single option needs neither arrows nor a redundant thumbnail');
   assert.equal(embeddedApp.elements.imageGrid.children.find(card => card.dataset.groupId === 'logo').querySelectorAll('button').filter(button => button.dataset.variantNavigate).length, 2, 'All real alternative options must remain switchable');
   await embeddedApp.elements.reviewToggle.click();

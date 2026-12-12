@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#111a27">
   <title>Console · Image manager</title>
   <link rel="icon" href="favicon.ico">
-  <link rel="stylesheet" href="image-manager.css?v=1.2.3">
+  <link rel="stylesheet" href="image-manager.css?v=1.2.4">
   <script src="image-manager-i18n.js?v=images-1.1.51-20261101" defer></script>
-  <script src="image-manager.js?v=1.2.3-image-drag" defer></script>
+  <script src="image-manager.js?v=1.2.4" defer></script>
 </head>
 <body>
   <main class="image-shell">
@@ -35,22 +35,24 @@
         <div id="advancedSync" hidden><select id="syncSource" hidden><option value="console">Console</option><option value="local">Console</option><option value="device">Device</option><option value="notion">Notion</option></select><select id="syncTarget" hidden><option value="device">Device</option><option value="notion">Notion</option><option value="console">Console</option><option value="all">All</option></select><button id="advancedSyncImages" type="button" hidden>Legacy request</button><p id="advancedSyncHint" hidden></p><button id="checkOperation" class="secondary-button resume-button" type="button" data-image-en="Check the original request" hidden>核对原请求</button></div>
       </details>
       <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="选择、拖入或粘贴图片到 Inbox" data-image-en-aria-label="Choose, drop, or paste images into Inbox" aria-describedby="dropHelp" aria-haspopup="menu" aria-controls="imagePasteMenu">
-        <span class="drop-symbol" aria-hidden="true">＋</span><div><strong data-image-en="Drop images here">把图片拖到这里</strong><span id="dropHelp" data-image-en="Or choose files, right-click to paste, or press Ctrl+V · Review in Inbox before adding to the library">或点击选择、右键粘贴图片（Ctrl+V）· 先进入 Inbox，确认后入库</span></div><span id="inboxCount" class="inbox-badge">inbox 0</span>
+        <span class="drop-symbol" aria-hidden="true">＋</span><div><strong data-image-en="Drop images or choose files">拖入图片或选择文件</strong><span id="dropHelp" data-image-en="Ctrl+V to paste · Review in Inbox">Ctrl+V 粘贴 · 在 Inbox 确认</span></div><span id="inboxCount" class="inbox-badge">inbox 0</span>
       </div>
       <input id="imageFiles" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/tiff,image/x-icon,.png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff,.ico" multiple hidden>
       <div class="action-bar">
         <div class="image-import-actions"><button id="pasteImages" class="secondary-button paste-images-button" type="button" data-image-en="Paste image">粘贴图片</button></div>
-        <div class="notion-main-actions"><label class="sync-direction-field"><span class="visually-hidden" data-image-en="Sync direction">同步方向</span><select id="syncDirection" aria-label="同步方向" data-image-en-aria-label="Sync direction"><option value="console-to-notion">Console → Notion</option><option value="notion-to-console">Notion → Console</option></select></label><button id="syncImages" class="primary-button" type="button" data-image-en="Sync" aria-describedby="notionSyncHint">同步</button></div>
+        <div class="notion-main-actions"><label class="sync-direction-field"><span class="visually-hidden" data-image-en="Sync direction">同步方向</span><select id="syncDirection" aria-label="同步方向" data-image-en-aria-label="Sync direction"><option value="console-to-notion">Console → Notion</option><option value="notion-to-console">Notion → Console</option></select></label><button id="syncImages" class="primary-button" type="button" data-image-en="Sync">同步</button></div>
       </div>
-      <span id="notionSyncState" class="notion-sync-state sync-status-line" data-status="unavailable" role="status" aria-live="polite" data-image-en="Notion not ready">Notion 未就绪</span>
-      <p id="notionSyncHint" class="sync-hint" data-image-en="Sync confirmed images from the current folder to Notion. Review Inbox images before adding them.">把当前文件夹已确认的图片同步到 Notion；Inbox 图片先确认入库。</p>
+      <div class="sync-status-line">
+        <span id="notionSyncState" class="notion-sync-state" data-status="unavailable" role="status" aria-live="polite" hidden></span>
+        <p id="notionSyncHint" class="sync-hint" hidden></p>
+      </div>
       <p id="operationStatus" class="operation-status" role="status" aria-live="polite">正在读取图库…</p>
       <button id="restoreImages" class="secondary-button resume-button" type="button" data-image-en="Undo last local operation" hidden>撤回上次本地操作</button>
       <button id="undoDelete" class="secondary-button resume-button" type="button" data-image-en="Undo delete" hidden>撤回删除</button>
     </section>
 
     <section id="reviewSection" class="review-section" aria-labelledby="reviewTitle" hidden>
-      <div class="section-heading"><div><p class="eyebrow">REVIEW BEFORE REPLACING</p><h2 id="reviewTitle" data-image-en="Review images">确认图片</h2></div><span id="reviewCount" class="count-badge"></span><button id="reviewToggle" class="secondary-button" type="button" aria-expanded="false" aria-controls="candidateList" hidden>查看 / 确认</button></div>
+      <div class="section-heading"><div><p class="eyebrow">REVIEW BEFORE REPLACING</p><h2 id="reviewTitle" data-image-en="Review images">确认图片</h2></div><span id="reviewCount" class="count-badge"></span><button id="reviewToggle" class="secondary-button" type="button" aria-expanded="false" aria-controls="candidateList" hidden>查看</button></div>
       <p id="reviewNote" class="section-note">新图在左，已有图片在右。重复与替换候选由你选择；同尺寸不代表同一张图。</p>
       <p id="planWarnings" class="plan-warnings" role="status" hidden></p>
       <div id="candidateList" class="candidate-list"></div>
@@ -59,7 +61,7 @@
 
     <section class="collection-section" aria-labelledby="collectionTitle">
       <div class="section-heading"><div><p class="eyebrow">BROWSE YOUR COLLECTION</p><h2 id="collectionTitle">图片</h2></div><div class="collection-tools"><button id="scanImages" class="metadata-button" type="button" data-image-en="Refresh list">刷新列表</button><button id="organizeNames" class="metadata-button" type="button" data-image-en="Organize names" hidden>整理名称</button></div><label class="search-field"><span class="visually-hidden" data-image-en="Find images by title or dimensions">按标题或尺寸查找图片</span><input id="imageSearch" type="search" placeholder="查找标题或尺寸" data-image-en-placeholder="Search titles or dimensions" maxlength="160"></label></div>
-      <p id="collectionNote" class="section-note">按用途与标题分组，选择尺寸和方案查看原图。</p>
+      <p id="collectionNote" class="section-note" hidden></p>
       <p id="folderStatus" class="folder-status" role="status" aria-live="polite" hidden></p>
       <div id="imageGrid" class="image-grid" aria-busy="true"></div>
       <div id="emptyState" class="empty-state" hidden><span aria-hidden="true">▧</span><h3 data-image-en="Your images start here">你的图片，从这里开始</h3><p data-image-en="Save a library folder, add images, then choose Refresh list.">保存图库文件夹，放入图片，再点「刷新列表」。</p></div>
