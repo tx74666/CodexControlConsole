@@ -43,6 +43,7 @@ STANDARD_TYPES = [
         ('LibraryHero','库背景',[(3840,1240)]), ('Logo','Logo',[(1280,720)]),
         ('TransparentLogo','透明Logo',[(1280,720)]), ('LibraryLogo','库 Logo',[(1280,720)])]]
 _TYPE_ALIASES = {row['code'].casefold():row['code'] for row in STANDARD_TYPES}
+_STANDARD_CODES = {row['code'] for row in STANDARD_TYPES}
 _TYPE_ALIASES.update({'togo':'TransparentLogo', '透明logo':'TransparentLogo',
     '主游戏 · 图标':'GameIcon', 'playtest · 图标':'PlaytestGameIcon'})
 
@@ -2138,12 +2139,27 @@ class ImageManagerService:
         decisions = payload.get('decisions', [])
         if not isinstance(decisions, list):
             raise ImageManagerError('请选择每张候选图片的处理方式。')
-        choices = {}
+        candidates = {row['id']: row for row in plan['candidates']}
+        choices, purposes = {}, {}
         for value in decisions:
-            if not isinstance(value, dict) or set(value) != {'id', 'action'} or value['id'] in choices:
+            if (not isinstance(value, dict) or not {'id', 'action'} <= value.keys()
+                    or value.keys() - {'id', 'action', 'purpose'} or not isinstance(value['id'], str)
+                    or not isinstance(value['action'], str) or value['id'] in choices):
                 raise ImageManagerError('图片处理选择无效或重复。')
             choices[value['id']] = value['action']
-        decision_hash = hashlib.sha256(json.dumps(sorted(choices.items())).encode()).hexdigest()
+            if 'purpose' in value:
+                candidate = candidates.get(value['id'], {})
+                incoming = candidate.get('incoming', {})
+                existing = candidate.get('existing') or {}
+                purpose = value['purpose']
+                if (plan.get('direction') != 'inbox' or not plan.get('standardNaming')
+                        or incoming.get('space', 'root') != 'root' or not incoming.get('path', '').lower().startswith('inbox/')
+                        or not isinstance(purpose, str) or purpose not in _STANDARD_CODES or value['action'] not in {'add', 'replace'}
+                        or value['action'] == 'replace' and existing.get('standardType') not in {'', None, purpose}):
+                    raise ImageManagerError('所选用途无效，或与替换目标不一致。')
+                purposes[value['id']] = purpose
+        receipt_choices = [(key, action, purposes[key]) if key in purposes else (key, action) for key, action in choices.items()]
+        decision_hash = hashlib.sha256(json.dumps(sorted(receipt_choices)).encode()).hexdigest()
         if plan['status'] == 'completed':
             recovery = _json(_inside(root, META + '/history/' + plan_id + '/recovery.json', private=True), {})
             if recovery.get('status') != 'completed':
@@ -2157,7 +2173,7 @@ class ImageManagerService:
             raise ImageManagerError('图片比较已更新，请查看最新计划后再确认。', status=409)
         if plan.get('standardNaming') and plan.get('namingManifestVersion')!=self._manifest_version(root):
             raise ImageManagerError('用途或命名匹配已变化，请重新检查后选择。',status=409)
-        if set(choices) != {value['id'] for value in plan['candidates']}:
+        if set(choices) != candidates.keys():
             raise ImageManagerError('请确认全部候选图片后再应用。')
         manifest = self._manifest(root)
         original_manifest = json.loads(json.dumps(manifest))
@@ -2175,9 +2191,19 @@ class ImageManagerService:
             original_device_manifest = self._manifest(device)
         self._enrich(manifest['items'] + [item for item in self._plan_items(plan)
                      if item.get('space', 'root') == 'root'], manifest['annotations'], standard=manifest.get('standardNaming', False))
+        # Use every final purpose while assigning destinations, even when several
+        # Inbox images are adopted into the same purpose and size together.
+        adoption_pool = []
+        for row in plan['candidates']:
+            item = row['incoming']
+            if row['id'] in purposes:
+                code = purposes[row['id']]
+                name = f"{code}_{item['width']}x{item['height']}{Path(item['canonicalName']).suffix}"
+                item = dict(item, standardType=code, standardName=name)
+            adoption_pool.append(item)
         retained = set(manifest.get('retainedPairs', []))
         operations, touched, reserved = [], set(), set()
-        for candidate in plan['candidates']:
+        for candidate, adopted in zip(plan['candidates'], adoption_pool):
             action = choices[candidate['id']]
             if action not in candidate['actions']:
                 raise ImageManagerError('这张图片不支持所选处理方式。')
@@ -2197,10 +2223,10 @@ class ImageManagerService:
             if standard:
                 if action=='replace' and previous is None:
                     raise ImageManagerError('没有唯一替换目标，请另存或保留。')
-                pool=manifest['items']+candidate['matches']+[row['incoming'] for row in plan['candidates']]
+                pool=manifest['items']+candidate['matches']+adoption_pool
                 if previous is not None and action=='replace':
                     pool=[item for item in pool if (item.get('space','root'),item['path'])!=(existing.get('space','root'),existing['path'])]
-                relative=self._standard_path(incoming,pool)
+                relative=self._standard_path(adopted,pool)
                 target=_inside(target_root,relative)
                 key=str(target).casefold()
                 if key in reserved or (target.exists() and target!=previous):
@@ -2208,7 +2234,7 @@ class ImageManagerService:
                 reserved.add(key)
                 if incoming.get('space','root')=='root':
                     value=manifest['annotations'][incoming['sha256']]
-                    code=incoming.get('standardType') or incoming.get('suggestedStandardType')
+                    code=adopted.get('standardType') or adopted.get('suggestedStandardType')
                     value.update(groupTitle=code,groupId=_group_id(code))
             elif action == 'replace':
                 if previous is None:

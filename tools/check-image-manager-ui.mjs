@@ -361,10 +361,10 @@ function boot(initial, storage = makeStorage(), embedOptions = null, watchOption
   assert.equal(metadataRequest.groupTitle, '商店Logo');
   assert.equal(grouped.requests.filter(request => ['apply','upload'].includes(request.action)).length, 0, 'Editing metadata must never generate or rewrite image bytes');
   const variantConflict = boot({ ...initialState, plan: { ...review, candidates: [{ ...candidate, matchReason: 'name-size' }] } }); await flush();
-  assert(variantConflict.elements.candidateList.querySelectorAll('span').some(element => element.textContent === '保留为另一方案'));
+  assert(variantConflict.elements.candidateList.querySelectorAll('span').some(element => element.textContent === '另存为方案'));
   const exactDuplicate = boot({ ...initialState, plan: { ...review, candidates: [{ ...candidate, status: 'duplicate', matchReason: 'bytes' }] } }); await flush();
   assert(exactDuplicate.elements.candidateList.querySelectorAll('span').some(element => element.textContent === '另存副本'));
-  assert(!exactDuplicate.elements.candidateList.querySelectorAll('span').some(element => element.textContent === '保留为另一方案'));
+  assert(!exactDuplicate.elements.candidateList.querySelectorAll('span').some(element => element.textContent === '另存为方案'));
   const pendingSourceItem = { ...togo, path: 'inbox/Togo.png', pendingDerivedFromId: 'remote-parent', derivedFromId: '' };
   const pendingPlan = { ...addPlan, candidates: [{ ...addPlan.candidates[0], incoming: pendingSourceItem }] };
   const pendingState = { ...initialState, items: [logoA], plan: pendingPlan };
@@ -424,7 +424,7 @@ function boot(initial, storage = makeStorage(), embedOptions = null, watchOption
   const selectedRadio = () => inboxCard().querySelectorAll('input').find(input => input.checked);
   assert.equal(inboxCarousel.elements.candidateList.children.length, 1, 'Same-purpose, same-size new Inbox originals share one browsing card');
   assert.equal(inboxCarousel.elements.reviewCount.textContent, '3 项待确认', 'Review count must be original candidates rather than visible cards');
-  assert.match(inboxCarousel.elements.reviewNote.textContent, /每张图.*一次确认/);
+  assert.equal(inboxCarousel.elements.reviewNote.hidden, true, 'Ordinary Inbox review does not repeat the instructions');
   assert.equal(inboxCard().dataset.candidateId, inboxOptions[0].id);
   assert.equal(selectedRadio().value, 'add', 'The existing new-candidate add default remains unchanged');
   await inboxCard().querySelectorAll('input').find(input => input.value === 'keep').emit('change');
@@ -1024,6 +1024,38 @@ function boot(initial, storage = makeStorage(), embedOptions = null, watchOption
   assert.equal(unknownAdoption.requests.filter(request => request.action === 'apply').length, 0);
   await unknownAdoption.elements.candidateList.querySelectorAll('input').find(input => input.value === 'keep').emit('change');
   assert.equal(unknownAdoption.elements.reviewApply.disabled, false, 'Keeping an untyped Inbox picture out does not require adopting a purpose');
+  const pendingMatch = { ...standardIcon, path: 'inbox/other-icon.png', sha256: 'e'.repeat(64) };
+  const installedMatch = { ...standardIcon, space: 'root' };
+  const inlineInboxPlan = { id: 'inline-inbox-type', direction: 'inbox', standardNaming: true, candidates: [
+    { ...candidate, id: 'compared-icon', status: 'ambiguous', actions: ['keep', 'add'], existing: null,
+      incoming: { ...unknownInboxItem, path: 'inbox/known-icon.png', standardType: 'GameIcon', namingNeedsReview: false },
+      matches: [installedMatch, pendingMatch] },
+    unknownInboxPlan.candidates[0],
+  ] };
+  const inlineState = { ...standardState, plan: inlineInboxPlan };
+  const inlineReview = boot(inlineState); await flush();
+  const [compared, untyped] = inlineReview.elements.candidateList.children;
+  assert.equal(compared.querySelectorAll('img').length, 2, 'An Inbox candidate must not also be displayed as an existing library match');
+  const pickReview = (card, action) => card.querySelectorAll('button').find(button => button.dataset.reviewAction === action);
+  await pickReview(compared, 'add').click();
+  assert.equal(pickReview(compared, 'add').getAttribute('aria-pressed'), 'true');
+  assert.equal(compared.querySelectorAll('input').find(input => input.value === 'add').checked, true);
+  await pickReview(compared, 'keep').click();
+  assert.equal(pickReview(compared, 'keep').getAttribute('aria-pressed'), 'true');
+  assert.equal(Boolean(inlineReview.elements.previewDialog.open), false, 'Comparison thumbnails must select the action without zooming');
+  assert.equal(untyped.querySelector('select').value, '');
+  assert.match(inlineReview.elements.decisionSummary.textContent, /1 张待选用途/);
+  untyped.querySelector('select').value = 'PlaytestGameIcon';
+  await untyped.querySelector('select').emit('change');
+  assert.equal(inlineReview.elements.reviewApply.disabled, false);
+  assert.equal(inlineReview.requests.filter(request => request.options.method === 'POST').length, 0);
+  const inlineReload = boot(inlineState, inlineReview.storage); await flush();
+  assert.equal(inlineReload.elements.candidateList.children[1].querySelector('select').value, 'PlaytestGameIcon');
+  inlineReload.replies.set('apply', { body: { ok: true, planId: inlineInboxPlan.id, state: { ...inlineState, plan: null } } });
+  await inlineReload.elements.reviewApply.click(); await flush();
+  assert.deepEqual(inlineReload.requests.find(request => request.action === 'apply').body.decisions, [
+    { id: 'compared-icon', action: 'keep' }, { id: 'untyped-inbox', action: 'add', purpose: 'PlaytestGameIcon' },
+  ]);
   const standardSyncState = { ...standardState, deviceRoot: initialState.deviceRoot };
   const unknownAuto = boot(standardSyncState); await flush(); unknownAuto.replies.set('sync', { body: unknownInboxPlan });
   unknownAuto.elements.syncTarget.value = 'device';

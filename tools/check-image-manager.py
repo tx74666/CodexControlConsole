@@ -1007,6 +1007,33 @@ class StandardNamingChecks(unittest.TestCase):
         self.assertEqual(self.visible_bytes(self.device),{})
         self.assertEqual((self.root / item['path']).read_bytes(),unknown)
 
+    def test_inbox_confirm_saves_selected_purposes_in_one_replayable_batch(self):
+        (self.root / 'Known.png').write_bytes(picture('red'))
+        self.scan()
+        self.adopt({'Known.png': 'LibraryHero'})
+        originals = {'First.png': self.sized('blue', (1280, 720)),
+                     'Second.png': self.sized('green', (1280, 720))}
+        plan = self.service.import_files(list(originals.items()), {'expectedRoot': str(self.root)})
+        rows = plan['candidates']
+        self.assertTrue(all(not row['incoming']['standardType'] and not row['incoming']['suggestedStandardType'] for row in rows))
+        decisions = [{'id': row['id'], 'action': 'add', 'purpose': 'Logo'} for row in rows]
+        request = {'expectedRoot': str(self.root), 'planId': plan['planId'], 'decisions': decisions}
+        before = self.visible_bytes()
+        with self.assertRaises(ImageManagerError):
+            self.service.apply(dict(request, decisions=[dict(decisions[0], purpose='Unknown'), decisions[1]]))
+        self.assertEqual(self.visible_bytes(), before)
+        result = self.service.apply(request)
+        logos = [item for item in result['state']['items'] if item['standardType'] == 'Logo']
+        self.assertEqual(len(logos), 2)
+        self.assertEqual(len({item['path'] for item in logos}), 2)
+        self.assertEqual({Path(item['path']).name for item in logos}, {'Logo_1280x720.png'})
+        self.assertCountEqual([(self.root / item['path']).read_bytes() for item in logos], originals.values())
+        self.assertTrue(self.service.apply(dict(request, decisions=list(reversed(decisions))))['replayed'])
+        with self.assertRaises(ImageManagerError):
+            self.service.apply(dict(request, decisions=[dict(decisions[0], purpose='LibraryLogo'), decisions[1]]))
+        self.service.restore({'expectedRoot': str(self.root), 'planId': plan['planId']})
+        self.assertEqual(self.visible_bytes(), before)
+
     def test_inbox_ambiguous_920_type_edit_rematches_only_changed_candidate_in_same_plan(self):
         red,blue = self.sized('red',(920,430)),self.sized('blue',(920,430))
         (self.root / 'Header.png').write_bytes(red)

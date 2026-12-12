@@ -26,7 +26,6 @@
     && new URLSearchParams(window.location.search).get("embed") === "steamwork";
   let reviewExpanded = !embedded;
   const actions = new Set(["replace", "keep", "add"]);
-  const statusLabels = { new: text("新图片", "New image"), duplicate: text("重复图片", "Duplicate image"), conflict: text("替换候选", "Replacement candidate"), ambiguous: text("多个匹配，请比较", "Multiple matches: compare first") };
   const errors = {
     root_changed: text("图库位置已变化，请重新打开页面读取。当前选择已保留。", "The library location changed. Reopen this page to reload it. Your choices are retained."),
     revision_conflict: text("图片在比较后发生了变化，请重新检查后选择。", "Images changed after comparison. Check images again before choosing."),
@@ -42,6 +41,7 @@
   let plan = null;
   let reviewNeedsScan = false;
   let decisions = new Map();
+  let reviewPurposes = new Map();
   let previewFocus = null;
   let pendingOperation = null;
   let retryOffer = null;
@@ -333,7 +333,19 @@
     const incoming = metadata(candidate.incoming) || metadata(candidate.source);
     const confirmed = validStandardType(str(incoming?.standardType)) && incoming?.namingNeedsReview !== true;
     const inboxSuggestion = incoming?.space !== "device" && /^inbox[\\/]/i.test(str(incoming?.path)) && validStandardType(str(incoming?.suggestedStandardType));
-    return standardNaming() && !confirmed && !inboxSuggestion;
+    const choice = decisions.get(str(candidate.id));
+    return standardNaming() && !confirmed && !inboxSuggestion && !reviewPurpose(candidate, choice);
+  }
+  function canChooseReviewPurpose(candidate) {
+    return standardNaming() && plan?.direction === "inbox" && candidate.incoming?.space !== "device"
+      && /^inbox[\\/]/i.test(str(candidate.incoming?.path));
+  }
+  function reviewPurpose(candidate, action) {
+    if (!canChooseReviewPurpose(candidate) || !["add", "replace"].includes(action)) return "";
+    const picked = reviewPurposes.get(str(candidate.id));
+    const replacement = candidate.existing?.standardType;
+    const type = action === "replace" && validStandardType(replacement) ? replacement : picked;
+    return validStandardType(type) ? type : "";
   }
   function defaultReplacement(candidate) {
     if (candidate.previousCandidateId || candidate.status === "new" || candidate.status === "ambiguous"
@@ -754,17 +766,39 @@
     updateMetadataControls();
     updateNamingControls();
     for (const button of document.querySelectorAll?.("button") || []) if (button.dataset.metadataPath) button.disabled = busy || Boolean(pendingOperation);
+    const reviewLocked = busy || Boolean(pendingOperation) || deletionUncertain() || reviewNeedsScan;
     for (const container of [byId("imageGrid"), byId("candidateList")]) {
-      for (const button of container.querySelectorAll("button")) if (button.dataset.variantNavigate) button.disabled = busy || Boolean(pendingOperation);
-      for (const select of container.querySelectorAll("select")) if (select.dataset.variantSize) select.disabled = busy || Boolean(pendingOperation);
+      for (const button of container.querySelectorAll("button")) {
+        if (button.dataset.variantNavigate) button.disabled = busy || Boolean(pendingOperation);
+        if (button.dataset.reviewAction) button.disabled = reviewLocked || button.dataset.unavailable === "true";
+      }
+      for (const select of container.querySelectorAll("select")) {
+        if (select.dataset.reviewPurpose) select.disabled = reviewLocked;
+        else if (select.dataset.variantSize) select.disabled = busy || Boolean(pendingOperation);
+      }
     }
-    for (const fieldset of byId("candidateList").querySelectorAll("fieldset")) fieldset.disabled = busy;
+    for (const fieldset of byId("candidateList").querySelectorAll("fieldset")) fieldset.disabled = reviewLocked;
+    const candidatesById = new Map((plan?.candidates || []).map(row => [str(row.id), row]));
+    for (const card of byId("candidateList").querySelectorAll("article")) {
+      const candidate = candidatesById.get(card.dataset.candidateId);
+      if (!candidate) continue;
+      const action = decisions.get(card.dataset.candidateId);
+      for (const button of card.querySelectorAll("button")) if (button.dataset.reviewAction) button.setAttribute("aria-pressed", String(action === button.dataset.reviewAction));
+      const hasChoice = action === "add" || action === "replace";
+      const purposeField = [...card.querySelectorAll("label")].find(label => label.dataset.reviewPurpose);
+      if (purposeField) {
+        purposeField.hidden = !hasChoice || action === "replace" && validStandardType(candidate.existing?.standardType);
+        purposeField.dataset.required = String(hasChoice && needsStandardPurpose(candidate));
+      }
+    }
     const selected = plan?.candidates?.filter(candidate => actions.has(decisions.get(str(candidate.id)))) || [];
     const unresolved = (plan?.candidates?.length || 0) - selected.length;
     const untyped = selected.filter(candidate => decisions.get(str(candidate.id)) !== "keep" && needsStandardPurpose(candidate)).length;
     byId("reviewApply").disabled = busy || Boolean(pendingOperation) || selected.length === 0 || unresolved !== 0 || untyped !== 0;
-    setText(byId("reviewApply"), unresolved ? text(`还有 ${unresolved} 项待选择`, `${unresolved} actions still to choose`) : untyped ? text(`还有 ${untyped} 项待明确用途`, `${untyped} purposes still to choose`) : selected.length ? text(`确认所选 ${selected.length} 项`, `Confirm ${selected.length} selected actions`) : text("先选择处理方式", "Choose an action first"));
-    setText(byId("decisionSummary"), selected.length ? text(`已选择 ${selected.length} 项${unresolved ? `，还有 ${unresolved} 项待选择` : ""}${untyped ? `；${untyped} 项请先在方案信息中选择标准用途` : ""}`, `${selected.length} actions selected${unresolved ? `; ${unresolved} still to choose` : ""}${untyped ? `; choose standard purposes for ${untyped} images in Variant details first` : ""}`) : text("重复和替换候选需要你选择处理方式。", "Choose how to handle duplicate and replacement candidates."));
+    setText(byId("reviewApply"), text(`确认 ${selected.length} 项`, `Confirm ${selected.length}`));
+    const summary = [unresolved ? text(`${unresolved} 张待选`, `${unresolved} to choose`) : "",
+      untyped ? text(`${untyped} 张待选用途`, `${untyped} need a purpose`) : ""].filter(Boolean).join(" · ");
+    setText(byId("decisionSummary"), summary);
     if (reviewNeedsScan && plan) {
       byId("reviewApply").disabled = true;
       setText(byId("reviewApply"), text("重新检查图片后确认", "Check images again before confirming"));
@@ -827,7 +861,8 @@
   }
   function rememberDecisions() {
     if (!planId(plan)) return;
-    try { sessionStorage.setItem(decisionKey(), JSON.stringify([...decisions])); } catch (_) { /* The server retains the plan. */ }
+    const values = [...decisions].map(([id, action]) => reviewPurposes.has(id) ? [id, action, reviewPurposes.get(id)] : [id, action]);
+    try { sessionStorage.setItem(decisionKey(), JSON.stringify(values)); } catch (_) { /* The server retains the plan. */ }
   }
   function restoreDecisions() {
     try {
@@ -836,7 +871,10 @@
       const saved = JSON.parse(sessionStorage.getItem(decisionKey()) ?? (previous || "null"));
       const allowed = new Map(plan.candidates.map(candidate => [str(candidate.id), candidate.actions]));
       if (Array.isArray(saved)) for (const entry of saved) {
-        if (Array.isArray(entry) && actions.has(entry[1]) && allowed.get(entry[0])?.includes(entry[1])) decisions.set(entry[0], entry[1]);
+        if (Array.isArray(entry) && actions.has(entry[1]) && allowed.get(entry[0])?.includes(entry[1])) {
+          decisions.set(entry[0], entry[1]);
+          if (validStandardType(entry[2])) reviewPurposes.set(entry[0], entry[2]);
+        }
       }
     } catch (_) { /* Invalid or unavailable optional storage does not change the plan. */ }
   }
@@ -921,39 +959,48 @@
     const selectedCandidates = preserveCurrent ? [...candidateGroups(plan?.candidates || [])].map(([group]) => [group, candidateSelections.get(`${root}:${previousId}:${group}`)]) : [];
     plan = value;
     reviewNeedsScan = false;
-    if (previousId !== planId(plan)) decisions = new Map();
+    if (previousId !== planId(plan)) { decisions = new Map(); reviewPurposes = new Map(); }
     const currentIds = new Set(plan.candidates.map(candidate => str(candidate.id)));
     decisions = new Map([...decisions].filter(([id]) => currentIds.has(id)));
+    reviewPurposes = new Map([...reviewPurposes].filter(([id]) => currentIds.has(id)));
     for (const candidate of plan.candidates) {
       const id = str(candidate.id);
-      if (!decisions.has(id) && candidate.status === "new" && !candidate.previousCandidateId) decisions.set(id, "add");
-      else if (!decisions.has(id) && defaultReplacement(candidate)) decisions.set(id, "replace");
+      if (!decisions.has(id) && !candidate.previousCandidateId && plan.direction === "inbox" && candidate.matchReason === "bytes" && candidate.actions.includes("keep")) decisions.set(id, "keep");
+      else if (!decisions.has(id) && candidate.status === "new" && !candidate.previousCandidateId) decisions.set(id, "add");
+      else if (!decisions.has(id) && plan.direction !== "inbox" && defaultReplacement(candidate)) decisions.set(id, "replace");
     }
     restoreDecisions();
     if (preserveCurrent) {
-      for (const candidate of plan.candidates) if (meanings.has(str(candidate.id)) && meanings.get(str(candidate.id)) !== choiceMeaning(candidate)) decisions.delete(str(candidate.id));
+      for (const candidate of plan.candidates) if (meanings.has(str(candidate.id)) && meanings.get(str(candidate.id)) !== choiceMeaning(candidate)) {
+        decisions.delete(str(candidate.id)); reviewPurposes.delete(str(candidate.id));
+      }
       for (const candidate of plan.candidates) if ((preserveRematched || !candidate.previousCandidateId) && previousChoices.has(str(candidate.id)) && meanings.get(str(candidate.id)) === choiceMeaning(candidate)) decisions.set(str(candidate.id), previousChoices.get(str(candidate.id)));
       for (const [group, selected] of selectedCandidates) if (plan.candidates.some(candidate => str(candidate.id) === selected && (preserveRematched || !candidate.previousCandidateId) && meanings.get(selected) === choiceMeaning(candidate))) candidateSelections.set(`${root}:${planId(plan)}:${group}`, selected);
     }
     rememberDecisions();
     renderPlan();
   }
-  function createThumbnail(item, label, dragName) {
+  function createThumbnail(item, label, dragName, reviewChoice) {
     const button = node("button", "thumbnail-button");
     button.type = "button";
     button.dataset.previewPath = str(item?.path);
-    button.setAttribute("aria-label", text(`放大查看${label || title(item)}，${dimensions(item)}`, `Preview ${label || title(item)}, ${dimensions(item)}`));
+    if (reviewChoice) {
+      button.dataset.reviewAction = reviewChoice.action;
+      button.setAttribute("aria-label", reviewChoice.label);
+    } else button.setAttribute("aria-label", text(`放大查看${label || title(item)}，${dimensions(item)}`, `Preview ${label || title(item)}, ${dimensions(item)}`));
     const url = previewUrl(item);
-    if (!url) { button.classList.add("image-unavailable"); button.disabled = true; return button; }
+    const unavailable = () => { button.classList.add("image-unavailable"); button.dataset.unavailable = "true"; button.disabled = true; };
+    if (!url) { unavailable(); return button; }
     const image = node("img");
     image.alt = title(item);
     image.loading = "lazy";
     image.decoding = "async";
-    image.addEventListener("error", () => { button.classList.add("image-unavailable"); button.disabled = true; });
+    image.addEventListener("error", unavailable);
     image.src = url;
-    bindImageDrag(image, item, dragName);
+    if (reviewChoice) image.draggable = false;
+    else bindImageDrag(image, item, dragName);
     button.append(image);
-    button.addEventListener("click", () => showPreview(item, button, dragName));
+    button.addEventListener("click", reviewChoice?.select || (() => showPreview(item, button, dragName)));
     button.addEventListener("contextmenu", event => { event.stopPropagation(); showImageContextMenu(event, item); });
     return button;
   }
@@ -969,33 +1016,25 @@
     button.addEventListener("click", () => openMetadata(item, button));
     return button;
   }
-  function imageDetails(item, path = true) {
-    const content = node("div", "image-details");
-    content.append(node("p", "image-title", title(item)), node("span", "image-dimensions", dimensions(item)));
-    if (path && item.path) content.append(node("p", "image-path", text(`原文件：${str(item.path)}`, `Original file: ${str(item.path)}`)));
-    if (item.variantLabel) content.append(node("p", "image-path", `${variantTitle(item)}${item.derivedFromId ? text(" · 派生尺寸", " · Derived size") : item.pendingDerivedFromId ? text(" · 派生来源待同步 / 待关联", " · Source awaiting sync / linking") : ""}`));
-    if (item.sha256) {
-      const details = node("details", "hash-details");
-      details.append(node("summary", "", text("文件指纹", "File fingerprint")), node("code", "", str(item.sha256)));
-      content.append(details);
+  function reviewImage(item, label, choice, showName = false) {
+    const figure = node("div", "review-image");
+    figure.append(node("p", "side-label", label));
+    if (choice) figure.append(createThumbnail(item, label, undefined, choice));
+    else {
+      const image = node("img");
+      image.src = previewUrl(item);
+      image.alt = title(item);
+      image.loading = "lazy";
+      image.draggable = false;
+      figure.append(image);
     }
-    content.append(metadataButton(item));
-    return content;
-  }
-  function comparisonSide(item, label) {
-    const side = node("div", "comparison-side");
-    side.append(node("p", "side-label", label));
-    if (item) side.append(createThumbnail(item, label), imageDetails(item));
-    else side.append(node("div", "empty-comparison", text("还没有对应图片", "No matching image yet")));
-    return side;
-  }
-  function candidateReason(candidate) {
-    if (candidate.matchReason === "bytes") return text("文件指纹相同，内容完全一致。可以保留已有图片，避免重复收录。", "The file fingerprints match exactly. Keep the existing image to avoid adding a duplicate.");
-    if (candidate.matchReason === "pixels") return text("像素内容相同，可能使用不同格式。请比较后选择保留或替换。", "The pixels match, possibly in different formats. Compare before choosing keep or replace.");
-    if (candidate.status === "duplicate") return candidate.incoming?.sha256 && candidate.incoming.sha256 === candidate.existing?.sha256 ? text("文件内容完全相同。可以保留已有图片，避免重复收录。", "The files are identical. Keep the existing image to avoid adding a duplicate.") : text("检测到相同图像内容，可能使用了不同格式；请比较后选择。", "Matching image content was found, possibly in a different format. Compare before choosing.");
-    if (candidate.status === "ambiguous") return text("存在多个匹配，请核对标题、尺寸和图片内容，再选择处理方式。", "Several matches were found. Check their titles, dimensions and content before choosing an action.");
-    if (candidate.status === "conflict") return text("同标题与尺寸已有图片，内容不同。可以用新图替换，也可以保留为另一方案。", "An image with the same purpose and dimensions already exists, with different content. Replace it or keep another variant.");
-    return text("新图片，确认后加入图库。", "New image. It will be added after confirmation.");
+    if (showName) {
+      const name = node("p", "image-title", originalName(item) || title(item));
+      name.title = str(item.path);
+      figure.append(name);
+      if (item?.variantExplicit) figure.append(node("span", "image-path", variantTitle(item)));
+    }
+    return figure;
   }
   function warningDetails(warnings, language) {
     const lines = warnings.slice(0, 6).map(value => {
@@ -1012,7 +1051,8 @@
       const compact = candidate.status === "new" && !metadata(candidate.existing) && !metadata(candidate.target)
         && (!Array.isArray(candidate.matches) || candidate.matches.length === 0);
       const sized = Number.isInteger(item?.width) && item.width > 0 && Number.isInteger(item?.height) && item.height > 0;
-      const key = compact && sized ? JSON.stringify([purposeKey(item), item.width, item.height, str(item.space) || "root"]) : `candidate:${str(candidate.id)}`;
+      const needsOwnCard = canChooseReviewPurpose(candidate) && !validStandardType(str(item?.standardType || item?.suggestedStandardType));
+      const key = compact && sized && !needsOwnCard ? JSON.stringify([purposeKey(item), item.width, item.height, str(item.space) || "root"]) : `candidate:${str(candidate.id)}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(candidate);
     }
@@ -1029,7 +1069,8 @@
     if (embedded) setText(byId("reviewTitle"), state?.inboxCount ? "Inbox" : text("图片确认", "Image review"));
     setReviewExpanded(reviewExpanded);
     const next = readContinuation(planId(plan));
-    setText(byId("reviewNote"), next ? text(`确认后自动继续同步到${next.target === "notion" ? " Notion" : "设备文件夹"}${next.next ? "及额外设备文件夹" : ""}。`, `After confirmation, sync continues to ${next.target === "notion" ? "Notion" : "the device folder"}${next.next ? " and the additional device folder" : ""}.`) : text("分别选择每张图的操作，再一次确认。", "Choose an action for each image, then confirm together."));
+    byId("reviewNote").hidden = !next;
+    setText(byId("reviewNote"), next ? text(`确认后自动继续同步到${next.target === "notion" ? " Notion" : "设备文件夹"}${next.next ? "及额外设备文件夹" : ""}。`, `After confirmation, sync continues to ${next.target === "notion" ? "Notion" : "the device folder"}${next.next ? " and the additional device folder" : ""}.`) : "");
     byId("planWarnings").hidden = warnings.length === 0;
     setText(byId("planWarnings"), warnings.length ? text(`以下 ${warnings.length} 项未处理：\n${warningDetails(warnings, "zh-CN")}`, `${warnings.length} items could not be processed:\n${warningDetails(warnings, "en")}`) : "");
     for (const [group, groupCandidates] of candidateGroups(candidates)) {
@@ -1045,35 +1086,42 @@
       card.dataset.status = str(candidate.status);
       card.dataset.candidateId = id;
       const heading = node("div", "candidate-heading");
-      heading.append(node("h3", "", title(incoming || existing)), node("span", "match-tag", currentText(statusLabels[candidate.status]) || text("请比较图片", "Compare images")));
+      const name = node("h3", "", originalName(incoming) || title(incoming || existing));
+      name.title = str(incoming?.path);
+      const installedMatches = (existing ? [existing] : matches).filter(item => !(plan?.direction === "inbox" && /^inbox[\\/]/i.test(str(item.path))));
+      const headingStatus = installedMatches.length > 1 ? text("多个已有版本", "Multiple existing variants")
+        : installedMatches.length && candidate.status === "duplicate" ? text("重复", "Duplicate") : dimensions(incoming);
+      heading.append(name, node("span", "match-tag", headingStatus));
       const currentPurpose = groupTitle(incoming || existing);
-      const samePurpose = (Array.isArray(state?.items) ? state.items : []).filter(item => incoming?.groupId && item.groupId ? incoming.groupId === item.groupId : groupTitle(item).normalize("NFC").toLocaleLowerCase() === currentPurpose.normalize("NFC").toLocaleLowerCase());
-      const purposeSchemes = new Set(samePurpose.map(schemeKey)).size;
-      const purpose = node("p", "candidate-purpose", text(`用途：${currentPurpose}${purposeSchemes ? ` · 已有 ${purposeSchemes} 个方案` : ""}`, `Purpose: ${currentPurpose}${purposeSchemes ? ` · ${purposeSchemes} existing variants` : ""}`));
-      const comparison = node("div", compact ? "compact-preview" : "comparison");
-      if (compact) {
-        comparison.append(createThumbnail(incoming), node("span", "image-dimensions", dimensions(incoming)));
-        if (incoming?.variantLabel) comparison.append(node("p", "compact-variant-label", `${variantTitle(incoming)}${incoming.derivedFromId ? text(" · 派生尺寸", " · Derived size") : incoming.pendingDerivedFromId ? text(" · 派生来源待同步 / 待关联", " · Source awaiting sync / linking") : ""}`));
-        comparison.append(metadataButton(incoming));
-      }
-      else comparison.append(comparisonSide(incoming, text("新图片 / 同步来源", "Incoming image / sync source")));
-      if (!compact && !existing && matches.length) {
-        const side = node("div", "comparison-side");
-        side.append(node("p", "side-label", text(`已有图片 / ${matches.length} 张匹配`, `Existing images / ${matches.length} matches shown`)));
-        for (const match of matches) {
-          const matchView = node("div", "match-preview");
-          matchView.append(createThumbnail(match, text("已有图片", "Existing image")), imageDetails(match));
-          side.append(matchView);
-        }
-        comparison.append(side);
-      } else if (!compact) comparison.append(comparisonSide(existing, text("已有图片 / 同步目标", "Existing image / sync destination")));
+      const comparison = node("div", installedMatches.length ? "comparison" : "compact-preview");
       const choices = node("fieldset", "decision-choices");
-      choices.append(node("legend", "visually-hidden", text(`${title(incoming || existing)}的处理方式`, `Action for ${title(incoming || existing)}`)));
-      const identical = ["bytes", "pixels"].includes(candidate.matchReason) || candidate.status === "duplicate";
-      const addLabel = identical ? text("另存副本", "Save a copy") : text("保留为另一方案", "Keep as another variant");
-      const options = existing ? [["replace", text("用新图替换", "Replace with new image")], ["keep", text("保留已有", "Keep existing")], ["add", addLabel]] : matches.length ? [["keep", text("保留现状", "Keep current")], ["add", addLabel]] : [["add", text("加入图库", "Add to library")], ["keep", text("暂不加入", "Do not add")]];
+      choices.append(node("legend", "visually-hidden", text(`处理 ${title(incoming)}`, `Review ${title(incoming)}`)));
+      const selectAction = action => {
+        if (busy || pendingOperation || deletionUncertain() || reviewNeedsScan || !candidate.actions?.includes(action)) return;
+        decisions.set(id, action);
+        for (const input of choices.querySelectorAll("input")) input.checked = input.value === action;
+        rememberDecisions();
+        updateControls();
+      };
+      const replace = Boolean(existing && installedMatches.length === 1 && candidate.actions?.includes("replace")
+        && (candidate.status !== "duplicate" || candidate.matchReason === "pixels"));
+      const incomingAction = replace ? "replace" : "add";
+      const incomingLabel = replace ? text("用新图替换", "Replace with new image")
+        : candidate.matchReason === "bytes" ? text("另存副本", "Save a copy")
+        : installedMatches.length ? text("另存为方案", "Add as variant") : text("加入图库", "Add to library");
+      const keepLabel = installedMatches.length ? text("保留已有", "Keep existing") : text("暂不加入", "Skip");
+      const pictureChoice = (action, label) => candidate.actions?.includes(action) ? { action, label, select: () => selectAction(action) } : null;
+      comparison.append(reviewImage(incoming, text("新图", "Incoming"), pictureChoice(incomingAction, incomingLabel)));
+      if (installedMatches.length) {
+        const side = node("div", "review-existing");
+        for (const match of installedMatches) side.append(reviewImage(match, text("已有图", "Existing"), pictureChoice("keep", keepLabel), true));
+        comparison.append(side);
+      }
+      const options = [[incomingAction, incomingLabel], ["keep", keepLabel]];
+      if (replace) options.push(["add", text("另存为方案", "Add as variant")]);
+      if (!replace && existing && candidate.actions?.includes("replace")) options.push(["replace", text("用新图替换", "Replace with new image")]);
       for (const [action, label] of options) {
-        if (Array.isArray(candidate.actions) && !candidate.actions.includes(action)) continue;
+        if (!candidate.actions?.includes(action)) continue;
         const choice = node("label", "decision-choice");
         const input = node("input");
         input.type = "radio";
@@ -1081,20 +1129,44 @@
         input.value = action;
         input.dataset.candidateId = id;
         input.checked = decisions.get(id) === action;
-        input.addEventListener("change", () => { decisions.set(id, action); rememberDecisions(); updateControls(); });
+        input.addEventListener("change", () => selectAction(action));
         choice.append(input, node("span", "", label));
         choices.append(choice);
       }
-      card.append(heading, purpose, comparison);
-      if (standardNaming()) card.append(node("p", "candidate-standard-name", incoming?.standardName && !needsStandardPurpose(candidate) ? text(`${incoming.standardType ? "采用后" : `建议用途 ${str(incoming.suggestedStandardType)} · 确认采用后`}：${str(incoming.standardName)}`, `${incoming.standardType ? "After confirmation" : `Suggested purpose ${str(incoming.suggestedStandardType)} · after confirmation`}: ${str(incoming.standardName)}`) : text("下一步：点击「选择用途」，再确认加入或替换。", "Next: click Choose purpose, then confirm adding or replacing.")));
+      card.append(heading, comparison, choices);
+      if (canChooseReviewPurpose(candidate)) {
+        const field = node("label", "review-purpose");
+        field.dataset.reviewPurpose = id;
+        const select = node("select");
+        select.dataset.reviewPurpose = id;
+        const proposed = str(incoming.standardType || incoming.suggestedStandardType);
+        fillStandardTypes(select, reviewPurposes.get(id) || proposed);
+        select.querySelector("option").disabled = true;
+        select.addEventListener("change", () => {
+          if (busy || pendingOperation || deletionUncertain() || reviewNeedsScan) return;
+          if (validStandardType(select.value)) reviewPurposes.set(id, select.value);
+          else reviewPurposes.delete(id);
+          rememberDecisions();
+          updateControls();
+        });
+        field.append(node("span", "", text("用途", "Purpose")), select);
+        card.append(field);
+      }
+      if (!canChooseReviewPurpose(candidate) && standardNaming() && needsStandardPurpose(candidate)) card.append(metadataButton(incoming));
+      else {
+        const details = node("details", "review-details");
+        details.append(node("summary", "", text("图片信息", "Image details")), metadataButton(incoming));
+        if (incoming?.standardName && !incoming.standardType) details.append(node("p", "image-path", text(`建议用途 ${str(incoming.suggestedStandardType)} · 确认采用后：${incoming.standardName}`, `Suggested purpose ${str(incoming.suggestedStandardType)} · after confirmation: ${incoming.standardName}`)));
+        if (incoming?.variantExplicit || incoming?.variantLabel) details.append(node("p", "image-path", variantTitle(incoming)));
+        if (incoming?.derivedFromId || incoming?.pendingDerivedFromId) details.append(node("p", "image-path", incoming.derivedFromId ? text("派生尺寸", "Derived size") : text("派生来源待同步 / 待关联", "Source awaiting sync or linking")));
+        card.append(details);
+      }
       const navigation = variantNavigation({ key: selectionKey, count: groupCandidates.length, index: groupCandidates.indexOf(candidate),
         label: `${currentPurpose}，${dimensions(incoming)}`, container: "candidateList", select: index => {
           candidateSelections.set(selectionKey, str(groupCandidates[index].id));
           renderPlan();
         } });
       if (navigation) card.append(navigation);
-      if (!compact) card.append(node("p", "candidate-reason", candidateReason(candidate)));
-      card.append(choices);
       card.addEventListener("contextmenu", event => showImageContextMenu(event, incoming));
       list.append(card);
     }
@@ -1616,7 +1688,7 @@
     for (const file of files) form.append("files", file, file.name);
     const value = await call("upload", { form });
     if (!acceptResponse(value, token, expectedRoot)) return;
-    notice(text("图片已放进 inbox。比较新旧图片并确认处理方式后，再应用更改。", "Images added to Inbox. Compare them and confirm how to handle them before applying changes."), false, true);
+    notice(text("图片已加入 Inbox。", "Images added to Inbox."), false, true);
     if (plan?.candidates?.length) { setReviewExpanded(true); byId("reviewSection").scrollIntoView({ behavior: "smooth", block: "start" }); }
   }
   function textPasteTarget(target) {
@@ -2067,9 +2139,13 @@
   function reviewApply() {
     if (busy || !plan) return;
     if (reviewNeedsScan) { notice(text("名称已变化，请重新检查图片；原选择已保留。", "Names changed. Check images again; your previous choices are retained."), true); return; }
-    const selected = plan.candidates.filter(candidate => actions.has(decisions.get(str(candidate.id)))).map(candidate => ({ id: str(candidate.id), action: decisions.get(str(candidate.id)) }));
+    const selected = plan.candidates.filter(candidate => actions.has(decisions.get(str(candidate.id)))).map(candidate => {
+      const id = str(candidate.id), action = decisions.get(id);
+      const purpose = reviewPurpose(candidate, action);
+      return { id, action, ...(purpose ? { purpose } : {}) };
+    });
     if (!selected.length || selected.length !== plan.candidates.length) return;
-    if (plan.candidates.some(candidate => decisions.get(str(candidate.id)) !== "keep" && needsStandardPurpose(candidate))) { notice(text("采用前请先在方案信息中明确标准用途。", "Choose a standard purpose in Variant details before adding or replacing."), true); return; }
+    if (plan.candidates.some(candidate => decisions.get(str(candidate.id)) !== "keep" && needsStandardPurpose(candidate))) { notice(text("请在待确认的图片卡片上选择用途。", "Choose a purpose on each highlighted image card."), true); return; }
     void applyBatch({ planId: planId(plan), expectedRoot: root, decisions: selected });
   }
   async function applyBatch(payload) {
@@ -2090,6 +2166,7 @@
     try { sessionStorage.removeItem(decisionKey()); } catch (_) { /* Optional storage. */ }
     plan = null;
     decisions = new Map();
+    reviewPurposes = new Map();
     renderPlan();
     acceptResponse(value, token, expectedRoot);
     if (!value.state) {

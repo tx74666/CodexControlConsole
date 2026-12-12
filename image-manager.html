@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#111a27">
   <title>Console · Image manager</title>
   <link rel="icon" href="favicon.ico">
-  <link rel="stylesheet" href="image-manager.css?v=1.2.4">
+  <link rel="stylesheet" href="image-manager.css?v=1.2.5">
   <script src="image-manager-i18n.js?v=images-1.1.51-20261101" defer></script>
-  <script src="image-manager.js?v=1.2.4" defer></script>
+  <script src="image-manager.js?v=1.2.5" defer></script>
 </head>
 <body>
   <main class="image-shell">
@@ -52,8 +52,8 @@
     </section>
 
     <section id="reviewSection" class="review-section" aria-labelledby="reviewTitle" hidden>
-      <div class="section-heading"><div><p class="eyebrow">REVIEW BEFORE REPLACING</p><h2 id="reviewTitle" data-image-en="Review images">确认图片</h2></div><span id="reviewCount" class="count-badge"></span><button id="reviewToggle" class="secondary-button" type="button" aria-expanded="false" aria-controls="candidateList" hidden>查看</button></div>
-      <p id="reviewNote" class="section-note">新图在左，已有图片在右。重复与替换候选由你选择；同尺寸不代表同一张图。</p>
+      <div class="section-heading"><div><h2 id="reviewTitle" data-image-en="Review images">确认图片</h2></div><span id="reviewCount" class="count-badge"></span><button id="reviewToggle" class="secondary-button" type="button" aria-expanded="false" aria-controls="candidateList" hidden>查看</button></div>
+      <p id="reviewNote" class="section-note" hidden></p>
       <p id="planWarnings" class="plan-warnings" role="status" hidden></p>
       <div id="candidateList" class="candidate-list"></div>
       <div class="review-footer"><p id="decisionSummary" class="muted" aria-live="polite"></p><button id="reviewApply" class="primary-button" type="button">确认所选操作</button></div>
