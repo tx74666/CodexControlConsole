@@ -81,7 +81,7 @@ function startDesktopConsoleControlPolicy() {
 startDesktopConsoleControlPolicy();
 
 const consoleWindowHeartbeatMs = 30000;
-const consoleUiVersion = "1.2.5";
+const consoleUiVersion = "1.2.6";
 let consoleWindowHeartbeatTimer = 0;
 let consoleWindowSessionClosed = false;
 let consoleVersionReloadPending = false;
@@ -104,6 +104,7 @@ function refreshForNewConsoleVersion(version) {
   const difference = next.findIndex((part, index) => part !== current[index]);
   if (difference < 0 || next[difference] < current[difference]) return;
   if (desktopCodexWorkPanel?.hasDraft() || desktopCodexWorkPanel && !desktopCodexWorkPanel.canReload() || desktopTransferPanel?.hasDraft() || desktopWorkflowPanel?.hasDraft() || desktopIncubatorPanel?.hasDraft() || desktopConversationsPanel && !desktopConversationsPanel.canReload()
+      || window.ConsoleAI?.hasDraft()
       || window.ConsoleRepositoryPublish?.hasDraft()
       || window.ConsoleRepositoryPublish && !window.ConsoleRepositoryPublish.canReload()
       || window.ConsoleLyricsTimeline?.hasDraft()
@@ -385,6 +386,19 @@ const i18n = {
     tutorialModeToggle: "教程模式",
     tutorialModeOn: "教程模式已打开：显示说明和辅助入口",
     tutorialModeOff: "教程模式已关闭：只保留关键入口",
+    consoleTasks: "任务 · Chat / Work / Output",
+    consoleMore: "其它入口",
+    consoleRecent: "Projects / Recents · 会话",
+    consoleRecords: "独立工作记录",
+    consoleDevEntry: "开发者工具",
+    consoleSubEntry: "ChatGPT 订阅连接",
+    consoleSubHint: "正式授权后，手机可选择账号实际提供的模型，文字与选图的回答保存回原记录。",
+    consoleSubSettings: "打开订阅连接设置",
+    consoleChecklist: "执行清单",
+    consoleHistory: "工作记录与电脑执行",
+    consoleWorkTab: "工作区",
+    consoleTransferTab: "互传",
+    consoleDocumentTab: "资料与设备",
     consoleCommonTab: "工具",
     consoleCollaborationTab: "\u534f\u4f5c",
     documentTitle: "本地资料库",
@@ -1275,6 +1289,19 @@ const i18n = {
     tutorialModeToggle: "Tutorial Mode",
     tutorialModeOn: "Tutorial mode is on: showing guidance and helper actions",
     tutorialModeOff: "Tutorial mode is off: showing only key actions",
+    consoleTasks: "Tasks · Chat / Work / Output",
+    consoleMore: "More",
+    consoleRecent: "Projects / Recents",
+    consoleRecords: "Work records",
+    consoleDevEntry: "Developer tools",
+    consoleSubEntry: "ChatGPT subscription",
+    consoleSubHint: "Connect to choose available models on your phone and save replies to the original record.",
+    consoleSubSettings: "Manage subscription connection",
+    consoleChecklist: "Checklist",
+    consoleHistory: "Work records and local execution",
+    consoleWorkTab: "Workspace",
+    consoleTransferTab: "Transfer",
+    consoleDocumentTab: "Documents & Devices",
     consoleCommonTab: "Tools",
     consoleCollaborationTab: "Collaboration",
     documentTitle: "Local document library",
@@ -2870,6 +2897,7 @@ function initialModuleId() {
   ensureEditionModuleLayout();
   const pageName = currentPageName();
   const unavailable = new Set([...allArchivedModuleIds(), ...deletedModuleIds()]);
+  if (pageName === "index.html" && requestedConsoleView === "ai" && !unavailable.has("workspace")) return "workspace";
   if (pageName === "index.html" && requestedConsoleView === "work" && ["workflow", "agents"].includes(activeWorkView) && !unavailable.has("workspace")) return "workspace";
   if (isModuleId(requestedResumeModule) && !unavailable.has(requestedResumeModule)
       && moduleById(requestedResumeModule).href === pageName) return requestedResumeModule;
@@ -3095,6 +3123,7 @@ function openConsolePhoneMessages() {
 }
 
 function normalizeConsoleWorkspaceView(value) {
+  if (value === "ai") return "ai";
   if (value === "work") return "work";
   if (value === "document") return "document";
   if (value === "transfer") return "transfer";
@@ -3337,6 +3366,7 @@ function setConsoleWorkView(value) {
 }
 
 function syncConsoleTransferActivity() {
+  if (runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "ai") window.ConsoleAI?.activate();
   desktopTransferPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "transfer");
   desktopIncubatorPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && activeWorkView === "ideas");
   desktopConversationsPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && activeWorkView === "conversations");
@@ -6073,6 +6103,7 @@ async function loadConsoleConfig() {
 function applyLanguage() {
   language = normalizeUiLanguage(language);
   document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
+  window.ConsoleAI?.translate();
   for (const node of document.querySelectorAll("[data-i18n]")) {
     node.textContent = text(node.dataset.i18n);
   }

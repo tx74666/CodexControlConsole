@@ -268,5 +268,75 @@ class AdapterChecks(unittest.TestCase):
         self.assertFalse(adapter.config()["ready"])
 
 
+    def test_desktop_ai_routes_reject_phone_and_extra_targets(self):
+        from types import SimpleNamespace
+        from workflow_http import workflow_post, WorkflowError
+        adapter = WorkflowModels(self.directory)
+        service = SimpleNamespace(models=adapter)
+        for name in ("status", "catalog", "save", "forget", "send"):
+            with self.assertRaises(WorkflowError):
+                workflow_post(service, "ai/" + name, {}, desktop=False)
+        self.error("invalid_input", lambda: workflow_post(service, "ai/catalog",
+                   {"revision": "", "key": TOKEN, "endpoint": self.endpoint}, desktop=True))
+        self.assertFalse(workflow_post(service, "ai/status", {}, desktop=True)["connected"])
+
+    def test_ai_catalog_get_no_redirect_and_no_error_body_leak(self):
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+        from console_ai import desktop_ai
+        adapter = WorkflowModels(self.directory)
+        with patch("urllib.request.build_opener") as build:
+            opener = build.return_value
+            opener.open.side_effect = HTTPError("https://api.openai.com/v1/models", 401,
+                                                TOKEN, {}, io.BytesIO(TOKEN.encode()))
+            self.error("ai_key", lambda: desktop_ai(adapter, "catalog", {"revision": "", "key": TOKEN}))
+            request = opener.open.call_args.args[0]
+            self.assertEqual(request.full_url, "https://api.openai.com/v1/models")
+            self.assertEqual(request.get_method(), "GET")
+            self.assertEqual(request.get_header("Authorization"), "Bearer " + TOKEN)
+            self.assertIsNone(request.data)
+            self.assertIsNone(build.call_args.args[0].redirect_request(None, None, 307, "", {}, ""))
+        self.assertFalse((self.directory / "desktop-ai.json").exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_ai_settings_chat_and_removal_are_isolated(self):
+        from unittest.mock import patch
+        from console_ai import desktop_ai
+        adapter = WorkflowModels(self.directory)
+        current = adapter.configure({"id": "local", "model": "local", "endpoint": self.endpoint,
+                                     "allowAnonymous": True})
+        save = {"key": TOKEN, "model": "gpt-test", "limit": 1024, "effort": "", "revision": ""}
+        self.error("ai_catalog", lambda: desktop_ai(adapter, "save", save))
+        with patch.object(adapter, "_request", return_value={"data": [
+                {"id": "gpt-test"}, {"id": "gpt-test"}, {"id": TOKEN}, {"id": "bad/model"}]}) as request:
+            catalog = desktop_ai(adapter, "catalog", {"revision": "", "key": TOKEN})
+            self.assertEqual(catalog, {"models": ["gpt-test"]})
+            self.error("ai_catalog", lambda: desktop_ai(adapter, "save", {**save, "key": TOKEN + "2"}))
+            state = desktop_ai(adapter, "save", save)
+            self.assertEqual(request.call_count, 1)
+            self.assertNotIn(TOKEN, json.dumps(state))
+            self.assertNotIn(TOKEN, (self.directory / "desktop-ai.json").read_text())
+            self.assertEqual(adapter.config(), current)
+        adapter = WorkflowModels(self.directory)
+        self.assertEqual(desktop_ai(adapter, "status", {}), state)
+        self.error("ai_changed", lambda: desktop_ai(adapter, "forget", {"revision": ""}))
+        send = {"revision": state["revision"], "messages": [{"role": "user", "content": "Hello"}]}
+        response = {"output": [{"type": "message", "content": [{"type": "output_text", "text": "reply"}]}],
+                    "usage": {"input_tokens": 14, "output_tokens": 7, "other": TOKEN}}
+        with patch.object(adapter, "_request", return_value=response) as request:
+            result = desktop_ai(adapter, "send", send)
+            self.assertEqual(result["text"], "reply")
+            self.assertNotIn(TOKEN, json.dumps(result))
+            self.assertEqual(request.call_args.args[2], "responses")
+            self.assertEqual(json.loads(request.call_args.args[3]), {
+                "input": send["messages"], "model": "gpt-test", "store": False, "max_output_tokens": 1024})
+            request.return_value = {"status": "incomplete"}
+            self.error("incomplete_provider_response", lambda: desktop_ai(adapter, "send", send))
+            self.assertEqual(request.call_count, 2)
+        self.assertFalse(desktop_ai(adapter, "forget", {"revision": state["revision"]})["connected"])
+        self.assertFalse((self.directory / "desktop-ai.json").exists())
+        self.assertEqual(adapter.config(), current)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

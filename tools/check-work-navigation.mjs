@@ -30,7 +30,7 @@ function harness(search = "", { remembered = "music", archived = [] } = {}) {
 let passed = 0;
 async function test(name, action) { await action(); passed++; console.log(`PASS ${name}`); }
 await test("desktop Work has one explicit picture dispatch entry and reuses one panel", () => {
-  assert.deepEqual([...html.matchAll(/data-work-view="([^"]+)"/g)].map(match => match[1]), ["ideas", "agents", "conversations", "workflow"]); assert.match(html, /data-work-view="workflow"[^>]*>独立工作记录/); assert.match(html, /<summary>其它入口<\/summary>/); assert.match(html, /Workspace · 工作区/); assert.match(html, /id="desktopWorkflowDetails"[^>]*hidden/); assert.equal([...html.matchAll(/id="desktopWorkflowPanel"/g)].length, 1); assert.match(html, /<summary>执行清单<\/summary>/);
+  assert.deepEqual([...html.matchAll(/data-work-view="([^"]+)"/g)].map(match => match[1]), ["ideas", "agents", "conversations", "workflow"]); assert.match(html, /data-work-view="workflow"[^>]*>独立工作记录/); assert.match(html, /<summary data-i18n="consoleMore">其它入口<\/summary>/); assert.match(html, /data-i18n="consoleWorkTab">工作区/); assert.match(html, /id="desktopWorkflowDetails"[^>]*hidden/); assert.equal([...html.matchAll(/id="desktopWorkflowPanel"/g)].length, 1); assert.match(html, /<summary data-i18n="consoleChecklist">执行清单<\/summary>/);
   const h = harness(); assert.deepEqual(h.created.filter(item => item.name === "workflow").map(item => item.id), ["desktopWorkflowPanel"]); assert.equal(h.panels.incubator.active, true); assert.equal(h.panels.workflow.active, false); assert.equal(h.get("desktopWorkflowDetails").hidden, true);
 });
 await test("selecting picture dispatch opens its real container and isolates activity", () => {

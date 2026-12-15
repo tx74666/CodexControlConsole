@@ -266,7 +266,8 @@ function staticChecks() {
       && !consoleHtml.includes('id="collaborationDownloadsTab"')
       && !consoleHtml.includes('id="consoleDownloadsTab"')
       && !consoleHtml.includes('id="consoleDownloadsView"')
-      && consoleHtml.match(/data-console-view-target=/g)?.length === 5
+      && consoleHtml.match(/data-console-view-target=/g)?.length === 6
+      && consoleHtml.includes('id="consoleAiTab"')
       && consoleHtml.includes('id="consoleWorkTab"')
       && consoleHtml.includes('id="desktopWorkflowPanel"')
       && consoleHtml.includes('src="workflow-panel.js?')
@@ -1278,7 +1279,7 @@ async function runBrowserChecks(client) {
       && consoleCommonState.documentVisible
       && !consoleCommonState.commonVisible
       && consoleCommonState.collaborationHidden
-      && consoleCommonState.tabs === 5
+      && consoleCommonState.tabs === 6
       && consoleCommonState.collaborationTabs === 0,
     `Console device overview did not open from its tab: ${JSON.stringify(consoleCommonState)}`
   );

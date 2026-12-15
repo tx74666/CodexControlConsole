@@ -195,6 +195,11 @@ def workflow_post(service, action, body, *, prefix="/api/workflow", desktop=Fals
             raise WorkflowError("电脑端工作组件尚未更新。", 503)
         return operation(body, prefix=prefix, authorize=authorize)
     if desktop:
+        if action.startswith("ai/"):
+            from console_ai import desktop_ai
+            if service.models is None:
+                raise WorkflowError("模型适配器不可用。", 503)
+            return desktop_ai(service.models, action[3:], body)
         if action == "codex-work/setup":
             return service.codex_work_setup(body, authorize=authorize)
         if action == "codex-work/workspaces":

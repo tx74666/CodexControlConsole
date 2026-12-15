@@ -149,6 +149,7 @@ class WorkflowModels:
         # Only explicitly configured model secrets are remembered in memory
         # while child-job logs may still need redaction; never persisted/public.
         self._execution_redactions = []
+        self._ai_catalog = None
         self._config_file = self.directory / "workflow-models.json"
         self._secret_file = self.directory / "workflow-model-credentials.json"
 
@@ -337,11 +338,14 @@ class WorkflowModels:
             return profile, key
 
     def _post(self, profile, key, route, body, content_type):
+        return self._request(profile, key, route, body, content_type)
+
+    def _request(self, profile, key, route, body=None, content_type="application/json", *, desktop_ai=False):
         endpoint, loopback = _endpoint(profile["endpoint"])
         headers = {"Content-Type": content_type, "Accept": "application/json", "User-Agent": "CodexConsoleWorkflow/1"}
         if key:
             headers["Authorization"] = "Bearer " + key
-        request = urllib.request.Request(endpoint + "/" + route, data=body, headers=headers, method="POST")
+        request = urllib.request.Request(endpoint + "/" + route, data=body, headers=headers, method="GET" if body is None else "POST")
         handlers = [_NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context())]
         if loopback:
             handlers.append(urllib.request.ProxyHandler({}))
@@ -359,6 +363,10 @@ class WorkflowModels:
         except urllib.error.HTTPError as error:
             status = int(error.code)
             error.close()
+            if desktop_ai:
+                code = {400: "ai_parameters", 401: "ai_key", 403: "ai_permission",
+                        404: "ai_model", 429: "ai_limit"}.get(status, "provider_http_error")
+                _error(code, "OpenAI API 请求失败。", 502)
             message = "模型接口认证失败，请检查独立 API key。" if status in {401, 403} else "模型接口限流，请稍后再试。" if status == 429 else "模型接口请求失败。"
             raise WorkflowModelError("provider_http_error", message, 502) from None
         except (urllib.error.URLError, socket.timeout, TimeoutError, OSError):
@@ -458,30 +466,7 @@ class WorkflowModels:
             if profile["structuredOutput"]:
                 body["text"] = {"format": {"type": "json_schema", "name": name, "strict": True, "schema": schema}}
             result = self._post(profile, key, "responses", json.dumps(body, ensure_ascii=False).encode(), "application/json")
-            if result.get("status") == "incomplete":
-                _error("incomplete_provider_response", "模型回复未完成，请缩小任务后重试。", 502)
-            chunks = []
-            output_items = result.get("output", [])
-            if not isinstance(output_items, list):
-                _error("invalid_provider_response", "模型接口返回格式无效。", 502)
-            for item in output_items:
-                if not isinstance(item, dict):
-                    _error("invalid_provider_response", "模型接口返回格式无效。", 502)
-                if item.get("type") == "message":
-                    contents = item.get("content", [])
-                    if not isinstance(contents, list):
-                        _error("invalid_provider_response", "模型接口返回格式无效。", 502)
-                    for content in contents:
-                        if not isinstance(content, dict):
-                            _error("invalid_provider_response", "模型接口返回格式无效。", 502)
-                        if content.get("type") == "refusal":
-                            _error("model_refused", "模型未接受此请求。", 422)
-                        if content.get("type") == "output_text":
-                            chunk = content.get("text", "")
-                            if not isinstance(chunk, str):
-                                _error("invalid_provider_response", "模型接口返回格式无效。", 502)
-                            chunks.append(chunk)
-            text = "\n".join(chunks)
+            text = self._response_text(result)
         else:
             body.update(messages=messages, max_completion_tokens=8000)
             if profile["structuredOutput"]:
@@ -501,6 +486,34 @@ class WorkflowModels:
             text = message.get("content", "")
         if not isinstance(text, str) or not text.strip() or len(text) > 150_000:
             _error("invalid_provider_response", "模型接口没有返回可用文本。", 502)
+        return text
+
+    @staticmethod
+    def _response_text(result):
+        if result.get("status") == "incomplete":
+            _error("incomplete_provider_response", "模型回复未完成，请缩小任务后重试。", 502)
+        chunks = []
+        output_items = result.get("output", [])
+        if not isinstance(output_items, list):
+            _error("invalid_provider_response", "模型接口返回格式无效。", 502)
+        for item in output_items:
+            if not isinstance(item, dict):
+                _error("invalid_provider_response", "模型接口返回格式无效。", 502)
+            if item.get("type") == "message":
+                contents = item.get("content", [])
+                if not isinstance(contents, list):
+                    _error("invalid_provider_response", "模型接口返回格式无效。", 502)
+                for content in contents:
+                    if not isinstance(content, dict):
+                        _error("invalid_provider_response", "模型接口返回格式无效。", 502)
+                    if content.get("type") == "refusal":
+                        _error("model_refused", "模型未接受此请求。", 422)
+                    if content.get("type") == "output_text":
+                        chunk = content.get("text", "")
+                        if not isinstance(chunk, str):
+                            _error("invalid_provider_response", "模型接口返回格式无效。", 502)
+                        chunks.append(chunk)
+        text = "\n".join(chunks)
         return text
 
     @staticmethod

@@ -1,0 +1,111 @@
+"""Desktop-only OpenAI Responses chat. Never changes the workflow provider."""
+import base64
+import hashlib
+import json
+import re
+import uuid
+
+from workflow_models import _atomic_json, _dpapi, _error, _plain_path, _text
+
+_OPENAI = {"endpoint": "https://api.openai.com/v1"}
+_MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,199}")
+_FIELDS = {"status": set(), "catalog": {"key", "revision"}, "forget": {"revision"},
+           "save": {"key", "revision", "model", "limit", "effort"},
+           "send": {"revision", "messages"}}
+
+
+def _public(settings):
+    return {"revision": settings.get("revision", ""), "connected": bool(settings.get("protected")),
+            "model": settings.get("model", ""), "limit": settings.get("limit", 4096),
+            "effort": settings.get("effort", "")}
+
+
+def _credential(body, settings):
+    key = body.get("key", "")
+    if key == "" and settings.get("protected"):
+        try:
+            key = _dpapi(base64.b64decode(settings["protected"], validate=True), decrypt=True).decode("ascii")
+        except (ValueError, TypeError):
+            _error("secret_store_unavailable", "无法读取已保存的密钥。", 503)
+    if not isinstance(key, str) or not re.fullmatch(r"[!-~]{8,8192}", key):
+        _error("ai_key", "请填写有效的项目 API Key。")
+    return key
+
+
+def _messages(items):
+    if not isinstance(items, list) or not 1 <= len(items) <= 41 or len(items) % 2 == 0:
+        _error("ai_length", "请开始新对话或缩短消息。")
+    clean = []
+    for index, item in enumerate(items):
+        role = "assistant" if index % 2 else "user"
+        if not isinstance(item, dict) or item.get("role") != role or set(item) != {"role", "content"}:
+            _error("invalid_input", "对话内容无效。")
+        clean.append({"role": role, "content": _text(item["content"], 100000, empty=False)})
+    return clean
+
+
+def desktop_ai(adapter, action, body):
+    if action not in _FIELDS or not isinstance(body, dict) or set(body) != _FIELDS[action]:
+        _error("invalid_input", "AI 请求格式无效。")
+    # One atomic file, outside the workflow provider list and phone configuration.
+    # Snapshot before network I/O so other workflows can proceed.
+    path = _plain_path(adapter.directory / "desktop-ai.json")
+    with adapter._lock:
+        settings = adapter._read(path, {})
+        public = _public(settings)
+        if action == "status":
+            return public
+        if body["revision"] != public["revision"]:
+            _error("ai_changed", "连接已在其他窗口变更，请重新读取。", 409)
+        if action == "forget":
+            path.unlink(missing_ok=True)
+            adapter._ai_catalog = None
+            return _public({})
+        key = _credential(body, settings)
+        fingerprint = hashlib.sha256(key.encode()).digest()
+        if action == "save":
+            model = body["model"]
+            catalog = adapter._ai_catalog
+            if not (isinstance(model, str) and _MODEL.fullmatch(model) and
+                    (catalog and catalog[0] == fingerprint and model in catalog[1] or
+                     not body["key"] and model == public["model"])):
+                _error("ai_catalog", "请重新获取模型并选择。", 409)
+            if (type(body["limit"]) is not int or body["limit"] not in (1024, 4096, 8192, 16384)
+                    or body["effort"] not in ("", "low", "medium", "high")):
+                _error("ai_parameters", "请选择有效的模型规格。")
+            new = {"revision": uuid.uuid4().hex, "model": model, "limit": body["limit"],
+                   "effort": body["effort"], "protected": base64.b64encode(_dpapi(key.encode())).decode("ascii")}
+            adapter.directory.mkdir(parents=True, exist_ok=True)
+            _atomic_json(path, new)
+            return _public(new)
+
+    if action == "catalog":
+        result = adapter._request(_OPENAI, key, "models", desktop_ai=True)
+        data = result.get("data")
+        if not isinstance(data, list):
+            _error("invalid_provider_response", "模型列表格式无效。", 502)
+        ids = sorted({m["id"] for m in data if isinstance(m, dict) and isinstance(m.get("id"), str)
+                      and _MODEL.fullmatch(m["id"]) and key not in m["id"]})
+        if not ids:
+            _error("ai_empty", "此项目未返回可选模型。", 502)
+        with adapter._lock:
+            adapter._ai_catalog = (fingerprint, frozenset(ids))
+        return {"models": ids}
+
+    request = {"model": public["model"], "input": _messages(body["messages"]),
+               "store": False, "max_output_tokens": public["limit"]}
+    if public["effort"]:
+        request["reasoning"] = {"effort": public["effort"]}
+    result = adapter._request(_OPENAI, key, "responses", json.dumps(request, ensure_ascii=False).encode(),
+                              desktop_ai=True)
+    text = adapter._response_text(result)
+    if not text.strip():
+        _error("invalid_provider_response", "没有收到可用的文本回复。", 502)
+    usage = result.get("usage")
+    counts = {name: usage[name] for name in ("input_tokens", "output_tokens")
+              if isinstance(usage, dict) and type(usage.get(name)) is int and usage[name] >= 0}
+    model = result.get("model")
+    if not isinstance(model, str) or not _MODEL.fullmatch(model) or key in model:
+        model = public["model"]
+    return {"text": text.replace(key, "[redacted]"), "model": model,
+            "usage": counts}
