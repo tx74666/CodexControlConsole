@@ -755,6 +755,7 @@ STEAMWORK_ASSET_EXTENSIONS = STEAMWORK_IMAGE_EXTENSIONS | STEAMWORK_VIDEO_EXTENS
 CONSOLE_MODULE_HREFS = {
     "manager": "manager.html",
     "workspace": "workspace.html",
+    "chatgpt": "chatgpt.html",
     "blender": "blender.html",
     "unity": "unity.html",
     "steamwork": "steamwork.html",
@@ -2507,7 +2508,12 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
                 if parsed.query:
                     raise WorkflowError("工作请求地址无效。")
                 action = parsed.path.removeprefix("/api/workflow/")
-                if action == "upload":
+                if action == "ai/usage":
+                    from console_usage import read_weekly_usage
+                    if self.read_json_body(max_bytes=1024) != {}:
+                        raise WorkflowError("Invalid usage request.")
+                    self.send_json(read_weekly_usage(find_codex_work_cli()))
+                elif action == "upload":
                     with read_transfer_request(self.headers, self.rfile, allowed_fields={"requestId", "recordId"}) as (fields, files):
                         self.send_json(WORKFLOW_SERVICE.upload(fields, files))
                 elif action == "mobile/dialogue/upload":
@@ -10429,7 +10435,10 @@ def normalize_console_state(raw):
     ]
     for module_id in console_module_ids():
         if module_id not in deleted_set and module_id not in order:
-            order.append(module_id)
+            if module_id == "chatgpt" and "workspace" in order:
+                order.insert(order.index("workspace") + 1, module_id)
+            else:
+                order.append(module_id)
 
     unavailable = deleted_set | set(archive) | deep_set
     visible = [item for item in order if item not in unavailable]

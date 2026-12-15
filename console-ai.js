@@ -3,6 +3,10 @@
   const root = document.getElementById("consoleAiView");
   if (!root) return;
   const copy = {
+    weekly: ["每周额度", "Weekly allowance"], used: ["已用", "Used"], remaining: ["剩余", "Remaining"],
+    resetAt: ["下次重置 · 本地时间", "Resets · local time"], refresh: ["刷新", "Refresh"],
+    source: ["来自本机 Codex 登录账号的每周额度，API 另计。", "Weekly allowance for the account signed in to Codex. API usage is separate."],
+    checked: ["更新于", "Updated"], noUsage: ["暂时无法读取，请检查 Codex 登录或查看订阅用量。", "Unavailable. Check your Codex sign-in or open Plan usage."],
     connection: ["API 连接", "API connection"], chat: ["API 对话", "API chat"],
     saved: ["已保存", "Saved"], setup: ["待设置", "Set up"], loading: ["正在读取…", "Loading…"],
     intro: ["使用领取赠额的组织下的项目密钥。由当前 Windows 用户加密保存。", "Use a project key from the organization with the grant. Windows encrypts it for your user account."],
@@ -18,7 +22,7 @@
     cancel: ["撤销修改", "Discard changes"], forget: ["移除密钥", "Remove key"],
     confirm: ["移除此电脑上 AI 标签保存的密钥、模型设置和本页对话？不会撤销平台上的密钥。", "Remove the saved AI key, settings and current conversation from this PC? The key will still exist on OpenAI."],
     billing: ["赠额与到期日 ↗", "Credit grants ↗"], usage: ["API 用量 ↗", "API usage ↗"],
-    plan: ["订阅用量 ↗", "Plan usage ↗"], subscription: ["ChatGPT 订阅", "ChatGPT plan"],
+    plan: ["订阅用量 ↗", "Plan usage ↗"],
     cost: ["按 API 计费。赠额用完后可能使用付费余额。", "Billed to your API project. Paid credits may be used when grants run out."],
     newChat: ["新对话", "New chat"], empty: ["在这里使用 OpenAI API", "Use the OpenAI API here"],
     steps: ["填写密钥，获取模型，选好后保存。", "Enter a key, fetch models, then select one and save."],
@@ -49,6 +53,22 @@
   };
   const t = name => (copy[name] || copy.failed)[document.documentElement.lang.startsWith("zh") ? 0 : 1];
   root.innerHTML = `
+    <section class="panel ai-usage" aria-labelledby="aiPlan">
+      <div class="ai-row">
+        <div class="ai-plan-heading"><h2 id="aiPlan">ChatGPT</h2><span class="ai-chip" data-label="weekly"></span></div>
+        <div class="ai-plan-controls">
+          <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" data-label="plan"></a>
+          <button type="button" class="ghost-button" id="aiRefresh" data-label="refresh"></button>
+        </div>
+      </div>
+      <div class="ai-usage-stats" aria-live="polite">
+        <div><strong id="aiUsed">—</strong><span data-label="used"></span></div>
+        <div><strong id="aiRemaining">—</strong><span data-label="remaining"></span></div>
+        <div><strong id="aiReset">—</strong><span data-label="resetAt"></span></div>
+      </div>
+      <progress id="aiMeter" max="100" hidden></progress>
+      <div class="ai-row ai-note"><span data-label="source"></span><span id="aiCheck" role="status"></span></div>
+    </section>
     <aside class="panel ai-connection">
       <div class="ai-row"><h2 data-label="connection"></h2><span class="ai-chip" id="aiState"></span></div>
       <div class="ai-row"><label for="aiKey" data-label="key"></label>
@@ -81,8 +101,6 @@
         <strong>OpenAI API</strong>
         <a href="https://platform.openai.com/settings/organization/billing/credit-grants" target="_blank" rel="noopener noreferrer" data-label="billing"></a>
         <a href="https://platform.openai.com/usage" target="_blank" rel="noopener noreferrer" data-label="usage"></a>
-        <strong data-label="subscription"></strong>
-        <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" data-label="plan"></a>
       </div>
     </aside>
     <div class="panel ai-chat">
@@ -102,6 +120,45 @@
     </div>`;
   const el = Object.fromEntries([...root.querySelectorAll("[id]")].map(node => [node.id.slice(2), node]));
   let config, busy = "", notice = "", error = false, ids = [], loaded = false;
+  let weekly = null, reading = false, checked = false, lastRead = 0, expiry;
+  function renderUsage() {
+    const locale = document.documentElement.lang.startsWith("zh") ? "zh-CN" : "en-US";
+    const format = (value, options) => new Date(value * 1000).toLocaleString(locale, { hour12: false, ...options });
+    const valid = weekly && (!weekly.resetsAt || weekly.resetsAt * 1000 > Date.now());
+    const used = valid ? weekly.usedPercent : null;
+    el.Plan.textContent = "ChatGPT" + (valid && weekly.plan ? " " + weekly.plan[0].toUpperCase() + weekly.plan.slice(1) : "");
+    el.Used.textContent = valid ? used + "%" : "—";
+    el.Remaining.textContent = valid ? Math.round((100 - used) * 100) / 100 + "%" : "—";
+    el.Meter.hidden = !valid;
+    el.Meter.value = used ?? 0;
+    el.Meter.setAttribute("aria-label", t("weekly") + " · " + t("used"));
+    el.Meter.classList.toggle("near-limit", used >= 90);
+    el.Reset.textContent = valid && weekly.resetsAt
+      ? format(weekly.resetsAt, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+    el.Check.textContent = reading || !checked ? t("loading") : !valid ? t("noUsage")
+      : t("checked") + " " + format(weekly.checkedAt, { hour: "2-digit", minute: "2-digit" });
+    el.Refresh.disabled = reading;
+  }
+  async function refreshUsage() {
+    if (reading) return;
+    reading = true;
+    renderUsage();
+    try {
+      const response = await fetch("/api/workflow/ai/usage", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+        cache: "no-store", mode: "same-origin", redirect: "error", signal: AbortSignal.timeout(22000)
+      });
+      const result = response.ok ? await response.json() : null;
+      weekly = Number.isFinite(result?.weekly?.usedPercent) ? result.weekly : null;
+    } catch { weekly = null; }
+    finally {
+      checked = true; reading = false; lastRead = Date.now();
+      clearTimeout(expiry);
+      if (weekly?.resetsAt) expiry = setTimeout(renderUsage, Math.max(0, weekly.resetsAt * 1000 - lastRead + 100));
+      renderUsage();
+    }
+  }
+  el.Refresh.onclick = refreshUsage;
   const messages = [];
   const changed = () => Boolean(config && (el.Key.value || config.model !== el.Model.value ||
     config.limit !== Number(el.Limit.value) || config.effort !== el.Effort.value));
@@ -147,6 +204,7 @@
       field.placeholder = t(name); field.setAttribute("aria-label", t(name));
     }
     showModels(el.Model.value);
+    renderUsage();
     render();
   }
   function resetForm() {
@@ -256,7 +314,10 @@
   window.ConsoleAI = {
     translate,
     hasDraft: () => Boolean(busy || changed() || el.Prompt.value || messages.length),
-    activate() { if (!started) { started = true; void request("status"); } }
+    activate() {
+      if (!started) { started = true; void request("status"); }
+      if (!checked || Date.now() - lastRead > 60000 || (weekly?.resetsAt && weekly.resetsAt * 1000 <= Date.now())) void refreshUsage();
+    }
   };
   translate();
 })();

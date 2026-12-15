@@ -111,7 +111,7 @@ def main():
                 "selectedTrackPath": "Toxic.mp3",
             }
             custom_modules = {
-                "order": ["music", "wallpaper", "workspace", "blender", "randomrealm", "steamwork", "unity", "manager"],
+                "order": ["music", "wallpaper", "workspace", "chatgpt", "blender", "randomrealm", "steamwork", "unity", "manager"],
                 "archive": ["blender"],
                 "deepArchive": ["manager"],
                 "deleted": [],

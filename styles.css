@@ -949,7 +949,7 @@ h2 {
 }
 
 .console-subnav {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .blender-subnav::before,
@@ -990,7 +990,7 @@ h2 {
 }
 
 .console-subtab-drop {
-  width: calc((100% - 48px) / 6);
+  width: calc((100% - 40px) / 5);
 }
 
 .blender-subtab,
@@ -9246,10 +9246,29 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView textarea { resize: vertical; min-height: 78px; font-size: 14px; }
 #consoleAiView #aiSend { min-width: 90px; }
 @media (max-width: 980px) {
-  .console-subnav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .console-subnav { grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); }
   .console-subtab-drop { display: none; }
   .console-subtab.active { background: var(--card-bg); border-color: var(--line-strong); }
 }
 @media (max-width: 780px) {
   #consoleAiView { grid-template-columns: minmax(0, 1fr); }
+}
+
+#consoleAiView .ai-usage { display: grid; grid-column: 1 / -1; gap: 13px; background: linear-gradient(105deg, color-mix(in srgb, var(--green) 6%, var(--panel)), var(--panel) 65%); }
+#consoleAiView .ai-plan-heading, #consoleAiView .ai-plan-controls, .ai-usage-stats > div { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+#consoleAiView .ai-plan-controls { justify-content: flex-end; gap: 16px; }
+#consoleAiView .ai-usage-stats { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 12px; color: var(--muted); font-size: 13px; }
+#consoleAiView .ai-usage-stats > div { align-items: baseline; gap: 5px 10px; }
+#consoleAiView .ai-usage-stats strong { color: var(--text); font-size: 28px; font-variant-numeric: tabular-nums; line-height: 1.15; }
+#consoleAiView #aiRemaining { color: var(--status-success); }
+#consoleAiView #aiReset { font-size: 20px; }
+#aiMeter { width: 100%; height: 9px; appearance: none; border: 0; border-radius: 9px; overflow: hidden; accent-color: var(--green); }
+#aiMeter::-webkit-progress-bar { background: var(--line); }
+#aiMeter::-webkit-progress-value { background: var(--green); border-radius: 9px; }
+#aiMeter.near-limit::-webkit-progress-value { background: var(--status-warning); }
+#aiCheck { text-align: end; }
+@media (max-width: 750px) {
+  #consoleAiView .ai-usage-stats { grid-template-columns: 1fr 1fr; }
+  #consoleAiView .ai-usage-stats > div:last-child { grid-column: 1 / -1; }
+  #consoleAiView .ai-usage .ai-row { flex-wrap: wrap; }
 }

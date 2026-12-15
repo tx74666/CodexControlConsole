@@ -11,7 +11,7 @@ const legacyIds = ["consoleDeveloperModeTop", "consoleDeveloperSettingsTop", "co
 const managementIds = ["consoleDeveloperTools", "consoleUpdateAuto", "consoleUpdateRefresh", "consoleUpdateInstall", "consoleUninstall", "updateProductConsole", "updateProductWorld"];
 const requiredPages = ["index.html", "music.html", "workspace.html", "reader.html", "resources.html", "subscription.html", "image-manager.html"];
 const headerButtonIds = new Set(["languageToggle", "themeToggle", "moduleArchiveDrop"]);
-const moduleIds = new Set(["manager", "workspace", "blender", "unity", "steamwork", "randomrealm", "music", "wallpaper"]);
+const moduleIds = new Set(["manager", "workspace", "chatgpt", "blender", "unity", "steamwork", "randomrealm", "music", "wallpaper"]);
 const voidTags = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
 let checks = 0;
 function test(name, run) { run(); checks++; console.log(`PASS ${name}`); }

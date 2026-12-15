@@ -81,7 +81,7 @@ function startDesktopConsoleControlPolicy() {
 startDesktopConsoleControlPolicy();
 
 const consoleWindowHeartbeatMs = 30000;
-const consoleUiVersion = "1.2.6";
+const consoleUiVersion = "1.2.7";
 let consoleWindowHeartbeatTimer = 0;
 let consoleWindowSessionClosed = false;
 let consoleVersionReloadPending = false;
@@ -173,6 +173,7 @@ function closeConsoleWindowSession() {
 const modules = [
   { id: "manager", labelKey: "managerNav", titleKey: "managerPageTitle", href: "manager.html" },
   { id: "workspace", labelKey: "workspaceNav", titleKey: "workspacePageTitle", href: "workspace.html" },
+  { id: "chatgpt", labelKey: "chatgptNav", titleKey: "chatgptNav", href: "chatgpt.html" },
   { id: "blender", labelKey: "blenderNav", titleKey: "blenderPageTitle", href: "blender.html" },
   { id: "unity", labelKey: "unityNav", titleKey: "unityPageTitle", href: "unity.html" },
   { id: "steamwork", labelKey: "steamworkNav", titleKey: "steamworkPageTitle", href: "steamwork.html" },
@@ -361,6 +362,7 @@ const i18n = {
     managerNav: "管理",
     managerSectionLabel: "管理",
     workspaceNav: "Console",
+    chatgptNav: "ChatGPT",
     blenderNav: "Blender",
     unityNav: "Unity",
     steamworkNav: "Steamwork",
@@ -1264,6 +1266,7 @@ const i18n = {
     managerNav: "Manager",
     managerSectionLabel: "Manager",
     workspaceNav: "Console",
+    chatgptNav: "ChatGPT",
     blenderNav: "Blender",
     unityNav: "Unity",
     steamworkNav: "Steamwork",
@@ -2897,7 +2900,6 @@ function initialModuleId() {
   ensureEditionModuleLayout();
   const pageName = currentPageName();
   const unavailable = new Set([...allArchivedModuleIds(), ...deletedModuleIds()]);
-  if (pageName === "index.html" && requestedConsoleView === "ai" && !unavailable.has("workspace")) return "workspace";
   if (pageName === "index.html" && requestedConsoleView === "work" && ["workflow", "agents"].includes(activeWorkView) && !unavailable.has("workspace")) return "workspace";
   if (isModuleId(requestedResumeModule) && !unavailable.has(requestedResumeModule)
       && moduleById(requestedResumeModule).href === pageName) return requestedResumeModule;
@@ -3034,6 +3036,7 @@ function ensureModuleDataLoaded(id = activeModuleId) {
 function syncRuntimeActivity(options = {}) {
   if (!runtimeActivityReady) return;
   syncConsoleTransferActivity();
+  if (isModuleForeground("chatgpt")) window.ConsoleAI?.activate();
 
   if (!document.hidden) {
     ensureModuleDataLoaded(activeModuleId);
@@ -3123,7 +3126,6 @@ function openConsolePhoneMessages() {
 }
 
 function normalizeConsoleWorkspaceView(value) {
-  if (value === "ai") return "ai";
   if (value === "work") return "work";
   if (value === "document") return "document";
   if (value === "transfer") return "transfer";
@@ -3366,7 +3368,6 @@ function setConsoleWorkView(value) {
 }
 
 function syncConsoleTransferActivity() {
-  if (runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "ai") window.ConsoleAI?.activate();
   desktopTransferPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "transfer");
   desktopIncubatorPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && activeWorkView === "ideas");
   desktopConversationsPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && activeWorkView === "conversations");
@@ -4717,7 +4718,7 @@ function ensureEditionModuleLayout() {
     }
     return result;
   };
-  const fallbackOrder = ["workspace", "music", "wallpaper", "blender", "manager", "unity", "steamwork", "randomrealm"];
+  const fallbackOrder = ["workspace", "chatgpt", "music", "wallpaper", "blender", "manager", "unity", "steamwork", "randomrealm"];
   const deleted = uniqueValid(configured.deleted);
   const deletedSet = new Set(deleted);
   const deepArchived = uniqueValid(configured.deepArchive).filter(id => !deletedSet.has(id));

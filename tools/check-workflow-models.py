@@ -268,12 +268,41 @@ class AdapterChecks(unittest.TestCase):
         self.assertFalse(adapter.config()["ready"])
 
 
+    def test_weekly_account_window_is_not_a_credit_balance_or_feature_limit(self):
+        from console_usage import weekly_window
+        window = {"windowDurationMins": 10080, "usedPercent": 57, "resetsAt": 5000}
+        bucket = {"planType": "pro", "primary": {"windowDurationMins": 300, "usedPercent": 99},
+                  "secondary": window, "credits": {"balance": "200"}}
+        expected = {"plan": "pro", "usedPercent": 57, "resetsAt": 5000, "checkedAt": 100}
+        self.assertEqual(weekly_window({"accountId": "private", "rateLimitsByLimitId": {"codex": bucket},
+                                        "rateLimits": {"primary": window}}, 100), expected)
+        self.assertEqual(weekly_window({"rateLimits": {"primary": window, "planType": "pro"}}, 100), expected)
+        self.assertIsNone(weekly_window({"rateLimits": bucket}, 5000))
+        self.assertIsNone(weekly_window({"rateLimits": dict(bucket, limitId="another-feature")}, 100))
+        for value in (None, False, "13", -1, 101, float("nan")):
+            self.assertIsNone(weekly_window({"rateLimits": {"primary": dict(window, usedPercent=value)}}, 100))
+        for value in (0, 100):
+            actual = weekly_window({"rateLimits": {"primary": dict(window, usedPercent=value)}}, 100)
+            self.assertEqual(actual["usedPercent"], value)
+
+    def test_usage_exchange_only_requests_account_limits(self):
+        from console_usage import _exchange
+        from types import SimpleNamespace
+        fixture = [{"id": 1, "result": {}}, {"method": "notice"},
+                   {"id": 2, "result": {"rateLimits": {"primary": {"windowDurationMins": 10080,
+                                                                    "usedPercent": 45}}}}]
+        proc = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(
+            b"".join(json.dumps(row).encode() + b"\n" for row in fixture)))
+        self.assertEqual(_exchange(proc)["usedPercent"], 45)
+        self.assertEqual([json.loads(line)["method"] for line in proc.stdin.getvalue().splitlines()],
+                         ["initialize", "initialized", "account/rateLimits/read"])
+
     def test_desktop_ai_routes_reject_phone_and_extra_targets(self):
         from types import SimpleNamespace
         from workflow_http import workflow_post, WorkflowError
         adapter = WorkflowModels(self.directory)
         service = SimpleNamespace(models=adapter)
-        for name in ("status", "catalog", "save", "forget", "send"):
+        for name in ("status", "catalog", "save", "forget", "send", "usage"):
             with self.assertRaises(WorkflowError):
                 workflow_post(service, "ai/" + name, {}, desktop=False)
         self.error("invalid_input", lambda: workflow_post(service, "ai/catalog",

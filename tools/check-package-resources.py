@@ -167,7 +167,7 @@ def main():
         "release music tiers contain an invalid group",
     )
     default_modules = release_defaults.get("modules") or {}
-    expected_module_ids = {"manager", "workspace", "blender", "unity", "steamwork", "randomrealm", "music", "wallpaper"}
+    expected_module_ids = {"manager", "workspace", "chatgpt", "blender", "unity", "steamwork", "randomrealm", "music", "wallpaper"}
     module_order = default_modules.get("order") or []
     archive = default_modules.get("archive") or []
     deep_archive = default_modules.get("deepArchive") or []

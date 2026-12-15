@@ -17,6 +17,7 @@
       const moduleHrefs = {
         manager: "manager.html",
         workspace: "workspace.html",
+        chatgpt: "chatgpt.html",
         blender: "blender.html",
         unity: "unity.html",
         steamwork: "steamwork.html",
@@ -50,7 +51,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=console-1.2.6">
+  <link rel="stylesheet" href="styles.css?v=console-1.2.7">
   <link rel="stylesheet" href="transfer-panel.css?v=console-transfer-1.0.93-20261011">
   <link rel="stylesheet" href="workflow-panel.css?v=1.2.2">
   <link rel="stylesheet" href="codex-work-panel.css?v=console-mobile-refresh-1.0.93-20261011">
@@ -150,7 +151,6 @@
       <div class="console-subnav" role="tablist" aria-label="Console workspace">
         <span class="console-subtab-drop" aria-hidden="true"></span>
         <button id="consoleWorkTab" class="console-subtab active" type="button" role="tab" aria-selected="true" aria-controls="consoleWorkView" data-console-view-target="work" data-i18n="consoleWorkTab">工作区</button>
-        <button id="consoleAiTab" class="console-subtab" type="button" role="tab" aria-selected="false" aria-controls="consoleAiView" data-console-view-target="ai">AI</button>
         <button id="consoleTransferTab" class="console-subtab" type="button" role="tab" aria-selected="false" aria-controls="consoleTransferView" data-console-view-target="transfer" data-i18n="consoleTransferTab">互传</button>
         <button id="consoleDocumentTab" class="console-subtab" type="button" role="tab" aria-selected="false" aria-controls="consoleDocumentView" data-console-view-target="document"><span data-i18n="consoleDocumentTab">资料与设备</span><span id="documentUnreadBadge" class="document-unread-badge" hidden></span></button>
         <button id="consoleCommonTab" class="console-subtab" type="button" role="tab" aria-selected="false" aria-controls="consoleCommonView" data-console-view-target="common" data-i18n="consoleCommonTab">工具</button>
@@ -187,7 +187,6 @@
           <div id="desktopCodexWorkPanel" hidden></div>
           <details id="desktopWorkflowDetails" class="work-secondary" hidden><summary data-i18n="consoleHistory">工作记录与电脑执行</summary><div id="desktopWorkflowPanel"></div></details>
         </section>
-        <section id="consoleAiView" class="console-subview" data-console-view="ai" role="tabpanel" aria-labelledby="consoleAiTab" data-console-management hidden></section>
         <section id="consoleTransferView" class="console-subview panel" data-console-view="transfer" role="tabpanel" aria-labelledby="consoleTransferTab" hidden>
           <div id="desktopTransferPanel"></div>
         </section>
@@ -568,6 +567,8 @@
         </section>
       </div>
     </section>
+
+    <section id="consoleAiView" data-module-panel="chatgpt" aria-label="ChatGPT" hidden></section>
 
     <section class="randomrealm-workspace" data-module-panel="randomrealm" aria-label="RandomRealm" hidden>
       <article id="devRoomPanel" class="panel dev-room-panel" aria-labelledby="devRoomHeading">
@@ -1459,8 +1460,8 @@
 <script src="dev-room-editor.js?v=dev-room-readable-1"></script>
 
   <script src="lyrics-sentence-timeline.js?v=1.1.14"></script>
-  <script src="console-ai.js?v=1.2.6"></script>
-  <script src="app.js?v=console-1.2.6"></script>
+  <script src="console-ai.js?v=1.2.7"></script>
+  <script src="app.js?v=console-1.2.7"></script>
 <script src="phone-pairing.js?v=console-connect-1.0.27"></script>
 <script src="phone-offline-export.js?v=console-connect-1.0.27"></script>
 <script src="console-developer-update.js?v=console-developer-update-1.0.93-20261011"></script>
