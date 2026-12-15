@@ -285,6 +285,61 @@ class AdapterChecks(unittest.TestCase):
             actual = weekly_window({"rateLimits": {"primary": dict(window, usedPercent=value)}}, 100)
             self.assertEqual(actual["usedPercent"], value)
 
+    def test_api_text_estimates_cache_reads_writes_and_dated_snapshots(self):
+        from console_api_cost import estimate_nano
+        result = {"model": "gpt-6.3-astra-2026-12-01", "usage": {
+            "input_tokens": 12000, "output_tokens": 100, "input_tokens_details": {
+                "cached_tokens": 4000, "cache_write_tokens": 7000,
+                "cache_write_tokens_details": {"ttl_30m_tokens": 5000, "ttl_12h_tokens": 2000}}}}
+        self.assertEqual(estimate_nano(result, ""), 8000000 + 1600000 + 50000000 + 40000000 + 4000000)
+        self.assertIsNone(estimate_nano(dict(result, service_tier="priority"), ""))
+        self.assertIsNone(estimate_nano(dict(result, model="unknown"), ""))
+        self.assertIsNone(estimate_nano({}, "gpt-5.4"))
+        result["usage"]["input_tokens"] = 100
+        self.assertIsNone(estimate_nano(result, ""))
+        self.assertEqual(estimate_nano({"usage": {"input_tokens": 1, "output_tokens": 1}}, "gpt-6-luna"), 600)
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_calibrated_balance_and_late_responses(self):
+        from console_ai import desktop_ai
+        from console_api_cost import record
+        from unittest.mock import patch
+        adapter = WorkflowModels(self.directory)
+        def call(action, **kwargs):
+            return desktop_ai(adapter, action, kwargs)
+        initial = {"revision": "", "id": "", "version": 0, "startCents": 4200, "reviewOn": ""}
+        self.error("ai_amount", lambda: call("calibrate", **dict(initial, startCents=-1)))
+        self.error("ai_review", lambda: call("calibrate", **dict(initial, reviewOn="2000-01-01")))
+        first = call("calibrate", **initial)
+        save = {"key": TOKEN, "model": "gpt-5.4-mini", "limit": 1024, "effort": "", "revision": ""}
+        with patch.object(adapter, "_request", return_value={"data": [{"id": save["model"]}]}) as request:
+            call("catalog", revision="", key=TOKEN)
+            state = call("save", **save)
+            self.assertEqual(first, call("balance"))
+            send = {"revision": state["revision"], "messages": [{"role": "user", "content": "test"}]}
+            result = {"output": [{"type": "message", "content": [{"type": "output_text", "text": "ok"}]}],
+                      "usage": {"input_tokens": 10000, "output_tokens": 5000}}
+            request.return_value = result
+            self.assertEqual(call("send", **send)["estimatedNano"], 30000000)
+            request.return_value = dict(result, status="incomplete")
+            self.error("incomplete_provider_response", lambda: call("send", **send))
+            request.return_value = dict(result, model="unpriced")
+            self.assertIsNone(call("send", **send)["estimatedNano"])
+            path = self.directory / "desktop-ai.json"
+            previous = adapter._read(path, {})
+            adapter = WorkflowModels(self.directory)
+            current = call("balance")
+            self.assertEqual((current["spentNano"], current["unpriced"], current["requests"]), (60000000, 1, 3))
+            self.assertNotIn("protected", current)
+            again = dict(initial, id=first["id"], revision=state["revision"], startCents=100)
+            self.error("ai_meter_changed", lambda: call("calibrate", **again))
+            second = call("calibrate", **dict(again, version=current["version"]))
+            self.assertEqual(second["spentNano"], 0)
+            self.assertFalse(record(adapter, path, previous, result, save["model"])[1])
+            self.assertEqual(call("balance"), second)
+            call("forget", revision=state["revision"])
+            self.assertIsNone(call("balance")["startCents"])
+
     def test_usage_exchange_only_requests_account_limits(self):
         from console_usage import _exchange
         from types import SimpleNamespace
@@ -302,7 +357,7 @@ class AdapterChecks(unittest.TestCase):
         from workflow_http import workflow_post, WorkflowError
         adapter = WorkflowModels(self.directory)
         service = SimpleNamespace(models=adapter)
-        for name in ("status", "catalog", "save", "forget", "send", "usage"):
+        for name in ("status", "catalog", "save", "forget", "send", "usage", "calibrate", "balance"):
             with self.assertRaises(WorkflowError):
                 workflow_post(service, "ai/" + name, {}, desktop=False)
         self.error("invalid_input", lambda: workflow_post(service, "ai/catalog",

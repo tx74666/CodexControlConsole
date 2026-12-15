@@ -9254,7 +9254,8 @@ body.music-track-dragging .delete-track-button {
   #consoleAiView { grid-template-columns: minmax(0, 1fr); }
 }
 
-#consoleAiView .ai-usage { display: grid; grid-column: 1 / -1; gap: 13px; background: linear-gradient(105deg, color-mix(in srgb, var(--green) 6%, var(--panel)), var(--panel) 65%); }
+#consoleAiView .ai-dashboard { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; align-items: start; }
+#consoleAiView .ai-usage { display: grid; gap: 13px; background: linear-gradient(105deg, color-mix(in srgb, var(--green) 6%, var(--panel)), var(--panel) 65%); }
 #consoleAiView .ai-plan-heading, #consoleAiView .ai-plan-controls, .ai-usage-stats > div { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 #consoleAiView .ai-plan-controls { justify-content: flex-end; gap: 16px; }
 #consoleAiView .ai-usage-stats { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 12px; color: var(--muted); font-size: 13px; }
@@ -9262,13 +9263,33 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView .ai-usage-stats strong { color: var(--text); font-size: 28px; font-variant-numeric: tabular-nums; line-height: 1.15; }
 #consoleAiView #aiRemaining { color: var(--status-success); }
 #consoleAiView #aiReset { font-size: 20px; }
-#aiMeter { width: 100%; height: 9px; appearance: none; border: 0; border-radius: 9px; overflow: hidden; accent-color: var(--green); }
-#aiMeter::-webkit-progress-bar { background: var(--line); }
-#aiMeter::-webkit-progress-value { background: var(--green); border-radius: 9px; }
-#aiMeter.near-limit::-webkit-progress-value { background: var(--status-warning); }
+#consoleAiView .ai-usage progress { width: 100%; height: 9px; appearance: none; border: 0; border-radius: 9px; overflow: hidden; accent-color: var(--green); }
+#consoleAiView .ai-usage progress::-webkit-progress-bar { background: var(--line); }
+#consoleAiView .ai-usage progress::-webkit-progress-value { background: var(--green); border-radius: 9px; }
+#consoleAiView .ai-usage progress.near-limit::-webkit-progress-value { background: var(--status-warning); }
 #aiCheck { text-align: end; }
 @media (max-width: 750px) {
   #consoleAiView .ai-usage-stats { grid-template-columns: 1fr 1fr; }
   #consoleAiView .ai-usage-stats > div:last-child { grid-column: 1 / -1; }
   #consoleAiView .ai-usage .ai-row { flex-wrap: wrap; }
+}
+
+#consoleAiView .ai-funds { background: linear-gradient(105deg, color-mix(in srgb, var(--blue) 6%, var(--panel)), var(--panel) 65%); }
+#consoleAiView .ai-funds progress::-webkit-progress-value { background: var(--blue); }
+#consoleAiView .ai-funds progress.near-limit::-webkit-progress-value { background: var(--status-warning); }
+#consoleAiView .ai-usage-stats { grid-template-columns: 1fr 1fr 1.15fr; }
+#consoleAiView .ai-usage-stats > div { display: grid; align-content: space-between; gap: 5px; }
+#consoleAiView .ai-usage-stats strong { font-size: clamp(18px, 1.8vw, 26px); overflow-wrap: anywhere; line-height: 30px; }
+#consoleAiView #aiReset, #consoleAiView #aiStart { font-size: 18px; }
+#consoleAiView #aiLeft { color: var(--blue); }
+#consoleAiView .ai-usage .ai-row { flex-wrap: wrap; }
+#consoleAiView .ai-usage .ai-plan-controls { gap: 10px; }
+#consoleAiView #aiEditor { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+#aiMoneyError, #aiWarning { color: var(--status-warning); font-size: 12px; }
+#aiMoneyError:empty { display: none; }
+@media (max-width: 1050px) {
+  #consoleAiView .ai-dashboard { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 550px) {
+  #consoleAiView .ai-usage-stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }

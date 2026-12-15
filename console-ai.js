@@ -3,6 +3,21 @@
   const root = document.getElementById("consoleAiView");
   if (!root) return;
   const copy = {
+    estimate: ["本机估算", "Local estimate"], editBalance: ["校准余额", "Set balance"],
+    start: ["校准余额", "Starting balance"], spent: ["本机已用", "Local spend"], left: ["预计剩余", "Est. remaining"],
+    amount: ["平台当前余额（美元）", "Platform balance (USD)"], date: ["下次核对日期（可选）", "Review date (optional)"],
+    apply: ["确认校准", "Confirm balance"], back: ["取消", "Cancel"],
+    balanceHelp: ["输入平台显示的余额，保存后从该金额重新累计本页费用。不会充值或更改账单。", "Enter the balance shown on the platform. This restarts the local estimate without changing your bill."],
+    scope: ["仅估算本页对话，不含其他应用。", "This tab only. Other apps are excluded."],
+    unpriced: ["笔未计入，请核对平台", "unpriced · check platform"], review: ["核对日期", "Review"],
+    due: ["已到核对日期，请重新校准。", "Review due. Update the starting balance."],
+    unset: ["请按平台余额校准。", "Enter your current platform balance."],
+    syncFailed: ["无法读取本机统计。", "Could not read local usage."],
+    ai_amount: ["请填写有效美元金额，最多两位小数。", "Enter a USD amount with up to two decimal places."],
+    ai_review: ["请选择未来日期。", "Select a future date."],
+    ai_meter_changed: ["用量已变化，请重新核对后保存。", "Usage changed. Check your balance before saving again."],
+    lost: ["本次费用未能记入统计，请核对余额。", "This charge could not be recorded. Check your balance."],
+    rateGuide: ["标准价格 ↗", "Standard rates ↗"],
     weekly: ["每周额度", "Weekly allowance"], used: ["已用", "Used"], remaining: ["剩余", "Remaining"],
     resetAt: ["下次重置 · 本地时间", "Resets · local time"], refresh: ["刷新", "Refresh"],
     source: ["来自本机 Codex 登录账号的每周额度，API 另计。", "Weekly allowance for the account signed in to Codex. API usage is separate."],
@@ -20,7 +35,7 @@
     effort: ["推理强度", "Reasoning"], auto: ["模型默认", "Default"], low: ["低", "Low"], medium: ["中", "Medium"], high: ["高", "High"],
     limit: ["输出上限 · tokens", "Output cap · tokens"], save: ["保存设置", "Save settings"],
     cancel: ["撤销修改", "Discard changes"], forget: ["移除密钥", "Remove key"],
-    confirm: ["移除此电脑上 AI 标签保存的密钥、模型设置和本页对话？不会撤销平台上的密钥。", "Remove the saved AI key, settings and current conversation from this PC? The key will still exist on OpenAI."],
+    confirm: ["移除此电脑上 AI 标签保存的密钥、模型设置、费用估算和本页对话？不会撤销平台上的密钥。", "Remove the saved AI key, settings, local estimate and current conversation from this PC? The key will still exist on OpenAI."],
     billing: ["赠额与到期日 ↗", "Credit grants ↗"], usage: ["API 用量 ↗", "API usage ↗"],
     plan: ["订阅用量 ↗", "Plan usage ↗"],
     cost: ["按 API 计费。赠额用完后可能使用付费余额。", "Billed to your API project. Paid credits may be used when grants run out."],
@@ -30,7 +45,7 @@
     placeholder: ["输入消息…", "Write a message…"], send: ["发送", "Send"],
     history: ["发送会包含本页对话。刷新后清空。", "Sends this conversation. Reloading clears it."],
     reset: ["清空本页对话？未发送的草稿将保留。", "Clear this conversation? Your unsent draft will stay."],
-    resetKey: ["更换密钥会清空这段对话，避免跨项目发送。继续吗？", "Changing the key clears this conversation to keep projects separate. Continue?"],
+    resetKey: ["替换密钥会重置本地费用估算并清空对话。继续吗？", "Replacing a key resets local spend and clears the chat. Continue?"],
     you: ["你", "You"], input: ["输入", "in"], output: ["输出", "out"],
     sending: ["等待 API 回复…", "Waiting for the API…"], saving: ["正在保存…", "Saving…"],
     found: ["已获取模型", "Models found"], done: ["设置已保存", "Settings saved"],
@@ -53,6 +68,7 @@
   };
   const t = name => (copy[name] || copy.failed)[document.documentElement.lang.startsWith("zh") ? 0 : 1];
   root.innerHTML = `
+    <div class="ai-dashboard">
     <section class="panel ai-usage" aria-labelledby="aiPlan">
       <div class="ai-row">
         <div class="ai-plan-heading"><h2 id="aiPlan">ChatGPT</h2><span class="ai-chip" data-label="weekly"></span></div>
@@ -69,6 +85,34 @@
       <progress id="aiMeter" max="100" hidden></progress>
       <div class="ai-row ai-note"><span data-label="source"></span><span id="aiCheck" role="status"></span></div>
     </section>
+    <section class="panel ai-usage ai-funds" aria-labelledby="aiFundsTitle">
+      <div class="ai-row">
+        <div class="ai-plan-heading"><h2 id="aiFundsTitle">OpenAI API</h2><span class="ai-chip" data-label="estimate"></span></div>
+        <div class="ai-plan-controls">
+          <a href="https://platform.openai.com/settings/organization/billing/credit-grants" target="_blank" rel="noopener noreferrer" data-label="billing"></a>
+          <button type="button" class="ghost-button" id="aiAdjust" aria-controls="aiEditor" aria-expanded="false" data-label="editBalance"></button>
+        </div>
+      </div>
+      <div class="ai-usage-stats" aria-live="polite">
+        <div><strong id="aiSpent">—</strong><span data-label="spent"></span></div>
+        <div><strong id="aiLeft">—</strong><span data-label="left"></span></div>
+        <div><strong id="aiStart">—</strong><span data-label="start"></span></div>
+      </div>
+      <progress id="aiSpendBar" max="100" hidden></progress>
+      <div class="ai-row ai-note"><span data-label="scope"></span><span id="aiReview"></span></div>
+      <div id="aiWarning" role="status" hidden></div>
+      <form id="aiEditor" hidden>
+        <p class="ai-note" data-label="balanceHelp"></p>
+        <div class="ai-options">
+          <label><span data-label="amount"></span><input id="aiAmount" type="text" inputmode="decimal" autocomplete="off" maxlength="9" placeholder="0.00" required></label>
+          <label><span data-label="date"></span><input id="aiDate" type="date"></label>
+        </div>
+        <div class="ai-row"><button type="button" id="aiBack" data-label="back"></button>
+          <button type="submit" class="ghost-button primary-action" id="aiApply" data-label="apply"></button></div>
+        <span role="alert" id="aiMoneyError"></span>
+      </form>
+    </section>
+    </div>
     <aside class="panel ai-connection">
       <div class="ai-row"><h2 data-label="connection"></h2><span class="ai-chip" id="aiState"></span></div>
       <div class="ai-row"><label for="aiKey" data-label="key"></label>
@@ -99,7 +143,7 @@
       </div>
       <div class="ai-links ai-billing">
         <strong>OpenAI API</strong>
-        <a href="https://platform.openai.com/settings/organization/billing/credit-grants" target="_blank" rel="noopener noreferrer" data-label="billing"></a>
+        <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer" data-label="rateGuide"></a>
         <a href="https://platform.openai.com/usage" target="_blank" rel="noopener noreferrer" data-label="usage"></a>
       </div>
     </aside>
@@ -158,7 +202,93 @@
       renderUsage();
     }
   }
-  el.Refresh.onclick = refreshUsage;
+  let balance = null, readingBalance = false, editing = null, savingBalance = false, balanceError = false;
+  let balanceTicket = 0;
+  const dollars = value => "$" + value.toFixed(2);
+  function costLabel(nano) {
+    if (nano > 0 && nano < 1000) return "<$0.000001";
+    return "$" + (nano / 1e9).toFixed(nano > 0 && nano < 1e7 ? 6 : 2);
+  }
+  function renderBalance() {
+    const set = Number.isInteger(balance?.startCents);
+    const past = balance?.reviewOn && Date.now() >= new Date(balance.reviewOn + "T00:00:00").getTime();
+    const available = set && !past && !balanceError;
+    const initial = set ? balance.startCents / 100 : 0;
+    const spent = (balance?.spentNano || 0) / 1e9;
+    el.Start.textContent = set ? dollars(initial) : "—";
+    el.Spent.textContent = balance && !balanceError ? costLabel(balance.spentNano) : "—";
+    el.Left.textContent = available ? dollars(Math.max(0, initial - spent)) : "—";
+    el.SpendBar.hidden = !available || !initial;
+    el.SpendBar.value = initial ? Math.min(100, 100 * spent / initial) : 0;
+    el.SpendBar.setAttribute("aria-label", "OpenAI API · " + t("spent"));
+    el.SpendBar.classList.toggle("near-limit", el.SpendBar.value >= 90);
+    const warnings = [];
+    if (balanceError) warnings.push(t("syncFailed"));
+    else if (past) warnings.push(t("due"));
+    if (balance?.unpriced) warnings.push(balance.unpriced + " " + t("unpriced"));
+    el.Warning.textContent = warnings.join(" · ");
+    el.Warning.hidden = !warnings.length;
+    el.Review.textContent = !balance ? "" : !set ? t("unset") : balance.reviewOn
+      ? t("review") + " " + balance.reviewOn : new Date(balance.since * 1000).toLocaleDateString();
+    el.Adjust.disabled = !config || Boolean(busy || savingBalance || readingBalance);
+    el.Apply.disabled = el.Back.disabled = el.Amount.disabled = el.Date.disabled = savingBalance || !!busy;
+    el.Adjust.setAttribute("aria-expanded", String(!!editing));
+    el.Editor.hidden = !editing;
+  }
+  async function balanceRequest(action, payload) {
+    const response = await fetch("/api/workflow/ai/" + action, {
+      method: "POST", mode: "same-origin", cache: "no-store", redirect: "error",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.code);
+    return data;
+  }
+  async function loadBalance() {
+    if (savingBalance) return;
+    const ticket = ++balanceTicket;
+    readingBalance = true;
+    try {
+      const data = await balanceRequest("balance", {});
+      if (ticket === balanceTicket) { balance = data; balanceError = false; }
+    } catch { if (ticket === balanceTicket) balanceError = true; }
+    finally {
+      if (ticket === balanceTicket) { readingBalance = false; renderBalance(); }
+    }
+  }
+  function closeBalance() {
+    editing = null; el.MoneyError.textContent = ""; render();
+  }
+  el.Back.onclick = closeBalance;
+  el.Adjust.onclick = async () => {
+    if (editing) return closeBalance();
+    await loadBalance();
+    if (!balance || balanceError || busy || !config) return;
+    editing = { id: balance.id, version: balance.version, revision: config.revision };
+    el.Amount.value = "";
+    el.Date.value = balance.reviewOn && new Date(balance.reviewOn + "T00:00:00") > new Date() ? balance.reviewOn : "";
+    render(); el.Amount.focus();
+  };
+  el.Editor.onsubmit = async event => {
+    event.preventDefault();
+    if (!editing || savingBalance || busy) return;
+    const amount = el.Amount.value.trim();
+    if (!/^\d{1,6}(?:\.\d{1,2})?$/.test(amount)) { el.MoneyError.textContent = t("ai_amount"); return; }
+    savingBalance = true;
+    ++balanceTicket; readingBalance = false; render();
+    try {
+      balance = await balanceRequest("calibrate", { ...editing, startCents: Math.round(Number(amount) * 100), reviewOn: el.Date.value });
+      balanceError = false; closeBalance();
+    } catch (e) {
+      el.MoneyError.textContent = t(e.message);
+      if (e.message === "ai_meter_changed") {
+        savingBalance = false;
+        await loadBalance();
+        if (editing && !balanceError) { editing.id = balance.id; editing.version = balance.version; }
+      }
+    } finally { savingBalance = false; render(); }
+  };
+  el.Refresh.onclick = () => { void refreshUsage(); void loadBalance(); };
   const messages = [];
   const changed = () => Boolean(config && (el.Key.value || config.model !== el.Model.value ||
     config.limit !== Number(el.Limit.value) || config.effort !== el.Effort.value));
@@ -177,7 +307,8 @@
     el.Search.hidden = !loaded || ids.length < 6;
   }
   function render() {
-    const connected = config?.connected, dirty = changed(), locked = Boolean(busy || !config);
+    renderBalance();
+    const connected = config?.connected, dirty = changed(), locked = Boolean(busy || !config || editing || savingBalance);
     el.State.textContent = t(connected ? "saved" : config || error ? "setup" : "loading");
     el.State.classList.toggle("ready", Boolean(connected));
     el.Key.placeholder = connected ? t("keep") : "sk-…";
@@ -232,6 +363,7 @@
         left.dataset.label = "input"; right.dataset.label = "output";
         meta.append(" · " + input + " ", left, " / " + output + " ", right, " tokens");
       }
+      if (Number.isSafeInteger(result.estimatedNano)) meta.append(" · ≈" + costLabel(result.estimatedNano));
       const button = document.createElement("button");
       button.type = "button"; button.dataset.label = "copy"; button.textContent = t("copy");
       button.onclick = async () => {
@@ -248,7 +380,7 @@
     const payload = action === "status" ? {} : { revision: config.revision };
     if (action === "catalog" || action === "save") payload.key = el.Key.value.trim();
     if (action === "save") {
-      if (payload.key && messages.length && !confirm(t("resetKey"))) return;
+      if (payload.key && (messages.length || config.connected) && !confirm(t("resetKey"))) return;
       Object.assign(payload, { model: el.Model.value, limit: Number(el.Limit.value), effort: el.Effort.value });
     }
     if (action === "send") {
@@ -275,6 +407,7 @@
       } else if (action === "send") {
         append("user", payload.messages.at(-1).content);
         append("assistant", result.text, result);
+        if (result.recorded === false) { notice = "lost"; error = true; }
         el.Prompt.value = "";
       } else {
         if (action === "forget" || payload.key) clearChat();
@@ -291,6 +424,7 @@
       error = true;
       notice = Object.hasOwn(copy, e.message) ? e.message : action === "send" ? "uncertain" : "failed";
     } finally {
+      if (["send", "save", "forget"].includes(action)) await loadBalance();
       busy = ""; render();
       if (action === "send" && !root.hidden) el.Prompt.focus({ preventScroll: true });
     }
@@ -313,8 +447,9 @@
   let started = false;
   window.ConsoleAI = {
     translate,
-    hasDraft: () => Boolean(busy || changed() || el.Prompt.value || messages.length),
+    hasDraft: () => Boolean(busy || editing || savingBalance || changed() || el.Prompt.value || messages.length),
     activate() {
+      if (!readingBalance && !editing) void loadBalance();
       if (!started) { started = true; void request("status"); }
       if (!checked || Date.now() - lastRead > 60000 || (weekly?.resetsAt && weekly.resetsAt * 1000 <= Date.now())) void refreshUsage();
     }

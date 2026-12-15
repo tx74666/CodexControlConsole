@@ -42,7 +42,7 @@ def _exchange(proc):
         proc.stdin.flush()
 
     send({"id": 1, "method": "initialize", "params": {
-        "clientInfo": {"name": "codex_console_usage", "title": "Codex Console", "version": "1.2.7"}}})
+        "clientInfo": {"name": "codex_console_usage", "title": "Codex Console", "version": "1.2.8"}}})
     initialized = False
     for _ in range(100):
         line = proc.stdout.readline(1024 * 1024)

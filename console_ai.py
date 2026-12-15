@@ -5,12 +5,15 @@ import json
 import re
 import uuid
 
-from workflow_models import _atomic_json, _dpapi, _error, _plain_path, _text
+import console_api_cost as costs
+from workflow_models import WorkflowModelError, _atomic_json, _dpapi, _error, _plain_path, _text
 
 _OPENAI = {"endpoint": "https://api.openai.com/v1"}
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,199}")
 _FIELDS = {"status": set(), "catalog": {"key", "revision"}, "forget": {"revision"},
            "save": {"key", "revision", "model", "limit", "effort"},
+           "balance": set(),
+           "calibrate": {"revision", "id", "version", "startCents", "reviewOn"},
            "send": {"revision", "messages"}}
 
 
@@ -53,10 +56,17 @@ def desktop_ai(adapter, action, body):
     with adapter._lock:
         settings = adapter._read(path, {})
         public = _public(settings)
+        if action == "balance":
+            return costs.summary(settings)
         if action == "status":
             return public
         if body["revision"] != public["revision"]:
             _error("ai_changed", "连接已在其他窗口变更，请重新读取。", 409)
+        if action == "calibrate":
+            costs.calibrate(settings, body)
+            adapter.directory.mkdir(parents=True, exist_ok=True)
+            _atomic_json(path, settings)
+            return costs.summary(settings)
         if action == "forget":
             path.unlink(missing_ok=True)
             adapter._ai_catalog = None
@@ -76,6 +86,12 @@ def desktop_ai(adapter, action, body):
             new = {"revision": uuid.uuid4().hex, "model": model, "limit": body["limit"],
                    "effort": body["effort"], "protected": base64.b64encode(_dpapi(key.encode())).decode("ascii")}
             adapter.directory.mkdir(parents=True, exist_ok=True)
+            # First connection can use a balance entered before key setup.
+            # Replacing an existing key starts a separate estimate.
+            if body["key"] and public["connected"]:
+                new["meter"] = {"id": uuid.uuid4().hex}
+            else:
+                new["meter"] = settings.get("meter", {"id": uuid.uuid4().hex})
             _atomic_json(path, new)
             return _public(new)
 
@@ -96,8 +112,15 @@ def desktop_ai(adapter, action, body):
                "store": False, "max_output_tokens": public["limit"]}
     if public["effort"]:
         request["reasoning"] = {"effort": public["effort"]}
-    result = adapter._request(_OPENAI, key, "responses", json.dumps(request, ensure_ascii=False).encode(),
-                              desktop_ai=True)
+    try:
+        result = adapter._request(_OPENAI, key, "responses", json.dumps(request, ensure_ascii=False).encode(),
+                                  desktop_ai=True)
+    except WorkflowModelError as exc:
+        if exc.code in {"provider_unreachable", "provider_http_error", "invalid_provider_response", "provider_response_too_large"}:
+            costs.record(adapter, path, settings, {}, public["model"])
+        raise
+    # Partial completions and refusals can also carry billable usage.
+    cost, recorded = costs.record(adapter, path, settings, result, public["model"])
     text = adapter._response_text(result)
     if not text.strip():
         _error("invalid_provider_response", "没有收到可用的文本回复。", 502)
@@ -108,4 +131,4 @@ def desktop_ai(adapter, action, body):
     if not isinstance(model, str) or not _MODEL.fullmatch(model) or key in model:
         model = public["model"]
     return {"text": text.replace(key, "[redacted]"), "model": model,
-            "usage": counts}
+            "usage": counts, "estimatedNano": cost, "recorded": recorded}
