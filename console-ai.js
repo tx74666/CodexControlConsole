@@ -22,7 +22,10 @@
     resetAt: ["下次重置 · 本地时间", "Resets · local time"], refresh: ["刷新", "Refresh"],
     source: ["来自本机 Codex 登录账号的每周额度，API 另计。", "Weekly allowance for the account signed in to Codex. API usage is separate."],
     checked: ["更新于", "Updated"], noUsage: ["暂时无法读取，请检查 Codex 登录或查看订阅用量。", "Unavailable. Check your Codex sign-in or open Plan usage."],
-    connection: ["模型与 API 连接", "Model & API connection"], chat: ["API 对话", "API chats"],
+    connection: ["模型与连接设置", "Model & API connection"], chat: ["智能对话", "API chats"],
+    tokens: ["词元", "tokens"], provider: ["OpenAI 接口", "OpenAI API"],
+    accept: ["确定", "OK"], dismiss: ["取消", "Cancel"], nameChat: ["对话名称", "Chat name"],
+    disconnected: ["尚未连接", "Not connected"],
     threads: ["历史对话", "Chats"], findChat: ["搜索对话标题", "Search chat titles"],
     noChats: ["没有匹配的对话", "No matching chats"], untitled: ["新对话", "New chat"],
     rename: ["重命名", "Rename"], remove: ["删除对话", "Delete chat"], draft: ["草稿", "Draft"],
@@ -56,7 +59,7 @@
     reviewCodePrompt: ["请检查这段代码的逻辑和边界情况，指出具体位置并给出修改建议。", "Review the code for logic and edge cases. Identify specific locations and suggest fixes."],
     saved: ["已保存", "Saved"], setup: ["待设置", "Set up"], loading: ["正在读取…", "Loading…"],
     intro: ["使用领取赠额的组织下的项目密钥。由当前 Windows 用户加密保存。", "Use a project key from the organization with the grant. Windows encrypts it for your user account."],
-    keys: ["管理密钥 ↗", "Manage keys ↗"], key: ["项目 API Key", "Project API key"],
+    keys: ["管理密钥 ↗", "Manage keys ↗"], key: ["项目密钥", "Project API key"],
     keep: ["留空使用已保存的密钥", "Leave blank to keep saved key"],
     fetch: ["获取模型", "Fetch models"], fetching: ["获取中…", "Fetching…"],
     choose: ["选择模型", "Choose a model"], search: ["搜索模型名称", "Search models"],
@@ -64,20 +67,21 @@
     help: ["这里选择文字对话模型。生成图片请用输入框下方的「GPT 生图」。", "Select a model for text chat. Use GPT Image below the prompt to generate a picture."],
     more: ["其他模型", "Other models"], text: ["常用文本模型", "Text models"],
     effort: ["推理强度", "Reasoning"], auto: ["模型默认", "Default"], low: ["低", "Low"], medium: ["中", "Medium"], high: ["高", "High"],
-    limit: ["输出上限 · tokens", "Output cap · tokens"], save: ["保存设置", "Save settings"],
+    limit: ["输出上限（词元）", "Output cap · tokens"], save: ["保存设置", "Save settings"],
     cancel: ["撤销修改", "Discard changes"], forget: ["移除密钥", "Remove key"],
     confirm: ["移除本机密钥、连接设置和余额估算？加密历史仍在本机，重新连接相同密钥后可查看。", "Remove this key, settings and balance estimate? Encrypted local history will be available when you reconnect the same key."],
-    billing: ["赠额与到期日 ↗", "Credit grants ↗"], usage: ["API 用量 ↗", "API usage ↗"],
+    billing: ["赠额与到期日 ↗", "Credit grants ↗"], usage: ["接口用量 ↗", "API usage ↗"],
     plan: ["订阅用量 ↗", "Plan usage ↗"],
-    cost: ["按 API 计费。赠额用完后可能使用付费余额。", "Billed to your API project. Paid credits may be used when grants run out."],
-    newChat: ["新对话", "New chat"], empty: ["在这里使用 OpenAI API", "Use the OpenAI API here"],
+    cost: ["按接口用量计费，赠额用完后可能使用付费余额。", "Billed to your API project. Paid credits may be used when grants run out."],
+    newChat: ["新对话", "New chat"], empty: ["开始新对话", "Start a conversation"],
     steps: ["填写密钥，获取模型，选好后保存。", "Enter a key, fetch models, then select one and save."],
     ready: ["输入消息或描述想生成的图片。", "Write a message or describe an image."],
     placeholder: ["输入消息、拖放文件或粘贴图片…", "Write a message, drop files or paste an image…"], send: ["发送", "Send"],
     history: ["发送时包含最近 20 轮内的文字和附件，超出上限的较早内容会略过。", "Send includes up to 20 recent text turns and files within size limits."],
-    image: ["GPT 生图", "GPT Image"], generating: ["GPT Image 正在生成图片…", "GPT Image is creating your picture…"],
+    image: ["GPT 生图", "GPT Image"], generating: ["正在生成图片…", "GPT Image is creating your picture…"],
     imageScope: ["仅发送当前描述，生成一张 PNG，单独计费", "Current prompt only · one PNG · billed separately"],
     chooseImage: ["点「GPT 生图」直接生成图片。当前还未发送。", "Choose GPT Image to generate a picture. Nothing has been sent yet."],
+    chooseEdit: ["点「GPT 改图」使用参考图。当前还未发送。", "Choose Edit image to use the reference images. Nothing has been sent yet."],
     textOnly: ["仍发文字", "Send as text"], savePng: ["保存 PNG", "Save PNG"],
     copyImage: ["复制图片", "Copy image"], copyText: ["复制原文", "Copy original"],
     copyFailed: ["复制失败，请右键复制图片或保存 PNG。", "Copy failed. Right-click the image to copy or save the PNG."],
@@ -87,11 +91,11 @@
     ai_image_invalid: ["未收到有效图片，请先核对 API 用量。没有自动重试。", "No valid image received. Check API usage. No automatic retry was made."],
     resetKey: ["替换密钥会重置余额估算并切换到对应的本机历史。继续吗？", "Replacing the key resets the balance estimate and switches to its local history. Continue?"],
     you: ["你", "You"], input: ["输入", "in"], output: ["输出", "out"],
-    sending: ["等待 API 回复…", "Waiting for the API…"], saving: ["正在保存…", "Saving…"],
+    sending: ["等待模型回复…", "Waiting for the model…"], saving: ["正在保存…", "Saving…"],
     found: ["已获取模型", "Models found"], done: ["设置已保存", "Settings saved"],
     pending: ["请先保存或撤销修改。", "Save or discard changes before sending."],
     removed: ["已移除此电脑上的连接。", "Connection removed from this PC."],
-    ai_key: ["请检查项目 API Key。", "Check your project API key."],
+    ai_key: ["请检查项目密钥。", "Check your project API key."],
     ai_permission: ["当前密钥缺少权限，请核对项目设置。", "Check your project and key permissions."],
     ai_limit: ["请核对 API 余额和速率限制。", "Check API credit balance and rate limits."],
     ai_parameters: ["模型或规格不支持。请使用默认推理强度或换一个文本模型。", "Unsupported model or settings. Try default reasoning or a different text model."],
@@ -106,8 +110,29 @@
     uncertain: ["未收到完整回复，请先核对用量。没有自动重发。", "No complete reply. Check usage before retrying. No automatic retry was made."],
     retry: ["重新读取", "Reload settings"], copy: ["复制", "Copy"], copied: ["已复制", "Copied"]
   };
-  const t = name => (copy[name] || copy.failed)[document.documentElement.lang.startsWith("zh") ? 0 : 1];
+  const chinese = () => document.documentElement.lang.startsWith("zh");
+  const t = name => (copy[name] || copy.failed)[chinese() ? 0 : 1];
+  function localized(node, update) {
+    node.dataset.aiLocalized = "";
+    node.refreshTranslation = update;
+    update();
+  }
+  function message(node, key) {
+    if (key) node.dataset.label = key;
+    else delete node.dataset.label;
+    node.textContent = key ? t(key) : "";
+  }
   root.innerHTML = `
+    <dialog id="aiQuestion" aria-labelledby="aiQuestionTitle">
+      <form method="dialog" novalidate>
+        <h2 id="aiQuestionTitle"></h2>
+        <input id="aiChatName" maxlength="100" autocomplete="off" hidden>
+        <div class="ai-row">
+          <button id="aiDismiss" type="button" class="ghost-button" data-label="dismiss"></button>
+          <button id="aiAccept" type="submit" class="ghost-button primary-action" value="accept"></button>
+        </div>
+      </form>
+    </dialog>
     <div class="ai-dashboard">
     <section class="panel ai-usage" aria-labelledby="aiPlan">
       <div class="ai-row">
@@ -127,7 +152,7 @@
     </section>
     <section class="panel ai-usage ai-funds" aria-labelledby="aiFundsTitle">
       <div class="ai-row">
-        <div class="ai-plan-heading"><h2 id="aiFundsTitle">OpenAI API</h2><span class="ai-chip" data-label="estimate"></span></div>
+        <div class="ai-plan-heading"><h2 id="aiFundsTitle" data-label="provider"></h2><span class="ai-chip" data-label="estimate"></span></div>
         <div class="ai-plan-controls">
           <a href="https://platform.openai.com/settings/organization/billing/credit-grants" target="_blank" rel="noopener noreferrer" data-label="billing"></a>
           <button type="button" class="ghost-button" id="aiAdjust" aria-controls="aiEditor" aria-expanded="false" data-label="editBalance"></button>
@@ -141,7 +166,7 @@
       <progress id="aiSpendBar" max="100" hidden></progress>
       <div class="ai-row ai-note"><span data-label="scope"></span><span id="aiReview"></span></div>
       <div id="aiWarning" role="status" hidden></div>
-      <form id="aiEditor" hidden>
+      <form id="aiEditor" novalidate hidden>
         <p class="ai-note" data-label="balanceHelp"></p>
         <div class="ai-options">
           <label><span data-label="amount"></span><input id="aiAmount" type="text" inputmode="decimal" autocomplete="off" maxlength="9" placeholder="0.00" required></label>
@@ -189,7 +214,7 @@
         <button type="button" id="aiRetry" data-label="retry"></button>
       </div>
       <div class="ai-links ai-billing">
-        <strong>OpenAI API</strong>
+        <strong data-label="provider"></strong>
         <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer" data-label="rateGuide"></a>
         <a href="https://platform.openai.com/usage" target="_blank" rel="noopener noreferrer" data-label="usage"></a>
       </div>
@@ -231,10 +256,32 @@
       <div class="ai-drop" data-label="drop" hidden id="aiDrop"></div>
     </div>`;
   const el = Object.fromEntries([...root.querySelectorAll("[id]")].map(node => [node.id.slice(2), node]));
-  let config, busy = "", notice = "", error = false, ids = [], loaded = false;
+  let config, busy = "", notice = "", error = false, ids = [], loaded = false, rejectedNames = "";
+  function ask(key, action = "accept", name = null) {
+    if (el.Question.open) return Promise.resolve(false);
+    message(el.QuestionTitle, key);
+    message(el.Accept, action);
+    el.ChatName.hidden = name === null;
+    el.ChatName.value = name || "";
+    el.Accept.disabled = name !== null && !el.ChatName.value.trim();
+    el.ChatName.oninput = () => { el.Accept.disabled = !el.ChatName.value.trim(); };
+    el.Dismiss.onclick = () => el.Question.close("cancel");
+    el.Question.returnValue = "";
+    return new Promise(resolve => {
+      el.Question.onclose = () => {
+        const accepted = el.Question.returnValue === "accept";
+        const value = el.ChatName.value.trim();
+        el.ChatName.value = "";
+        resolve(accepted && (name === null || value));
+      };
+      el.Question.showModal();
+      if (name !== null) { el.ChatName.focus(); el.ChatName.select(); }
+      else el.Dismiss.focus();
+    });
+  }
   let weekly = null, reading = false, checked = false, lastRead = 0, expiry;
   function renderUsage() {
-    const locale = document.documentElement.lang.startsWith("zh") ? "zh-CN" : "en-US";
+    const locale = chinese() ? "zh-CN" : "en-US";
     const format = (value, options) => new Date(value * 1000).toLocaleString(locale, { hour12: false, ...options });
     const valid = weekly && (!weekly.resetsAt || weekly.resetsAt * 1000 > Date.now());
     const used = valid ? weekly.usedPercent : null;
@@ -288,7 +335,7 @@
     el.Left.textContent = available ? dollars(Math.max(0, initial - spent)) : "—";
     el.SpendBar.hidden = !available || !initial;
     el.SpendBar.value = initial ? Math.min(100, 100 * spent / initial) : 0;
-    el.SpendBar.setAttribute("aria-label", "OpenAI API · " + t("spent"));
+    el.SpendBar.setAttribute("aria-label", t("provider") + " · " + t("spent"));
     el.SpendBar.classList.toggle("near-limit", el.SpendBar.value >= 90);
     const warnings = [];
     if (balanceError) warnings.push(t("syncFailed"));
@@ -297,7 +344,7 @@
     el.Warning.textContent = warnings.join(" · ");
     el.Warning.hidden = !warnings.length;
     el.Review.textContent = !balance ? "" : !set ? t("unset") : balance.reviewOn
-      ? t("review") + " " + balance.reviewOn : new Date(balance.since * 1000).toLocaleDateString();
+      ? t("review") + " " + balance.reviewOn : new Date(balance.since * 1000).toLocaleDateString(chinese() ? "zh-CN" : "en-US");
     el.Adjust.disabled = !config || Boolean(busy || savingBalance || readingBalance);
     el.Apply.disabled = el.Back.disabled = el.Amount.disabled = el.Date.disabled = savingBalance || !!busy;
     el.Adjust.setAttribute("aria-expanded", String(!!editing));
@@ -325,7 +372,7 @@
     }
   }
   function closeBalance() {
-    editing = null; el.MoneyError.textContent = ""; render();
+    editing = null; message(el.MoneyError, ""); render();
   }
   el.Back.onclick = closeBalance;
   el.Adjust.onclick = async () => {
@@ -341,14 +388,15 @@
     event.preventDefault();
     if (!editing || savingBalance || busy) return;
     const amount = el.Amount.value.trim();
-    if (!/^\d{1,6}(?:\.\d{1,2})?$/.test(amount)) { el.MoneyError.textContent = t("ai_amount"); return; }
+    if (!/^\d{1,6}(?:\.\d{1,2})?$/.test(amount)) { message(el.MoneyError, "ai_amount"); return; }
+    if (el.Date.validity.badInput) { message(el.MoneyError, "ai_review"); return; }
     savingBalance = true;
     ++balanceTicket; readingBalance = false; render();
     try {
       balance = await post("calibrate", { ...editing, startCents: Math.round(Number(amount) * 100), reviewOn: el.Date.value });
       balanceError = false; closeBalance();
     } catch (e) {
-      el.MoneyError.textContent = t(e.message);
+      message(el.MoneyError, Object.hasOwn(copy, e.message) ? e.message : "failed");
       if (e.message === "ai_meter_changed") {
         savingBalance = false;
         await loadBalance();
@@ -425,16 +473,18 @@
     el.Older.disabled = locked;
     el.Prompt.disabled = el.Attach.disabled = el.Templates.disabled = blocked;
     el.Send.disabled = blocked || dirty || !(el.Prompt.value.trim() || files.length);
-    el.Image.disabled = blocked || dirty || !el.Prompt.value.trim();
+    const compatible = files.every(file => ["image/jpeg", "image/png", "image/webp"].includes(file.mime));
+    el.Image.disabled = blocked || dirty || !compatible || !el.Prompt.value.trim();
     el.Image.textContent = t(files.length ? "editImage" : "image");
-    el.Send.textContent = t(notice === "chooseImage" ? "textOnly" : "send");
-    const preferImage = sending === "image" || looksLikeImage(el.Prompt.value.trim());
+    el.Send.textContent = t(notice === "chooseImage" || notice === "chooseEdit" ? "textOnly" : "send");
+    const preferImage = compatible && (sending === "image" || looksLikeImage(el.Prompt.value.trim()));
     el.Image.classList.toggle("primary-action", preferImage);
     el.Send.classList.toggle("primary-action", !preferImage);
-    el.ImageInfo.textContent = connected ? config.imageModel + " · " + t(files.length ? "editScope" : "imageScope") : "";
+    el.ImageInfo.textContent = !connected ? "" : !compatible ? t("chat_reference")
+      : config.imageModel + " · " + t(files.length ? "editScope" : "imageScope");
     el.Title.textContent = current?.title || current?.preview || t(current ? "untitled" : "chat");
-    el.Active.textContent = current ? [current.model, t(current.effort || "auto"), current.limit + " tokens",
-      t("total") + " " + costSummary(current)].join(" · ") : "OpenAI · Responses API";
+    el.Active.textContent = current ? [current.model, t(current.effort || "auto"), current.limit + " " + t("tokens"),
+      t("total") + " " + costSummary(current)].join(" · ") : t(connected ? "loading" : "disconnected");
     el.Guide.textContent = t(connected ? "ready" : "steps");
     el.Empty.hidden = el.Log.childElementCount > 0;
     el.Draft.textContent = !current || sending || error || !(el.Prompt.value || files.length) ? "" : t(unflushed() ? "savingDraft" : "savedDraft");
@@ -443,14 +493,18 @@
     el.Notice.classList.toggle("is-error", error);
     el.Notice.textContent = notice ? t(notice) : sending ? t(sending === "image" ? "generating" : "sending")
       : dirty && connected ? t("pending") : "";
+    if (notice === "chat_file_type" && rejectedNames) el.Notice.append(" " + t("fileError") + " · " + rejectedNames);
   }
   function translate() {
     for (const node of root.querySelectorAll("[data-label]")) node.textContent = t(node.dataset.label);
+    for (const node of root.querySelectorAll("[data-ai-localized]")) node.refreshTranslation?.();
     for (const [field, name] of [[el.Search, "search"], [el.Prompt, "placeholder"], [el.Filter, "findChat"]]) {
       field.placeholder = t(name); field.setAttribute("aria-label", t(name));
     }
     showModels(el.Model.value);
     el.Templates.setAttribute("aria-label", t("template"));
+    el.ChatName.setAttribute("aria-label", t("nameChat"));
+    el.ChatName.placeholder = t("nameChat");
     renderChats();
     renderUsage();
     render();
@@ -479,7 +533,8 @@
   function picture(blob, alt) {
     const box = document.createElement("div"), img = new Image();
     box.className = "ai-picture";
-    img.alt = alt || t("artwork");
+    if (alt) img.alt = alt;
+    else localized(img, () => { img.alt = t("artwork"); });
     img.src = URL.createObjectURL(blob);
     const filename = "console-" + Date.now() + ".png";
     function controls() {
@@ -492,9 +547,9 @@
         clearTimeout(timer);
         try {
           await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-          status.textContent = t("copied");
-        } catch { status.textContent = t("copyFailed"); }
-        timer = setTimeout(() => { status.textContent = ""; }, 3500);
+          message(status, "copied");
+        } catch { message(status, "copyFailed"); }
+        timer = setTimeout(() => message(status, ""), 3500);
       };
       save.href = img.src;
       save.download = filename;
@@ -510,13 +565,14 @@
     }
     const zoom = document.createElement("button");
     zoom.type = "button";
-    zoom.title = t("enlarge");
+    localized(zoom, () => { zoom.title = t("enlarge"); });
     zoom.setAttribute("aria-haspopup", "dialog");
     zoom.append(img);
     zoom.onclick = () => {
       const dialog = document.createElement("dialog"), close = label("button", "close"), full = img.cloneNode();
       dialog.className = "ai-lightbox";
-      dialog.setAttribute("aria-label", t("artwork"));
+      if (!alt) localized(full, () => { full.alt = t("artwork"); });
+      localized(dialog, () => { dialog.setAttribute("aria-label", t("artwork")); });
       close.type = "button";
       close.className = "ghost-button";
       close.onclick = full.onclick = () => dialog.close();
@@ -589,7 +645,7 @@
       if (block === null) return;
       const pre = document.createElement("pre"), head = document.createElement("div");
       const code = document.createElement("code"), copy = label("button", "copyCode");
-      head.className = "ai-row"; head.textContent = block || t("code");
+      head.className = "ai-row"; head.append(block || label("span", "code"));
       code.textContent = lines.join("\n");
       copy.type = "button";
       copy.onclick = async () => {
@@ -641,7 +697,7 @@
         const counter = name => Object.assign(document.createElement("span"), { textContent: t(name) });
         const left = counter("input"), right = counter("output");
         left.dataset.label = "input"; right.dataset.label = "output";
-        meta.append(" · " + input + " ", left, " / " + output + " ", right, " tokens");
+        meta.append(" · " + input + " ", left, " / " + output + " ", right, " ", label("span", "tokens"));
       }
       if (Number.isSafeInteger(result.estimatedNano)) meta.append(" · ≈" + costLabel(result.estimatedNano));
       if (original) {
@@ -793,7 +849,9 @@
       const chip = document.createElement("div"), main = document.createElement("button");
       const preview = document.createElement("span"), name = document.createElement("span");
       chip.className = "ai-file";
-      main.type = "button"; main.title = file.name + " · " + t(/^(?:image|text)\//.test(file.mime) ? "viewFile" : "saveFile");
+      main.type = "button";
+      const fileAction = /^(?:image|text)\//.test(file.mime) ? "viewFile" : "saveFile";
+      localized(main, () => { main.title = file.name + " · " + t(fileAction); });
       name.textContent = file.name;
       preview.className = "ai-file-preview";
       preview.textContent = file.name.split(".").pop().toUpperCase().slice(0, 5);
@@ -812,7 +870,10 @@
       if (draft) {
         const remove = document.createElement("button");
         remove.type = "button"; remove.textContent = "×";
-        remove.title = t("detach"); remove.setAttribute("aria-label", t("detach") + " " + file.name);
+        localized(remove, () => {
+          remove.title = t("detach");
+          remove.setAttribute("aria-label", t("detach") + " " + file.name);
+        });
         remove.onclick = () => changeFiles([], file.id);
         chip.append(remove);
       }
@@ -828,6 +889,7 @@
   function attachFiles(incoming) {
     const list = Array.from(incoming);
     if (!list.length || el.Attach.disabled) return;
+    rejectedNames = "";
     const size = [...files, ...list].reduce((sum, file) => sum + file.size, 0);
     if (list.some(file => !file.size)) return report(new Error("chat_file_type"));
     if (files.length + list.length > 8 || size > 20 * 1048576 || list.some(f => f.size > 12 * 1048576))
@@ -855,8 +917,8 @@
       error = !!rejected.length;
     } catch (e) { report(e); }
     finally {
+      rejectedNames = rejected.join(", ");
       busy = ""; render(); el.Prompt.focus({ preventScroll: true });
-      if (rejected.length) el.Notice.append(" " + t("fileError") + " · " + rejected.join(", "));
     }
   }
 
@@ -929,7 +991,7 @@
   async function navigate(action, extra = {}, discard = false) {
     if (unavailable()) return;
     if (!discard && changed()) { el.Settings.open = true; return report(new Error("pending")); }
-    if (!discard && recoveries.has(current?.id) && !confirm(t("unsaved"))) return;
+    if (!discard && recoveries.has(current?.id) && !await ask("unsaved")) return;
     busy = "navigate"; render();
     try {
       if (!discard) await flushDraft();
@@ -955,10 +1017,9 @@
   async function send(kind) {
     if (el.Send.disabled || (kind === "image" && el.Image.disabled)) return;
     const prompt = el.Prompt.value.trim() || t("describe");
-    if (kind === "image" && files.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.mime)))
-      return report(new Error("chat_reference"));
-    if (kind === "send" && notice !== "chooseImage" && looksLikeImage(prompt)) {
-      notice = "chooseImage"; error = false; render(); return;
+    const imageChoice = files.length ? "chooseEdit" : "chooseImage";
+    if (kind === "send" && !el.Image.disabled && notice !== imageChoice && looksLikeImage(prompt)) {
+      notice = imageChoice; error = false; render(); return;
     }
     busy = "prepare"; error = false; notice = ""; render();
     try { await flushDraft(); }
@@ -1000,7 +1061,7 @@
     const payload = action === "status" ? {} : { revision: config.revision };
     if (action === "catalog" || action === "save") payload.key = el.Key.value.trim();
     if (action === "save") {
-      if (payload.key && config.connected && !confirm(t("resetKey"))) return;
+      if (payload.key && config.connected && !await ask("resetKey")) return;
       Object.assign(payload, { model: el.Model.value, limit: Number(el.Limit.value), effort: el.Effort.value });
     }
     busy = action; error = false; notice = action === "save" ? "saving" : ""; render();
@@ -1036,21 +1097,24 @@
   for (const node of [el.Model, el.Effort, el.Limit]) node.onchange = () => { notice = ""; error = false; render(); };
   el.Fetch.onclick = () => request("catalog");
   el.Save.onclick = () => request("save");
-  el.Forget.onclick = () => { if (confirm(t("confirm"))) request("forget"); };
+  el.Forget.onclick = async () => { if (await ask("confirm", "forget")) request("forget"); };
   el.Retry.onclick = () => request("status");
   el.Cancel.onclick = () => { resetForm(); notice = ""; error = false; render(); };
   el.New.onclick = () => navigate("new");
   el.Older.onclick = () => navigate("older");
-  el.Reload.onclick = () => {
+  el.Reload.onclick = async () => {
     if (notice === "draftFailed") return saveDraft();
-    if ((unflushed() || changed()) && !confirm(t("reloadConfirm"))) return;
+    if ((unflushed() || changed()) && !await ask("reloadConfirm", "reload")) return;
     if (notice === "ai_changed" || !current) request("status");
     else navigate("open", { id: notice === "chat_changed" ? "" : current.id }, true);
   };
-  el.Delete.onclick = () => { if (confirm(t("removeConfirm"))) navigate("delete"); };
-  el.Rename.onclick = () => {
-    const title = prompt(t("rename"), current.title || t("untitled"))?.trim();
-    if (title) navigate("rename", { title: title.slice(0, 100) });
+  el.Delete.onclick = async () => {
+    const id = current.id;
+    if (await ask("removeConfirm", "remove") && id === current?.id) navigate("delete");
+  };
+  el.Rename.onclick = async () => {
+    const id = current.id, title = await ask("nameChat", "rename", current.title || current.preview || "");
+    if (title && id === current?.id) navigate("rename", { title });
   };
   el.Send.onclick = () => send("send");
   el.Image.onclick = () => send("image");
@@ -1084,7 +1148,7 @@
   let started = false;
   window.ConsoleAI = {
     translate,
-    hasDraft: () => Boolean(busy || pending.size || recoveries.size || editing || savingBalance || changed() || unflushed()),
+    hasDraft: () => Boolean(busy || el.Question.open || pending.size || recoveries.size || editing || savingBalance || changed() || unflushed()),
     activate() {
       if (!readingBalance && !editing) void loadBalance();
       if (!started) { started = true; void request("status"); }

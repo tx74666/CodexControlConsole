@@ -27,7 +27,6 @@ async function run(browser) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 980 } });
   page.setDefaultTimeout(8000);
   page.on("pageerror", error => errors.push(error.message));
-  page.on("dialog", dialog => dialog.accept(dialog.type() === "prompt" ? "附件验证" : undefined));
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", { value: {
       write: async ([item]) => { window.copied = await item.getType("image/png"); },
@@ -60,12 +59,50 @@ async function run(browser) {
   const input = page.locator("#aiPrompt"), send = page.locator("#aiSend"), image = page.locator("#aiImage");
   const last = page.locator("#aiLog article.assistant").last();
   const ready = () => page.waitForFunction(() => !document.getElementById("aiPrompt").disabled);
+  async function language(zh) {
+    if (await page.evaluate(() => document.documentElement.lang.startsWith("zh")) === zh) return;
+    if (installed) await page.locator("#languageToggle").click();
+    else await page.evaluate(value => {
+      document.documentElement.lang = value ? "zh-CN" : "en";
+      window.ConsoleAI.translate();
+    }, zh);
+    await page.waitForFunction(value => document.documentElement.lang.startsWith("zh") === value, zh);
+  }
+  const labels = () => page.locator("#consoleAiView").evaluate(root => [
+    root.textContent, ...Array.from(root.querySelectorAll("*"), el =>
+      [el.title, el.placeholder, el.getAttribute("aria-label"), el.alt, el.getAttribute("label")].join(" "))
+  ].join("\n"));
   await ready();
+  await language(false);
+  await page.locator("#aiSettings summary").click();
+  assert.doesNotMatch(await labels(), /\p{Script=Han}/u);
+  assert.equal(await send.textContent(), "Send");
+  assert.match(await labels(), /Project API key/);
+  if (output) await page.locator("#consoleAiView").screenshot({ path: path.join(output, installed ? "english-installed.png" : "english.png") });
+  await page.locator("#aiSettings summary").click();
+  await page.locator("#aiAdjust").click();
+  await page.locator("#aiAmount").fill("abc");
+  await page.locator("#aiApply").click();
+  assert.match(await page.locator("#aiMoneyError").textContent(), /USD/);
+  await language(true);
+  assert.match(await page.locator("#aiMoneyError").textContent(), /美元/);
+  assert.equal(await page.locator("#aiAmount").inputValue(), "abc");
+  await page.locator("#aiBack").click();
+  assert.match(await labels(), /项目密钥/);
+  assert.match(await labels(), /词元/);
+  assert.doesNotMatch(await labels(), /API key|tokens/i);
+  assert.equal(await send.textContent(), "发送");
   await input.fill("请用 SVG 画风景");
   await send.click();
   await ready();
   assert.equal(await last.locator("svg").count(), 0);
   await last.locator("img").waitFor();
+  await language(false);
+  assert.equal(await last.locator("[aria-haspopup=dialog]").getAttribute("title"), "Enlarge image");
+  assert.equal(await last.locator("[data-label=tokens]").textContent(), "tokens");
+  await language(true);
+  assert.equal(await last.locator("[aria-haspopup=dialog]").getAttribute("title"), "放大查看");
+  assert.equal(await last.locator("[data-label=tokens]").textContent(), "词元");
   assert.deepEqual(await last.locator("img").evaluate(img => [img.naturalWidth, img.naturalHeight]), [2000, 1300]);
   assert.equal(await last.locator("details").evaluate(d => d.open), false);
   await last.locator("[data-label=copyText]").click();
@@ -132,6 +169,10 @@ async function run(browser) {
   assert.equal(await page.locator("#aiLog img").count(), 0);
   assert.equal(await input.inputValue(), "");
   await page.locator("#aiRename").click();
+  await page.locator("#aiChatName").fill("附件验证");
+  assert.equal(await page.locator("#aiAccept").textContent(), "重命名");
+  await page.locator("#aiChatName").press("Enter");
+  await page.waitForFunction(() => document.getElementById("aiTitle").textContent === "附件验证");
   await ready();
   await page.locator("#aiSettings summary").click();
   await page.locator("#aiFetch").click();
@@ -169,6 +210,17 @@ async function run(browser) {
   ]);
   await ready();
   assert.match(await page.locator("#aiNotice").textContent(), /bad.exe/);
+  await language(false);
+  assert.match(await page.locator("#aiNotice").textContent(), /Not added · bad.exe/);
+  const chip = page.locator("#aiFiles .ai-file").first().locator("button");
+  assert.equal(await chip.first().getAttribute("title"), "说明.txt · Preview file");
+  assert.equal(await chip.last().getAttribute("aria-label"), "Remove file 说明.txt");
+  assert.equal(await image.isDisabled(), true);
+  assert.match(await page.locator("#aiImageInfo").textContent(), /Choose Send/);
+  assert.equal(await input.inputValue(), draft);
+  await language(true);
+  assert.equal(await chip.last().getAttribute("aria-label"), "移除附件 说明.txt");
+  assert.match(await page.locator("#aiNotice").textContent(), /未添加 · bad.exe/);
   assert.equal(await page.locator("#aiFiles .ai-file").count(), 4);
   await page.locator("#aiFiles .ai-file").last().locator("button").last().click();
   await ready();
@@ -201,17 +253,35 @@ async function run(browser) {
   await savedImage.scrollIntoViewIfNeeded();
   await savedImage.locator("[data-label=reuse]").click();
   await ready();
+  await input.fill("帮我生成一张图");
+  await send.click();
+  assert.match(await page.locator("#aiNotice").textContent(), /GPT 改图/);
+  await language(false);
+  assert.equal(await image.textContent(), "Edit image");
+  assert.match(await page.locator("#aiNotice").textContent(), /Choose Edit image/);
+  await language(true);
   await image.click();
   await ready();
   assert.equal(calls[6].route, "images/edits");
   assert.equal(calls[6].payload.images.length, 1);
   await page.locator("#aiThreads button").filter({ hasText: "附件验证" }).click();
   await ready();
+  await language(false);
   await page.locator("#aiDelete").click();
+  assert.equal(await page.locator("#aiAccept").textContent(), "Delete chat");
+  assert.equal(await page.locator("#aiDismiss").textContent(), "Cancel");
+  await page.keyboard.press("Escape");
+  await page.locator("#aiQuestion").waitFor({ state: "hidden" });
+  assert.equal(await page.locator("#aiThreads button").count(), 2);
+  await language(true);
+  await page.locator("#aiDelete").click();
+  assert.equal(await page.locator("#aiAccept").textContent(), "删除对话");
+  await page.locator("#aiAccept").click();
+  await page.waitForFunction(() => document.querySelectorAll("#aiThreads button").length === 1);
   await ready();
   assert.equal(await page.locator("#aiThreads button").count(), 1);
   assert.deepEqual(errors, []);
-  console.log("PASS", installed ? "installed" : "source", "SVG, PNG, clipboard, downloads, thread isolation, drafts, models, upload, drag/drop, paste, preview, edits, code", sha);
+  console.log("PASS", installed ? "installed" : "source", "English, Chinese, dialogs, SVG, PNG, clipboard, downloads, thread isolation, drafts, models, upload, drag/drop, paste, preview, edits, code", sha);
 }
 chromium.launch({ channel: "msedge", headless: true }).then(async browser => {
   try { await run(browser); } finally { await browser.close(); }
