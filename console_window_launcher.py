@@ -27,7 +27,7 @@ _CLOSE_WAIT = 4.0
 _POLL_SECONDS = 0.05
 _PENDING_SECONDS = 60.0
 _MODULE_TITLES = frozenset({
-    "Console", "Manager", "管理", "Blender", "Unity", "Steamwork",
+    "Console", "ChatGPT", "Manager", "管理", "Blender", "Unity", "Steamwork",
     "RandomRealm", "随机领域", "隨機領域", "Music", "音乐", "音樂", "Wallpaper", "桌布",
 })
 

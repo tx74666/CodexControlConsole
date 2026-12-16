@@ -112,6 +112,40 @@ class LauncherChecks(unittest.TestCase):
         self.assertFalse(launcher._console_window(window(image="notepad.exe")))
         self.assertFalse(launcher._console_window(window(class_name="OtherClass")))
 
+    def test_every_desktop_module_title_is_recognized_in_both_languages(self):
+        import re
+        source = (Path(__file__).resolve().parents[1] / "app.js").read_text(encoding="utf-8")
+        keys = set(re.findall(r'\btitleKey: "(\w+)", href: "[^"]+\.html"', source))
+        self.assertIn("chatgptNav", keys)
+        for key in keys:
+            translations = re.findall(r'^\s*' + re.escape(key) + r': "([^"]+)"', source, re.MULTILINE)
+            self.assertGreaterEqual(len(translations), 2, key)
+            for name in translations:
+                self.assertTrue(launcher._console_window(window(title="Codex Console - " + name)), name)
+
+    def test_chatgpt_cold_launch_then_shortcut_reuses_exact_window(self):
+        url = "http://127.0.0.1:8898/chatgpt.html?edition=public&resumeModule=chatgpt"
+        item = window(title="Codex Console - ChatGPT")
+        starter = Mock(side_effect=lambda url: self.fake.windows.update({101: item}))
+        self.assertTrue(launcher.launch_or_focus(url, starter, self.data)["activated"])
+        self.assertTrue(launcher.launch_or_focus(URL, starter, self.data)["activated"])
+        self.assertEqual(self.fake.activated, [101, 101])
+        starter.assert_called_once_with(url)
+        self.assertFalse(launcher._PendingStart(self.data, self.scope).active())
+
+    def test_existing_chatgpt_with_old_pending_marker_is_focus_only(self):
+        pending = launcher._PendingStart(self.data, self.scope)
+        pending.set()
+        self.fake.windows[101] = window(title="Codex Console - ChatGPT")
+        starter = Mock()
+        self.assertEqual(launcher.launch_or_focus(URL, starter, self.data)["status"], "legacy-focused")
+        self.assertFalse(pending.active())
+        self.assertFalse(self.fake.tags)
+        self.assertEqual(launcher.launch_or_focus(URL, starter, self.data, replace=True)["status"],
+                         "legacy-needs-refresh")
+        self.assertFalse(self.fake.closed)
+        starter.assert_not_called()
+
     def test_scope_separates_directory_and_port(self):
         self.assertNotEqual(self.scope, launcher._scope_property(URL.replace("8898", "8899"), self.data))
         self.assertNotEqual(self.scope, launcher._scope_property(URL, self.data + "-other"))
