@@ -57,7 +57,9 @@ async function test(name, run) { await run(); count++; console.log(`PASS ${name}
 await test("desktop header has no update shortcuts and developer tools live in the collapsed menu", () => {
   assert.doesNotMatch(html, /id="(?:consoleDeveloperModeTop|consoleDeveloperSettingsTop|consoleUpdateTop)"/);
   const menu = html.match(/<details class="work-view-more">([\s\S]*?)<\/details>/)?.[1];
-  assert.ok(menu); assert.match(menu, /<summary>其它入口<\/summary>/); assert.match(menu, /id="consoleDeveloperTools"[^>]*hidden>开发者工具<\/button>/);
+  assert.ok(menu);
+  assert.match(menu, /<summary data-i18n="consoleMore">其它入口<\/summary>/);
+  assert.match(menu, /id="consoleDeveloperTools"[^>]*data-console-management hidden data-i18n="consoleDevEntry">开发者工具<\/button>/);
   assert.equal([...html.matchAll(/id="consoleDeveloperTools"/g)].length, 1);
   assert.doesNotMatch(source, /consoleDeveloperModeTop|consoleDeveloperSettingsTop/);
   assert.doesNotMatch(appSource, /els\.consoleUpdateTop|handleProductUpdateTop/);

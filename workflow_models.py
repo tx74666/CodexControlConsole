@@ -35,6 +35,7 @@ MAX_IMAGES = 4
 MAX_AUDIO_BYTES = 12 * 1024 * 1024
 MAX_AUDIO_SECONDS = 180
 MAX_RESPONSE_BYTES = 1024 * 1024
+MAX_IMAGE_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_CONTEXT_CHARS = 100_000
 MAX_SCRIPT_CHARS = 100_000
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
@@ -350,9 +351,11 @@ class WorkflowModels:
         if loopback:
             handlers.append(urllib.request.ProxyHandler({}))
         try:
-            with urllib.request.build_opener(*handlers).open(request, timeout=self.timeout) as response:
-                data = response.read(MAX_RESPONSE_BYTES + 1)
-            if len(data) > MAX_RESPONSE_BYTES:
+            generating = desktop_ai and route == "images/generations"
+            limit = MAX_IMAGE_RESPONSE_BYTES if generating else MAX_RESPONSE_BYTES
+            with urllib.request.build_opener(*handlers).open(request, timeout=240 if generating else self.timeout) as response:
+                data = response.read(limit + 1)
+            if len(data) > limit:
                 _error("provider_response_too_large", "模型回复过大，未继续处理。", 502)
             result = json.loads(data)
             if not isinstance(result, dict):

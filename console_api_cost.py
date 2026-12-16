@@ -1,4 +1,4 @@
-"""Local estimate for the desktop tab's text Responses only. No billing credentials."""
+"""Local estimate for desktop Responses and image requests. No billing credentials."""
 from datetime import date
 import re
 import time
@@ -24,10 +24,31 @@ _RATES = {
 }
 
 
+IMAGE_MODEL = "gpt-image-2.6-flare"
+
+
+def _image_estimate(model, usage):
+    # Single text prompt, PNG output. Do not apply text Responses rates to images.
+    if model != IMAGE_MODEL or not isinstance(usage, dict):
+        return None
+    details = usage.get("input_tokens_details")
+    if not isinstance(details, dict):
+        return None
+    tokens, output = usage.get("input_tokens"), usage.get("output_tokens")
+    if any(type(n) is not int or not 0 < n <= 272000 for n in (tokens, output)):
+        return None
+    if (details.get("text_tokens") != tokens or details.get("image_tokens", 0)
+            or details.get("cached_tokens", 0) or usage.get("total_tokens", tokens + output) != tokens + output):
+        return None
+    return tokens * 5000 + output * 30000
+
+
 def estimate_nano(result, requested):
     model = result.get("model") or requested
     if not isinstance(model, str) or result.get("service_tier") not in (None, "auto", "default", "standard"):
         return None
+    if requested == IMAGE_MODEL:
+        return _image_estimate(model, result.get("usage"))
     rates = _RATES.get(re.sub(r"-\d{4}-\d{2}-\d{2}$", "", model))
     usage = result.get("usage")
     if not rates or not isinstance(usage, dict):

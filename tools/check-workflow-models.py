@@ -357,12 +357,63 @@ class AdapterChecks(unittest.TestCase):
         from workflow_http import workflow_post, WorkflowError
         adapter = WorkflowModels(self.directory)
         service = SimpleNamespace(models=adapter)
-        for name in ("status", "catalog", "save", "forget", "send", "usage", "calibrate", "balance"):
+        for name in ("status", "catalog", "save", "forget", "send", "image", "usage", "calibrate", "balance"):
             with self.assertRaises(WorkflowError):
                 workflow_post(service, "ai/" + name, {}, desktop=False)
         self.error("invalid_input", lambda: workflow_post(service, "ai/catalog",
                    {"revision": "", "key": TOKEN, "endpoint": self.endpoint}, desktop=True))
         self.assertFalse(workflow_post(service, "ai/status", {}, desktop=True)["connected"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_desktop_generation_sends_one_prompt_and_accounts_for_images(self):
+        from unittest.mock import patch
+        from PIL import Image
+        from console_ai import desktop_ai
+        from console_api_cost import IMAGE_MODEL
+        adapter = WorkflowModels(self.directory)
+        with patch.object(adapter, "_request", return_value={"data": [{"id": "gpt-test"}]}):
+            desktop_ai(adapter, "catalog", {"key": TOKEN, "revision": ""})
+            state = desktop_ai(adapter, "save", {"key": TOKEN, "revision": "", "model": "gpt-test",
+                                                "effort": "high", "limit": 1024})
+        def generate(**fields):
+            return desktop_ai(adapter, "image", {"revision": state["revision"], "prompt": "测试风景", **fields})
+        buf = io.BytesIO()
+        Image.new("RGB", (600, 600)).save(buf, "PNG", compress_level=0)
+        png = base64.b64encode(buf.getvalue()).decode()
+        usage = {"input_tokens": 10, "output_tokens": 200, "total_tokens": 210,
+                 "input_tokens_details": {"text_tokens": 10, "image_tokens": 0}}
+        with patch("urllib.request.build_opener") as build:
+            send = build.return_value.open
+            self.error("invalid_input", lambda: generate(model="other"))
+            self.error("invalid_input", lambda: generate(messages=[]))
+            self.error("invalid_input", lambda: generate(prompt=" "))
+            self.error("ai_changed", lambda: generate(revision="stale"))
+            send.assert_not_called()
+            payload = json.dumps({"data": [{"b64_json": png}], "usage": usage}).encode()
+            send.return_value = io.BytesIO(payload)
+            result = generate()
+            self.assertEqual(result["png"], png)
+            self.assertNotIn(TOKEN, json.dumps(result))
+            self.assertEqual(result["estimatedNano"], 6050000)
+            request = send.call_args.args[0]
+            self.assertEqual(request.full_url, "https://api.openai.com/v1/images/generations")
+            self.assertEqual(json.loads(request.data), {"prompt": "测试风景", "model": IMAGE_MODEL,
+                                                      "n": 1, "output_format": "png", "quality": "medium"})
+            self.assertEqual(send.call_count, 1)
+            send.return_value = io.BytesIO(payload)
+            self.error("provider_response_too_large", lambda: adapter._request(
+                {"endpoint": "https://api.openai.com/v1"}, TOKEN, "responses", b"{}", desktop_ai=True))
+            for bad in ({"url": "https://example.invalid"}, {"b64_json": "not base64"},
+                        {"b64_json": base64.b64encode(b"<svg/>").decode()}):
+                send.return_value = io.BytesIO(json.dumps({"data": [bad]}).encode())
+                self.error("ai_image_invalid", generate)
+            send.side_effect = TimeoutError()
+            self.error("provider_unreachable", generate)
+            self.assertEqual(send.call_count, 6)
+        meter = desktop_ai(adapter, "balance", {})
+        self.assertEqual((meter["spentNano"], meter["unpriced"], meter["requests"]), (6050000, 4, 5))
+        self.assertEqual(desktop_ai(adapter, "status", {}), state)
+        self.assertNotIn(png, (self.directory / "desktop-ai.json").read_text())
 
     def test_ai_catalog_get_no_redirect_and_no_error_body_leak(self):
         from unittest.mock import patch

@@ -29,8 +29,8 @@
     keep: ["留空使用已保存的密钥", "Leave blank to keep saved key"],
     fetch: ["获取模型", "Fetch models"], fetching: ["获取中…", "Fetching…"],
     choose: ["选择模型", "Choose a model"], search: ["搜索模型名称", "Search models"],
-    model: ["模型", "Model"], none: ["没有匹配的模型", "No matching models"],
-    help: ["优先显示文本模型。列表只代表项目可见，具体功能以 API 回复为准。", "Text models appear first. A listed model may not support Responses or every setting."],
+    model: ["对话模型", "Chat model"], none: ["没有匹配的模型", "No matching models"],
+    help: ["这里选择文字对话模型。生成图片请用输入框下方的「GPT 生图」。", "Select a model for text chat. Use GPT Image below the prompt to generate a picture."],
     more: ["其他模型", "Other models"], text: ["常用文本模型", "Text models"],
     effort: ["推理强度", "Reasoning"], auto: ["模型默认", "Default"], low: ["低", "Low"], medium: ["中", "Medium"], high: ["高", "High"],
     limit: ["输出上限 · tokens", "Output cap · tokens"], save: ["保存设置", "Save settings"],
@@ -41,9 +41,19 @@
     cost: ["按 API 计费。赠额用完后可能使用付费余额。", "Billed to your API project. Paid credits may be used when grants run out."],
     newChat: ["新对话", "New chat"], empty: ["在这里使用 OpenAI API", "Use the OpenAI API here"],
     steps: ["填写密钥，获取模型，选好后保存。", "Enter a key, fetch models, then select one and save."],
-    ready: ["输入文字开始对话。仅点击发送时才会调用模型。", "Write a message below. Only Send starts a model request."],
-    placeholder: ["输入消息…", "Write a message…"], send: ["发送", "Send"],
-    history: ["发送会包含本页对话。刷新后清空。", "Sends this conversation. Reloading clears it."],
+    ready: ["输入消息或描述想生成的图片。", "Write a message or describe an image."],
+    placeholder: ["输入消息或图片描述…", "Write a message or describe an image…"], send: ["发送文字", "Send text"],
+    history: ["文字聊天包含前文。刷新后清空，请先保存图片。", "Chat includes earlier text. Save images before reloading."],
+    image: ["GPT 生图", "GPT Image"], generating: ["GPT Image 正在生成图片…", "GPT Image is creating your picture…"],
+    imageScope: ["仅发送当前描述，生成一张 PNG，单独计费", "Current prompt only · one PNG · billed separately"],
+    chooseImage: ["点「GPT 生图」直接生成图片。当前还未发送。", "Choose GPT Image to generate a picture. Nothing has been sent yet."],
+    textOnly: ["仍发文字", "Send as text"], savePng: ["保存 PNG", "Save PNG"],
+    copyImage: ["复制图片", "Copy image"], copyText: ["复制原文", "Copy original"],
+    copyFailed: ["复制失败，请右键复制图片或保存 PNG。", "Copy failed. Right-click the image to copy or save the PNG."],
+    enlarge: ["放大查看", "Enlarge image"], close: ["关闭", "Close"],
+    svgSource: ["查看 SVG 源码", "View SVG source"], artwork: ["图片预览", "Image preview"],
+    ai_image_request: ["无法生成图片，请检查描述及项目的生图权限。", "Check the prompt and your project's image generation access."],
+    ai_image_invalid: ["未收到有效图片，请先核对 API 用量。没有自动重试。", "No valid image received. Check API usage. No automatic retry was made."],
     reset: ["清空本页对话？未发送的草稿将保留。", "Clear this conversation? Your unsent draft will stay."],
     resetKey: ["替换密钥会重置本地费用估算并清空对话。继续吗？", "Replacing a key resets local spend and clears the chat. Continue?"],
     you: ["你", "You"], input: ["输入", "in"], output: ["输出", "out"],
@@ -157,8 +167,13 @@
       <div id="aiNotice" role="status"></div>
       <div class="ai-compose">
         <textarea id="aiPrompt" rows="3" maxlength="24000" autocomplete="off"></textarea>
-        <div class="ai-row"><span class="ai-note" data-label="history"></span>
-          <button type="button" class="ghost-button primary-action" id="aiSend" data-label="send"></button></div>
+        <div class="ai-row ai-actions">
+          <div class="ai-note"><div data-label="history"></div><div id="aiImageInfo"></div></div>
+          <div class="ai-row">
+            <button type="button" class="ghost-button" id="aiImage" aria-describedby="aiImageInfo" data-label="image"></button>
+            <button type="button" class="ghost-button primary-action" id="aiSend"></button>
+          </div>
+        </div>
       </div>
       <p class="ai-note" data-label="cost"></p>
     </div>`;
@@ -320,12 +335,17 @@
     el.Cancel.hidden = !dirty && !el.Search.value;
     el.Forget.hidden = !connected;
     el.Retry.hidden = Boolean(config || busy || !error);
-    el.New.disabled = locked || !messages.length;
-    el.Prompt.disabled = busy === "send";
-    el.Send.disabled = locked || !connected || dirty || !el.Prompt.value.trim();
+    el.New.disabled = locked || !el.Log.childElementCount;
+    el.Prompt.disabled = busy === "send" || busy === "image";
+    el.Image.disabled = el.Send.disabled = locked || !connected || dirty || !el.Prompt.value.trim();
+    el.Send.textContent = t(notice === "chooseImage" ? "textOnly" : "send");
+    const preferImage = busy === "image" || looksLikeImage(el.Prompt.value.trim());
+    el.Image.classList.toggle("primary-action", preferImage);
+    el.Send.classList.toggle("primary-action", !preferImage);
+    el.ImageInfo.textContent = connected ? config.imageModel + " · " + t("imageScope") : "";
     el.Active.textContent = connected ? [config.model, t(config.effort || "auto"), config.limit + " tokens"].join(" · ") : "OpenAI · Responses API";
     el.Guide.textContent = t(connected ? "ready" : "steps");
-    el.Empty.hidden = messages.length > 0;
+    el.Empty.hidden = el.Log.childElementCount > 0;
     el.Notice.classList.toggle("is-error", error);
     el.Notice.textContent = notice ? t(notice) : dirty && connected ? t("pending") : "";
   }
@@ -346,10 +366,116 @@
     el.Limit.value = String(config.limit);
     showModels(config.model);
   }
-  function clearChat() { messages.length = 0; el.Log.replaceChildren(); }
-  function append(role, content, result) {
-    messages.push({ role, content });
-    const item = document.createElement("article"), head = document.createElement("div"), body = document.createElement("p");
+  function clearChat() {
+    messages.length = 0;
+    for (const img of el.Log.querySelectorAll("img")) URL.revokeObjectURL(img.src);
+    el.Log.replaceChildren();
+  }
+  function label(tag, name) {
+    const node = document.createElement(tag);
+    node.dataset.label = name;
+    node.textContent = t(name);
+    return node;
+  }
+  function picture(blob, alt) {
+    const box = document.createElement("div"), img = new Image();
+    box.className = "ai-picture";
+    img.alt = alt || t("artwork");
+    img.src = URL.createObjectURL(blob);
+    const filename = "console-" + Date.now() + ".png";
+    function controls() {
+      const row = document.createElement("div"), copy = label("button", "copyImage"), save = label("a", "savePng");
+      const status = document.createElement("span");
+      status.setAttribute("role", "status");
+      let timer;
+      copy.type = "button";
+      copy.onclick = async () => {
+        clearTimeout(timer);
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+          status.textContent = t("copied");
+        } catch { status.textContent = t("copyFailed"); }
+        timer = setTimeout(() => { status.textContent = ""; }, 3500);
+      };
+      save.href = img.src;
+      save.download = filename;
+      row.className = "ai-picture-actions";
+      row.append(copy, save, status);
+      return row;
+    }
+    const zoom = document.createElement("button");
+    zoom.type = "button";
+    zoom.title = t("enlarge");
+    zoom.setAttribute("aria-haspopup", "dialog");
+    zoom.append(img);
+    zoom.onclick = () => {
+      const dialog = document.createElement("dialog"), close = label("button", "close"), full = img.cloneNode();
+      dialog.className = "ai-lightbox";
+      dialog.setAttribute("aria-label", t("artwork"));
+      close.type = "button";
+      close.className = "ghost-button";
+      close.onclick = full.onclick = () => dialog.close();
+      dialog.onclick = event => { if (event.target === dialog) dialog.close(); };
+      dialog.onclose = () => dialog.remove();
+      const bar = controls();
+      bar.append(close);
+      dialog.append(full, bar);
+      root.append(dialog);
+      dialog.showModal();
+    };
+    box.append(zoom, controls());
+    return box;
+  }
+  const paragraph = text => Object.assign(document.createElement("p"), { textContent: text });
+
+  async function previewSvg(content) {
+    // Decode a standalone drawing as an isolated image. Never insert model markup
+    // into the live document or expose an executable SVG download.
+    const start = content.search(/<svg[\s>]/), end = content.indexOf("</svg>", start);
+    if (start < 0 || end < 0 || end - start > 100000) return null;
+    const source = content.slice(start, end + 6);
+    if (/<[!?](?!\-\-)|<(?:script|foreignObject|image|animate\w*|set|style)\b|\son\w+\s*=/i.test(source)) return null;
+    const svg = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
+    if (svg.localName !== "svg" || svg.namespaceURI !== "http://www.w3.org/2000/svg" ||
+        svg.querySelector("parsererror") || svg.querySelectorAll("*").length > 2000) return null;
+    for (const node of [svg, ...svg.querySelectorAll("*")]) {
+      if (node.namespaceURI !== svg.namespaceURI) return null;
+      for (const attr of node.attributes) {
+        if (attr.localName === "href" && !attr.value.startsWith("#")) return null;
+      }
+    }
+    const view = svg.viewBox.baseVal;
+    const width = view.width || svg.width.baseVal.value, height = view.height || svg.height.baseVal.value;
+    if (!(width > 0 && height > 0)) return null;
+    const scale = Math.min(2, 2048 / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    svg.setAttribute("width", canvas.width);
+    svg.setAttribute("height", canvas.height);
+    const image = new Image();
+    image.src = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }));
+    try {
+      await image.decode();
+      canvas.getContext("2d").drawImage(image, 0, 0);
+      const png = await new Promise(resolve => canvas.toBlob(resolve));
+      if (!png) return null;
+      let before = content.slice(0, start), after = content.slice(end + 6);
+      if (/(?:^|\n)\s*```(?:svg|xml)?\s*$/i.test(before) && /^\s*```/.test(after)) {
+        before = before.slice(0, before.lastIndexOf("```"));
+        after = after.slice(after.indexOf("```") + 3);
+      }
+      const body = document.createElement("div"), details = document.createElement("details");
+      details.append(label("summary", "svgSource"), paragraph(source));
+      if (before.trim()) body.append(paragraph(before.trim()));
+      body.append(picture(png, svg.getAttribute("aria-label")), details);
+      if (after.trim()) body.append(paragraph(after.trim()));
+      return body;
+    } finally { URL.revokeObjectURL(image.src); }
+  }
+
+  function append(role, body, result, original) {
+    const item = document.createElement("article"), head = document.createElement("div");
     item.className = "ai-message " + role;
     head.className = "ai-row";
     const meta = document.createElement("strong");
@@ -364,34 +490,56 @@
         meta.append(" · " + input + " ", left, " / " + output + " ", right, " tokens");
       }
       if (Number.isSafeInteger(result.estimatedNano)) meta.append(" · ≈" + costLabel(result.estimatedNano));
-      const button = document.createElement("button");
-      button.type = "button"; button.dataset.label = "copy"; button.textContent = t("copy");
-      button.onclick = async () => {
-        try { await navigator.clipboard.writeText(content); button.textContent = t("copied"); }
-        catch { const range = document.createRange(); range.selectNodeContents(body); getSelection().removeAllRanges(); getSelection().addRange(range); }
-      };
-      head.append(button);
+      if (original) {
+        const button = label("button", body.querySelector("img") ? "copyText" : "copy");
+        button.type = "button";
+        button.onclick = async () => {
+          try { await navigator.clipboard.writeText(original); button.textContent = t("copied"); }
+          catch {
+            const details = body.querySelector("details");
+            if (details) details.open = true;
+            const range = document.createRange(); range.selectNodeContents(body);
+            getSelection().removeAllRanges(); getSelection().addRange(range);
+          }
+        };
+        head.append(button);
+      }
     }
-    head.prepend(meta); body.textContent = content; item.append(head, body); el.Log.append(item);
+    head.prepend(meta); item.append(head, body); el.Log.append(item);
+    const img = body.querySelector("img");
+    if (img) img.onload = () => {
+      if (el.Log.lastChild === item) el.Log.parentElement.scrollTop = el.Log.parentElement.scrollHeight;
+    };
     el.Log.parentElement.scrollTop = el.Log.parentElement.scrollHeight;
+  }
+  // A hint only. A guess must never initiate a billable image request.
+  function looksLikeImage(prompt) {
+    if (/\b(?:svg|html|xml)\b|代码|代碼|矢量|向量圖/i.test(prompt)) return false;
+    return /^(?:(?:请|請|麻烦|幫我|帮我|给我|給我|你|能不能|可以|用\s*GPT\s*Image)\s*)*(?:画|畫|绘制|繪製|生图|生圖|(?:生成|制作|做|创作|创建).{0,36}(?:图|圖|画|畫|照片|海报|海報|壁纸|壁紙))/i.test(prompt)
+      || /^(?:please\s+)?(?:draw\b|paint\b|(?:generate|create|make)\b.{0,40}\b(?:image|picture|photo|illustration|poster|wallpaper)\b)/i.test(prompt);
   }
   async function request(action) {
     if (busy || (!config && action !== "status")) return;
     const payload = action === "status" ? {} : { revision: config.revision };
     if (action === "catalog" || action === "save") payload.key = el.Key.value.trim();
     if (action === "save") {
-      if (payload.key && (messages.length || config.connected) && !confirm(t("resetKey"))) return;
+      if (payload.key && (el.Log.childElementCount || config.connected) && !confirm(t("resetKey"))) return;
       Object.assign(payload, { model: el.Model.value, limit: Number(el.Limit.value), effort: el.Effort.value });
     }
-    if (action === "send") {
+    const sending = action === "send" || action === "image";
+    const prompt = el.Prompt.value.trim();
+    if (sending) {
       if (el.Send.disabled) return;
-      payload.messages = [...messages, { role: "user", content: el.Prompt.value.trim() }];
-      if (payload.messages.length > 41 || new Blob([JSON.stringify(payload)]).size > 128 * 1024) {
+      if (action === "image") payload.prompt = prompt;
+      else if (notice !== "chooseImage" && looksLikeImage(prompt)) {
+        notice = "chooseImage"; error = false; render(); return;
+      } else payload.messages = [...messages, { role: "user", content: prompt }];
+      if (payload.messages?.length > 41 || new Blob([JSON.stringify(payload)]).size > 128 * 1024) {
         notice = "ai_length"; error = true; render(); return;
       }
     }
     busy = action; error = false;
-    notice = ({ send: "sending", save: "saving", catalog: "fetching" })[action] || "";
+    notice = ({ send: "sending", image: "generating", save: "saving", catalog: "fetching" })[action] || "";
     render();
     try {
       const response = await fetch("/api/workflow/ai/" + action, {
@@ -404,9 +552,23 @@
       if (action === "catalog") {
         ids = result.models; loaded = true;
         el.Search.value = ""; showModels(el.Model.value || config.model); notice = "found";
-      } else if (action === "send") {
-        append("user", payload.messages.at(-1).content);
-        append("assistant", result.text, result);
+      } else if (sending) {
+        let body;
+        if (action === "image") {
+          const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(result.png)
+            : Uint8Array.from(atob(result.png), ch => ch.charCodeAt(0));
+          body = picture(new Blob([bytes], { type: "image/png" }), prompt);
+          try { await body.querySelector("img").decode(); }
+          catch {
+            URL.revokeObjectURL(body.querySelector("img").src);
+            throw new Error("ai_image_invalid");
+          }
+        } else {
+          body = await previewSvg(result.text).catch(() => null) || paragraph(result.text);
+          messages.push(payload.messages.at(-1), { role: "assistant", content: result.text });
+        }
+        append("user", paragraph(prompt));
+        append("assistant", body, result, result.text);
         if (result.recorded === false) { notice = "lost"; error = true; }
         el.Prompt.value = "";
       } else {
@@ -422,11 +584,11 @@
       }
     } catch (e) {
       error = true;
-      notice = Object.hasOwn(copy, e.message) ? e.message : action === "send" ? "uncertain" : "failed";
+      notice = Object.hasOwn(copy, e.message) ? e.message : sending ? "uncertain" : "failed";
     } finally {
-      if (["send", "save", "forget"].includes(action)) await loadBalance();
+      if (sending || action === "save" || action === "forget") await loadBalance();
       busy = ""; render();
-      if (action === "send" && !root.hidden) el.Prompt.focus({ preventScroll: true });
+      if (sending && !root.hidden) el.Prompt.focus({ preventScroll: true });
     }
   }
   el.Key.oninput = () => { loaded = false; ids = !el.Key.value && config.model ? [config.model] : [];
@@ -440,14 +602,15 @@
   el.Cancel.onclick = () => { resetForm(); notice = ""; error = false; render(); };
   el.New.onclick = () => { if (confirm(t("reset"))) { clearChat(); notice = ""; error = false; render(); } };
   el.Send.onclick = () => request("send");
-  el.Prompt.oninput = render;
+  el.Image.onclick = () => request("image");
+  el.Prompt.oninput = () => { if (notice === "chooseImage") notice = ""; render(); };
   el.Prompt.onkeydown = event => {
     if (event.ctrlKey && event.key === "Enter" && !event.isComposing && !event.repeat) el.Send.click();
   };
   let started = false;
   window.ConsoleAI = {
     translate,
-    hasDraft: () => Boolean(busy || editing || savingBalance || changed() || el.Prompt.value || messages.length),
+    hasDraft: () => Boolean(busy || editing || savingBalance || changed() || el.Prompt.value || el.Log.childElementCount),
     activate() {
       if (!readingBalance && !editing) void loadBalance();
       if (!started) { started = true; void request("status"); }

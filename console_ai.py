@@ -1,9 +1,12 @@
-"""Desktop-only OpenAI Responses chat. Never changes the workflow provider."""
+"""Desktop-only OpenAI chat and image generation. Never changes the workflow provider."""
 import base64
 import hashlib
+import io
 import json
 import re
 import uuid
+
+from PIL import Image
 
 import console_api_cost as costs
 from workflow_models import WorkflowModelError, _atomic_json, _dpapi, _error, _plain_path, _text
@@ -14,13 +17,13 @@ _FIELDS = {"status": set(), "catalog": {"key", "revision"}, "forget": {"revision
            "save": {"key", "revision", "model", "limit", "effort"},
            "balance": set(),
            "calibrate": {"revision", "id", "version", "startCents", "reviewOn"},
-           "send": {"revision", "messages"}}
+           "send": {"revision", "messages"}, "image": {"revision", "prompt"}}
 
 
 def _public(settings):
     return {"revision": settings.get("revision", ""), "connected": bool(settings.get("protected")),
             "model": settings.get("model", ""), "limit": settings.get("limit", 4096),
-            "effort": settings.get("effort", "")}
+            "effort": settings.get("effort", ""), "imageModel": costs.IMAGE_MODEL}
 
 
 def _credential(body, settings):
@@ -45,6 +48,23 @@ def _messages(items):
             _error("invalid_input", "对话内容无效。")
         clean.append({"role": role, "content": _text(item["content"], 100000, empty=False)})
     return clean
+
+
+def _png_result(result, key):
+    # Never follow provider URLs or pass arbitrary markup through as an image.
+    rows = result.get("data")
+    if isinstance(rows, list) and len(rows) == 1 and isinstance(rows[0], dict):
+        encoded = rows[0].get("b64_json")
+        if isinstance(encoded, str) and key not in encoded:
+            try:
+                data = base64.b64decode(encoded, validate=True)
+                with Image.open(io.BytesIO(data), formats=["PNG"]) as png:
+                    if png.width * png.height <= 12_000_000 and not png.is_animated:
+                        png.verify()
+                        return encoded
+            except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+                pass
+    _error("ai_image_invalid", "未收到有效的 PNG 图片，请先核对用量。", 502)
 
 
 def desktop_ai(adapter, action, body):
@@ -108,27 +128,37 @@ def desktop_ai(adapter, action, body):
             adapter._ai_catalog = (fingerprint, frozenset(ids))
         return {"models": ids}
 
-    request = {"model": public["model"], "input": _messages(body["messages"]),
-               "store": False, "max_output_tokens": public["limit"]}
-    if public["effort"]:
-        request["reasoning"] = {"effort": public["effort"]}
+    if action == "image":
+        route = "images/generations"
+        request = {"model": costs.IMAGE_MODEL, "prompt": _text(body["prompt"], 24000, empty=False),
+                   "n": 1, "quality": "medium", "output_format": "png"}
+    else:
+        route = "responses"
+        request = {"model": public["model"], "input": _messages(body["messages"]),
+                   "store": False, "max_output_tokens": public["limit"]}
+        if public["effort"]:
+            request["reasoning"] = {"effort": public["effort"]}
     try:
-        result = adapter._request(_OPENAI, key, "responses", json.dumps(request, ensure_ascii=False).encode(),
+        result = adapter._request(_OPENAI, key, route, json.dumps(request, ensure_ascii=False).encode(),
                                   desktop_ai=True)
     except WorkflowModelError as exc:
         if exc.code in {"provider_unreachable", "provider_http_error", "invalid_provider_response", "provider_response_too_large"}:
-            costs.record(adapter, path, settings, {}, public["model"])
+            costs.record(adapter, path, settings, {}, request["model"])
+        if action == "image" and exc.code in {"ai_parameters", "ai_model"}:
+            _error("ai_image_request", "无法生成图片，请检查描述及项目的生图权限。", 502)
         raise
     # Partial completions and refusals can also carry billable usage.
-    cost, recorded = costs.record(adapter, path, settings, result, public["model"])
-    text = adapter._response_text(result)
-    if not text.strip():
-        _error("invalid_provider_response", "没有收到可用的文本回复。", 502)
+    cost, recorded = costs.record(adapter, path, settings, result, request["model"])
     usage = result.get("usage")
     counts = {name: usage[name] for name in ("input_tokens", "output_tokens")
               if isinstance(usage, dict) and type(usage.get(name)) is int and usage[name] >= 0}
     model = result.get("model")
     if not isinstance(model, str) or not _MODEL.fullmatch(model) or key in model:
-        model = public["model"]
-    return {"text": text.replace(key, "[redacted]"), "model": model,
-            "usage": counts, "estimatedNano": cost, "recorded": recorded}
+        model = request["model"]
+    reply = {"model": model, "usage": counts, "estimatedNano": cost, "recorded": recorded}
+    if action == "image":
+        return {**reply, "png": _png_result(result, key)}
+    text = adapter._response_text(result)
+    if not text.strip():
+        _error("invalid_provider_response", "没有收到可用的文本回复。", 502)
+    return {**reply, "text": text.replace(key, "[redacted]")}
