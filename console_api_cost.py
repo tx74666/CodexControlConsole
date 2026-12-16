@@ -28,7 +28,7 @@ IMAGE_MODEL = "gpt-image-2.6-flare"
 
 
 def _image_estimate(model, usage):
-    # Single text prompt, PNG output. Do not apply text Responses rates to images.
+    # Prompt, optional reference images, PNG output.
     if model != IMAGE_MODEL or not isinstance(usage, dict):
         return None
     details = usage.get("input_tokens_details")
@@ -37,10 +37,11 @@ def _image_estimate(model, usage):
     tokens, output = usage.get("input_tokens"), usage.get("output_tokens")
     if any(type(n) is not int or not 0 < n <= 272000 for n in (tokens, output)):
         return None
-    if (details.get("text_tokens") != tokens or details.get("image_tokens", 0)
+    text, images = details.get("text_tokens"), details.get("image_tokens", 0)
+    if (type(text) is not int or type(images) is not int or min(text, images) < 0 or text + images != tokens
             or details.get("cached_tokens", 0) or usage.get("total_tokens", tokens + output) != tokens + output):
         return None
-    return tokens * 5000 + output * 30000
+    return text * 5000 + images * 8000 + output * 30000
 
 
 def estimate_nano(result, requested):

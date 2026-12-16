@@ -1,0 +1,55 @@
+"""Isolated stdin bridge for the optional Playwright API Chat tests."""
+import base64
+from io import BytesIO
+import json
+from pathlib import Path
+import sys
+import tempfile
+from unittest.mock import patch
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from console_ai import desktop_ai
+from workflow_models import WorkflowModels, WorkflowModelError
+
+
+def run(directory):
+    adapter = WorkflowModels(directory)
+    sent = []
+    image = BytesIO()
+    Image.new("RGB", (32, 32), color="#236780").save(image, "PNG")
+    png = base64.b64encode(image.getvalue()).decode()
+
+    def provider(profile, key, route, body=None, **_):
+        if route == "models":
+            return {"data": [{"id": "gpt-6.3-astra"}, {"id": "gpt-5.4-mini"}]}
+        payload = json.loads(body)
+        sent.append({"route": route, "payload": payload})
+        if request.get("fail"):
+            raise WorkflowModelError("ai_image_invalid", "fixture", 502)
+        if route in ("images/generations", "images/edits"):
+            return {"data": [{"b64_json": png}], "usage": {"input_tokens": 12, "output_tokens": 100,
+                    "input_tokens_details": {"text_tokens": 12, "image_tokens": 0}}}
+        assert route == "responses"
+        return {"output": [{"type": "message", "content": [{"type": "output_text", "text": request["reply"]}]}],
+                "usage": {"input_tokens": 100, "output_tokens": 200}}
+
+    with patch.object(adapter, "_request", side_effect=provider):
+        key = {"revision": "", "key": "isolated-fixture-only"}
+        desktop_ai(adapter, "catalog", key)
+        desktop_ai(adapter, "save", {**key, "model": "gpt-6.3-astra", "effort": "", "limit": 4096})
+        for line in sys.stdin:
+            request = json.loads(line)
+            sent.clear()
+            try:
+                result = desktop_ai(adapter, request["action"], request["body"])
+                response = {"status": 200, "json": result}
+            except WorkflowModelError as exc:
+                response = {"status": exc.status, "json": {"code": exc.code}}
+            print(json.dumps({"requests": sent, **response}), flush=True)
+
+
+if __name__ == "__main__":
+    sys.stdin.reconfigure(encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix="console-ai-test-") as isolated:
+        run(Path(isolated))

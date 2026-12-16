@@ -9,6 +9,7 @@ import uuid
 from PIL import Image
 
 import console_api_cost as costs
+import console_ai_history as history
 from workflow_models import WorkflowModelError, _atomic_json, _dpapi, _error, _plain_path, _text
 
 _OPENAI = {"endpoint": "https://api.openai.com/v1"}
@@ -17,7 +18,7 @@ _FIELDS = {"status": set(), "catalog": {"key", "revision"}, "forget": {"revision
            "save": {"key", "revision", "model", "limit", "effort"},
            "balance": set(),
            "calibrate": {"revision", "id", "version", "startCents", "reviewOn"},
-           "send": {"revision", "messages"}, "image": {"revision", "prompt"}}
+           "send": {"revision", "messages"}, "image": {"revision", "prompt"}, **history.FIELDS}
 
 
 def _public(settings):
@@ -67,6 +68,19 @@ def _png_result(result, key):
     _error("ai_image_invalid", "未收到有效的 PNG 图片，请先核对用量。", 502)
 
 
+def _options(body, adapter, fingerprint, current):
+    model = body["model"]
+    catalog = adapter._ai_catalog
+    if not (isinstance(model, str) and _MODEL.fullmatch(model) and
+            (catalog and catalog[0] == fingerprint and model in catalog[1] or
+             not body.get("key") and model in current)):
+        _error("ai_catalog", "请重新获取模型并选择。", 409)
+    if (type(body["limit"]) is not int or body["limit"] not in (1024, 4096, 8192, 16384)
+            or body["effort"] not in ("", "low", "medium", "high")):
+        _error("ai_parameters", "请选择有效的模型规格。")
+    return {k: body[k] for k in ("model", "limit", "effort")}
+
+
 def desktop_ai(adapter, action, body):
     if action not in _FIELDS or not isinstance(body, dict) or set(body) != _FIELDS[action]:
         _error("invalid_input", "AI 请求格式无效。")
@@ -94,17 +108,8 @@ def desktop_ai(adapter, action, body):
         key = _credential(body, settings)
         fingerprint = hashlib.sha256(key.encode()).digest()
         if action == "save":
-            model = body["model"]
-            catalog = adapter._ai_catalog
-            if not (isinstance(model, str) and _MODEL.fullmatch(model) and
-                    (catalog and catalog[0] == fingerprint and model in catalog[1] or
-                     not body["key"] and model == public["model"])):
-                _error("ai_catalog", "请重新获取模型并选择。", 409)
-            if (type(body["limit"]) is not int or body["limit"] not in (1024, 4096, 8192, 16384)
-                    or body["effort"] not in ("", "low", "medium", "high")):
-                _error("ai_parameters", "请选择有效的模型规格。")
-            new = {"revision": uuid.uuid4().hex, "model": model, "limit": body["limit"],
-                   "effort": body["effort"], "protected": base64.b64encode(_dpapi(key.encode())).decode("ascii")}
+            new = {"revision": uuid.uuid4().hex, **_options(body, adapter, fingerprint, [public["model"]]),
+                   "protected": base64.b64encode(_dpapi(key.encode())).decode("ascii")}
             adapter.directory.mkdir(parents=True, exist_ok=True)
             # First connection can use a balance entered before key setup.
             # Replacing an existing key starts a separate estimate.
@@ -128,14 +133,34 @@ def desktop_ai(adapter, action, body):
             adapter._ai_catalog = (fingerprint, frozenset(ids))
         return {"models": ids}
 
+    if action in history.FIELDS:
+        def complete(kind, options, payload, receipt):
+            return _complete(adapter, path, settings, key, kind, options, payload, receipt)
+
+        def validate(model):
+            return _options(body, adapter, fingerprint, [model, public["model"]])
+
+        return history.handle(adapter, fingerprint, public, action, body, complete, validate)
+
+    # Keep existing windows functional until they can safely reload.
+    return _complete(adapter, path, settings, key, action, public, body, {})
+
+
+def _complete(adapter, path, settings, key, action, public, body, receipt):
     if action == "image":
         route = "images/generations"
         request = {"model": costs.IMAGE_MODEL, "prompt": _text(body["prompt"], 24000, empty=False),
                    "n": 1, "quality": "medium", "output_format": "png"}
+        if body.get("images"):
+            route = "images/edits"
+            request["images"] = body["images"]
     else:
         route = "responses"
         request = {"model": public["model"], "input": _messages(body["messages"]),
                    "store": False, "max_output_tokens": public["limit"]}
+        for index, parts in body.get("attachments", {}).items():
+            message = request["input"][index]
+            message["content"] = [{"type": "input_text", "text": message["content"]}, *parts]
         if public["effort"]:
             request["reasoning"] = {"effort": public["effort"]}
     try:
@@ -143,12 +168,13 @@ def desktop_ai(adapter, action, body):
                                   desktop_ai=True)
     except WorkflowModelError as exc:
         if exc.code in {"provider_unreachable", "provider_http_error", "invalid_provider_response", "provider_response_too_large"}:
-            costs.record(adapter, path, settings, {}, request["model"])
+            receipt["cost"], _ = costs.record(adapter, path, settings, {}, request["model"])
         if action == "image" and exc.code in {"ai_parameters", "ai_model"}:
             _error("ai_image_request", "无法生成图片，请检查描述及项目的生图权限。", 502)
         raise
     # Partial completions and refusals can also carry billable usage.
     cost, recorded = costs.record(adapter, path, settings, result, request["model"])
+    receipt["cost"] = cost
     usage = result.get("usage")
     counts = {name: usage[name] for name in ("input_tokens", "output_tokens")
               if isinstance(usage, dict) and type(usage.get(name)) is int and usage[name] >= 0}

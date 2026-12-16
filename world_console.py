@@ -2520,8 +2520,10 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
                     with read_transfer_request(self.headers, self.rfile, allowed_fields={"requestId", "recordId", "text"}) as (fields, files):
                         self.send_json(workflow_upload_dialogue(WORKFLOW_SERVICE, fields, files))
                 else:
+                    # A single 12 MiB API Chat attachment expands to 16 MiB in JSON.
+                    limit = 16 * 1024 * 1024 + 4096 if action == "ai/chat-attach" else 128 * 1024
                     self.send_json(workflow_post(WORKFLOW_SERVICE, action,
-                        self.read_json_body(max_bytes=128 * 1024), desktop=True))
+                        self.read_json_body(max_bytes=limit), desktop=True))
                 if action == "background":
                     CONSOLE_WINDOW_SESSIONS.reconsider_shutdown()
             except (WorkflowError, WorkflowModelError, TransferError, RequestBodyError) as error:

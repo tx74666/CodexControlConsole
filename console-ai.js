@@ -8,7 +8,7 @@
     amount: ["平台当前余额（美元）", "Platform balance (USD)"], date: ["下次核对日期（可选）", "Review date (optional)"],
     apply: ["确认校准", "Confirm balance"], back: ["取消", "Cancel"],
     balanceHelp: ["输入平台显示的余额，保存后从该金额重新累计本页费用。不会充值或更改账单。", "Enter the balance shown on the platform. This restarts the local estimate without changing your bill."],
-    scope: ["仅估算本页对话，不含其他应用。", "This tab only. Other apps are excluded."],
+    scope: ["仅估算本机 API 对话，不含其他应用。", "Local API chats only. Other apps are excluded."],
     unpriced: ["笔未计入，请核对平台", "unpriced · check platform"], review: ["核对日期", "Review"],
     due: ["已到核对日期，请重新校准。", "Review due. Update the starting balance."],
     unset: ["请按平台余额校准。", "Enter your current platform balance."],
@@ -22,7 +22,38 @@
     resetAt: ["下次重置 · 本地时间", "Resets · local time"], refresh: ["刷新", "Refresh"],
     source: ["来自本机 Codex 登录账号的每周额度，API 另计。", "Weekly allowance for the account signed in to Codex. API usage is separate."],
     checked: ["更新于", "Updated"], noUsage: ["暂时无法读取，请检查 Codex 登录或查看订阅用量。", "Unavailable. Check your Codex sign-in or open Plan usage."],
-    connection: ["API 连接", "API connection"], chat: ["API 对话", "API chat"],
+    connection: ["模型与 API 连接", "Model & API connection"], chat: ["API 对话", "API chats"],
+    threads: ["历史对话", "Chats"], findChat: ["搜索对话标题", "Search chat titles"],
+    noChats: ["没有匹配的对话", "No matching chats"], untitled: ["新对话", "New chat"],
+    rename: ["重命名", "Rename"], remove: ["删除对话", "Delete chat"], draft: ["草稿", "Draft"],
+    older: ["加载更早的消息", "Load earlier messages"], total: ["本对话", "This chat"],
+    removeConfirm: ["删除这条对话及其草稿、图片和附件？已产生的费用仍会保留。", "Delete this chat, drafts, images and files? Existing charges will remain."],
+    local: ["对话和附件由当前 Windows 账号加密保存在本机。", "Chats and files are encrypted on this PC for your Windows account."],
+    savedDraft: ["草稿已保存", "Draft saved"], savingDraft: ["正在保存草稿…", "Saving draft…"],
+    draftFailed: ["草稿未保存，请保留当前页面并重试。", "Draft not saved. Keep this page open and retry."],
+    saveAgain: ["重试保存", "Retry save"], reload: ["重新读取对话", "Reload chat"],
+    chat_changed: ["另一窗口已更改此对话。请先复制本页草稿，再重新读取。", "This chat changed in another window. Copy your draft before reloading."],
+    reloadConfirm: ["重新读取将替换本页未保存的草稿，继续吗？", "Reloading replaces the unsaved draft in this window. Continue?"],
+    unsaved: ["回复未能存入历史，请先复制或下载。不要重复发送。", "Reply not saved. Copy or download it before leaving. Do not resend."],
+    attach: ["添加附件", "Add files"], drop: ["松开以添加到当前对话", "Drop to attach to this chat"],
+    attaching: ["正在保存附件…", "Saving files…"], detach: ["移除附件", "Remove file"],
+    fileHint: ["可拖放文件或粘贴截图 · 最多 8 个，单个 12 MB，合计 20 MB", "Drop files or paste screenshots · 8 files, 12 MB each, 20 MB total"],
+    chat_file_limit: ["最多 8 个附件，单个不超过 12 MB，合计不超过 20 MB。", "Up to 8 files, 12 MB each and 20 MB total."],
+    chat_file_type: ["文件格式无效。支持静态图片、PDF、Office、UTF-8 文本和代码。", "Use a still image, PDF, Office document, UTF-8 text or code file."],
+    fileError: ["未添加", "Not added"],
+    chat_reference: ["参考图只支持 PNG、JPEG 和 WebP。其他文件请点「发送」。", "Use PNG, JPEG or WebP for image edits. Choose Send for other files."],
+    saveFile: ["下载附件", "Download file"], reuse: ["用作参考图", "Use as reference"],
+    viewFile: ["预览附件", "Preview file"], copyCode: ["复制代码", "Copy code"],
+    code: ["代码", "Code"], truncated: ["仅预览文件开头，下载可查看全文。", "Preview truncated. Download to read the entire file."],
+    editImage: ["GPT 改图", "Edit image"], editScope: ["仅发送当前描述及所附参考图，单独计费", "Current prompt and reference images only · billed separately"],
+    describe: ["请分析所附内容并概括重点。", "Analyze the attachments and summarize the key points."],
+    retryFile: ["重新加载图片", "Reload image"], reuseText: ["再次编辑", "Edit prompt"],
+    template: ["常用提示", "Prompts"], summarize: ["总结文档", "Summarize"], compare: ["对比文件", "Compare files"],
+    analyze: ["分析图片", "Analyze image"], reviewCode: ["检查代码", "Review code"],
+    summarizePrompt: ["请概括附件的主要内容，列出关键结论、依据和待办事项。", "Summarize the attachments, including conclusions, evidence and next steps."],
+    comparePrompt: ["请对比附件，用表格列出差异、影响及需要核对的地方。", "Compare the attachments in a table with differences, impact and points to verify."],
+    analyzePrompt: ["请描述图片中的内容，识别可见文字，并指出值得关注的细节。", "Describe the image, transcribe visible text and point out notable details."],
+    reviewCodePrompt: ["请检查这段代码的逻辑和边界情况，指出具体位置并给出修改建议。", "Review the code for logic and edge cases. Identify specific locations and suggest fixes."],
     saved: ["已保存", "Saved"], setup: ["待设置", "Set up"], loading: ["正在读取…", "Loading…"],
     intro: ["使用领取赠额的组织下的项目密钥。由当前 Windows 用户加密保存。", "Use a project key from the organization with the grant. Windows encrypts it for your user account."],
     keys: ["管理密钥 ↗", "Manage keys ↗"], key: ["项目 API Key", "Project API key"],
@@ -35,15 +66,15 @@
     effort: ["推理强度", "Reasoning"], auto: ["模型默认", "Default"], low: ["低", "Low"], medium: ["中", "Medium"], high: ["高", "High"],
     limit: ["输出上限 · tokens", "Output cap · tokens"], save: ["保存设置", "Save settings"],
     cancel: ["撤销修改", "Discard changes"], forget: ["移除密钥", "Remove key"],
-    confirm: ["移除此电脑上 AI 标签保存的密钥、模型设置、费用估算和本页对话？不会撤销平台上的密钥。", "Remove the saved AI key, settings, local estimate and current conversation from this PC? The key will still exist on OpenAI."],
+    confirm: ["移除本机密钥、连接设置和余额估算？加密历史仍在本机，重新连接相同密钥后可查看。", "Remove this key, settings and balance estimate? Encrypted local history will be available when you reconnect the same key."],
     billing: ["赠额与到期日 ↗", "Credit grants ↗"], usage: ["API 用量 ↗", "API usage ↗"],
     plan: ["订阅用量 ↗", "Plan usage ↗"],
     cost: ["按 API 计费。赠额用完后可能使用付费余额。", "Billed to your API project. Paid credits may be used when grants run out."],
     newChat: ["新对话", "New chat"], empty: ["在这里使用 OpenAI API", "Use the OpenAI API here"],
     steps: ["填写密钥，获取模型，选好后保存。", "Enter a key, fetch models, then select one and save."],
     ready: ["输入消息或描述想生成的图片。", "Write a message or describe an image."],
-    placeholder: ["输入消息或图片描述…", "Write a message or describe an image…"], send: ["发送文字", "Send text"],
-    history: ["文字聊天包含前文。刷新后清空，请先保存图片。", "Chat includes earlier text. Save images before reloading."],
+    placeholder: ["输入消息、拖放文件或粘贴图片…", "Write a message, drop files or paste an image…"], send: ["发送", "Send"],
+    history: ["发送时包含最近 20 轮内的文字和附件，超出上限的较早内容会略过。", "Send includes up to 20 recent text turns and files within size limits."],
     image: ["GPT 生图", "GPT Image"], generating: ["GPT Image 正在生成图片…", "GPT Image is creating your picture…"],
     imageScope: ["仅发送当前描述，生成一张 PNG，单独计费", "Current prompt only · one PNG · billed separately"],
     chooseImage: ["点「GPT 生图」直接生成图片。当前还未发送。", "Choose GPT Image to generate a picture. Nothing has been sent yet."],
@@ -54,8 +85,7 @@
     svgSource: ["查看 SVG 源码", "View SVG source"], artwork: ["图片预览", "Image preview"],
     ai_image_request: ["无法生成图片，请检查描述及项目的生图权限。", "Check the prompt and your project's image generation access."],
     ai_image_invalid: ["未收到有效图片，请先核对 API 用量。没有自动重试。", "No valid image received. Check API usage. No automatic retry was made."],
-    reset: ["清空本页对话？未发送的草稿将保留。", "Clear this conversation? Your unsent draft will stay."],
-    resetKey: ["替换密钥会重置本地费用估算并清空对话。继续吗？", "Replacing a key resets local spend and clears the chat. Continue?"],
+    resetKey: ["替换密钥会重置余额估算并切换到对应的本机历史。继续吗？", "Replacing the key resets the balance estimate and switches to its local history. Continue?"],
     you: ["你", "You"], input: ["输入", "in"], output: ["输出", "out"],
     sending: ["等待 API 回复…", "Waiting for the API…"], saving: ["正在保存…", "Saving…"],
     found: ["已获取模型", "Models found"], done: ["设置已保存", "Settings saved"],
@@ -123,8 +153,15 @@
       </form>
     </section>
     </div>
-    <aside class="panel ai-connection">
-      <div class="ai-row"><h2 data-label="connection"></h2><span class="ai-chip" id="aiState"></span></div>
+    <aside class="panel ai-sidebar">
+      <div class="ai-row"><h2 data-label="threads"></h2>
+        <button type="button" class="ghost-button primary-action" id="aiNew" data-label="newChat"></button></div>
+      <input id="aiFilter" type="search" autocomplete="off">
+      <div id="aiThreads"></div>
+      <div class="ai-note" data-label="local"></div>
+      <details id="aiSettings">
+      <summary><span data-label="connection"></span> <span class="ai-chip" id="aiState"></span></summary>
+      <div class="ai-connection">
       <div class="ai-row"><label for="aiKey" data-label="key"></label>
         <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" data-label="keys"></a></div>
       <div class="ai-row ai-key-row">
@@ -156,26 +193,42 @@
         <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer" data-label="rateGuide"></a>
         <a href="https://platform.openai.com/usage" target="_blank" rel="noopener noreferrer" data-label="usage"></a>
       </div>
+      </div></details>
     </aside>
-    <div class="panel ai-chat">
-      <div class="ai-row"><div><h2 data-label="chat"></h2><div id="aiActive"></div></div>
-        <button type="button" class="ghost-button" id="aiNew" data-label="newChat"></button></div>
-      <div class="ai-body">
+    <div class="panel ai-chat" id="aiChat">
+      <div class="ai-row ai-heading"><div><h2 id="aiTitle"></h2><div id="aiActive"></div></div>
+        <div class="ai-row"><button type="button" id="aiRename" data-label="rename"></button>
+          <button type="button" id="aiDelete" data-label="remove"></button></div></div>
+      <div class="ai-body" id="aiBody">
         <div id="aiEmpty"><strong data-label="empty"></strong><span id="aiGuide"></span></div>
+        <button id="aiOlder" type="button" data-label="older" hidden></button>
         <div id="aiLog" role="log"></div>
       </div>
-      <div id="aiNotice" role="status"></div>
+      <div class="ai-row"><div id="aiNotice" role="status"></div>
+        <button type="button" id="aiReload" data-label="reload" hidden></button></div>
       <div class="ai-compose">
+        <div id="aiFiles"></div>
+        <input id="aiPicker" hidden multiple type="file">
         <textarea id="aiPrompt" rows="3" maxlength="24000" autocomplete="off"></textarea>
         <div class="ai-row ai-actions">
-          <div class="ai-note"><div data-label="history"></div><div id="aiImageInfo"></div></div>
+          <div class="ai-row">
+            <button type="button" class="ghost-button" id="aiAttach"><span aria-hidden="true">＋ </span><span data-label="attach"></span></button>
+            <select id="aiTemplates">
+              <option value="" data-label="template"></option><option value="summarize" data-label="summarize"></option>
+              <option value="compare" data-label="compare"></option><option value="analyze" data-label="analyze"></option>
+              <option value="reviewCode" data-label="reviewCode"></option>
+            </select>
+          </div>
           <div class="ai-row">
             <button type="button" class="ghost-button" id="aiImage" aria-describedby="aiImageInfo" data-label="image"></button>
             <button type="button" class="ghost-button primary-action" id="aiSend"></button>
           </div>
         </div>
+        <div class="ai-row"><span class="ai-note" data-label="fileHint"></span><span class="ai-note" id="aiDraft" role="status"></span></div>
+        <div class="ai-note"><div data-label="history"></div><div id="aiImageInfo"></div></div>
       </div>
       <p class="ai-note" data-label="cost"></p>
+      <div class="ai-drop" data-label="drop" hidden id="aiDrop"></div>
     </div>`;
   const el = Object.fromEntries([...root.querySelectorAll("[id]")].map(node => [node.id.slice(2), node]));
   let config, busy = "", notice = "", error = false, ids = [], loaded = false;
@@ -250,10 +303,10 @@
     el.Adjust.setAttribute("aria-expanded", String(!!editing));
     el.Editor.hidden = !editing;
   }
-  async function balanceRequest(action, payload) {
+  async function post(action, payload, keepalive = false) {
     const response = await fetch("/api/workflow/ai/" + action, {
       method: "POST", mode: "same-origin", cache: "no-store", redirect: "error",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), keepalive
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.code);
@@ -264,7 +317,7 @@
     const ticket = ++balanceTicket;
     readingBalance = true;
     try {
-      const data = await balanceRequest("balance", {});
+      const data = await post("balance", {});
       if (ticket === balanceTicket) { balance = data; balanceError = false; }
     } catch { if (ticket === balanceTicket) balanceError = true; }
     finally {
@@ -292,7 +345,7 @@
     savingBalance = true;
     ++balanceTicket; readingBalance = false; render();
     try {
-      balance = await balanceRequest("calibrate", { ...editing, startCents: Math.round(Number(amount) * 100), reviewOn: el.Date.value });
+      balance = await post("calibrate", { ...editing, startCents: Math.round(Number(amount) * 100), reviewOn: el.Date.value });
       balanceError = false; closeBalance();
     } catch (e) {
       el.MoneyError.textContent = t(e.message);
@@ -304,9 +357,39 @@
     } finally { savingBalance = false; render(); }
   };
   el.Refresh.onclick = () => { void refreshUsage(); void loadBalance(); };
-  const messages = [];
-  const changed = () => Boolean(config && (el.Key.value || config.model !== el.Model.value ||
-    config.limit !== Number(el.Limit.value) || config.effort !== el.Effort.value));
+  let current, chats = [], files = [], savedDraft = "", draftTimer, draftTask, olderThan, refreshTimer;
+  const pending = new Map(), recoveries = new Map();
+  const options = () => current || config;
+  const changed = () => Boolean(config && (el.Key.value || options().model !== el.Model.value ||
+    options().limit !== Number(el.Limit.value) || options().effort !== el.Effort.value));
+  const waiting = () => pending.get(current?.id) || current?.busy;
+  const unflushed = () => !!current && el.Prompt.value !== savedDraft;
+  const unavailable = () => Boolean(busy || !config || editing || savingBalance);
+  const costSummary = chat => (chat.spentNano ? "≈" + costLabel(chat.spentNano) : chat.unpriced ? "—" : "$0.00") +
+    (chat.unpriced ? " · " + chat.unpriced + " " + t("unpriced") : "");
+  function renderChats() {
+    const filter = el.Filter.value.trim().toLowerCase();
+    const rows = [];
+    for (const chat of chats) {
+      const title = chat.title || chat.preview || t("untitled");
+      if (!title.toLowerCase().includes(filter)) continue;
+      const button = document.createElement("button"), name = document.createElement("strong");
+      button.type = "button";
+      button.className = "ai-thread";
+      button.dataset.chat = chat.id;
+      button.setAttribute("aria-current", String(current?.id === chat.id));
+      button.title = title;
+      name.textContent = title;
+      const details = document.createElement("span"), state = pending.get(chat.id) || chat.busy;
+      const status = state ? t(state === "image" ? "generating" : "sending") : chat.hasDraft ? t("draft") : "";
+      details.textContent = [status, chat.model, costSummary(chat)].filter(Boolean).join(" · ");
+      button.append(name, details);
+      button.onclick = () => { if (current?.id !== chat.id) navigate("open", { id: chat.id }); };
+      rows.push(button);
+    }
+    el.Threads.replaceChildren(...rows);
+    if (!rows.length) el.Threads.textContent = t(config?.connected ? "noChats" : "steps");
+  }
   function showModels(selection) {
     const query = el.Search.value.trim().toLowerCase();
     const visible = ids.filter(id => id.toLowerCase().includes(query));
@@ -323,53 +406,69 @@
   }
   function render() {
     renderBalance();
-    const connected = config?.connected, dirty = changed(), locked = Boolean(busy || !config || editing || savingBalance);
+    const connected = config?.connected, dirty = changed(), locked = unavailable(), sending = waiting();
+    const blocked = locked || !current || !!sending || recoveries.has(current?.id);
     el.State.textContent = t(connected ? "saved" : config || error ? "setup" : "loading");
     el.State.classList.toggle("ready", Boolean(connected));
     el.Key.placeholder = connected ? t("keep") : "sk-…";
     el.Fetch.textContent = t(busy === "catalog" ? "fetching" : "fetch");
-    for (const input of [el.Key, el.Effort, el.Limit, el.Search, el.Forget, el.Cancel]) input.disabled = locked;
-    el.Fetch.disabled = locked || (!el.Key.value.trim() && !connected);
-    el.Model.disabled = locked || !ids.length;
-    el.Save.disabled = locked || !dirty || !el.Model.value;
+    for (const input of [el.Key, el.Effort, el.Limit, el.Search, el.Forget, el.Cancel]) input.disabled = locked || !!sending;
+    el.Fetch.disabled = locked || !!sending || (!el.Key.value.trim() && !connected);
+    el.Model.disabled = locked || !!sending || !ids.length;
+    el.Save.disabled = locked || !!sending || !dirty || !el.Model.value || (pending.size > 0 && !!el.Key.value);
+    el.Forget.disabled = locked || pending.size > 0;
     el.Cancel.hidden = !dirty && !el.Search.value;
     el.Forget.hidden = !connected;
     el.Retry.hidden = Boolean(config || busy || !error);
-    el.New.disabled = locked || !el.Log.childElementCount;
-    el.Prompt.disabled = busy === "send" || busy === "image";
-    el.Image.disabled = el.Send.disabled = locked || !connected || dirty || !el.Prompt.value.trim();
+    el.New.disabled = locked || dirty || !connected;
+    el.Delete.disabled = el.Rename.disabled = blocked || dirty;
+    el.Older.disabled = locked;
+    el.Prompt.disabled = el.Attach.disabled = el.Templates.disabled = blocked;
+    el.Send.disabled = blocked || dirty || !(el.Prompt.value.trim() || files.length);
+    el.Image.disabled = blocked || dirty || !el.Prompt.value.trim();
+    el.Image.textContent = t(files.length ? "editImage" : "image");
     el.Send.textContent = t(notice === "chooseImage" ? "textOnly" : "send");
-    const preferImage = busy === "image" || looksLikeImage(el.Prompt.value.trim());
+    const preferImage = sending === "image" || looksLikeImage(el.Prompt.value.trim());
     el.Image.classList.toggle("primary-action", preferImage);
     el.Send.classList.toggle("primary-action", !preferImage);
-    el.ImageInfo.textContent = connected ? config.imageModel + " · " + t("imageScope") : "";
-    el.Active.textContent = connected ? [config.model, t(config.effort || "auto"), config.limit + " tokens"].join(" · ") : "OpenAI · Responses API";
+    el.ImageInfo.textContent = connected ? config.imageModel + " · " + t(files.length ? "editScope" : "imageScope") : "";
+    el.Title.textContent = current?.title || current?.preview || t(current ? "untitled" : "chat");
+    el.Active.textContent = current ? [current.model, t(current.effort || "auto"), current.limit + " tokens",
+      t("total") + " " + costSummary(current)].join(" · ") : "OpenAI · Responses API";
     el.Guide.textContent = t(connected ? "ready" : "steps");
     el.Empty.hidden = el.Log.childElementCount > 0;
+    el.Draft.textContent = !current || sending || error || !(el.Prompt.value || files.length) ? "" : t(unflushed() ? "savingDraft" : "savedDraft");
+    el.Reload.hidden = !error || !connected;
+    el.Reload.textContent = t(notice === "draftFailed" ? "saveAgain" : "reload");
     el.Notice.classList.toggle("is-error", error);
-    el.Notice.textContent = notice ? t(notice) : dirty && connected ? t("pending") : "";
+    el.Notice.textContent = notice ? t(notice) : sending ? t(sending === "image" ? "generating" : "sending")
+      : dirty && connected ? t("pending") : "";
   }
   function translate() {
     for (const node of root.querySelectorAll("[data-label]")) node.textContent = t(node.dataset.label);
-    for (const [field, name] of [[el.Search, "search"], [el.Prompt, "placeholder"]]) {
+    for (const [field, name] of [[el.Search, "search"], [el.Prompt, "placeholder"], [el.Filter, "findChat"]]) {
       field.placeholder = t(name); field.setAttribute("aria-label", t(name));
     }
     showModels(el.Model.value);
+    el.Templates.setAttribute("aria-label", t("template"));
+    renderChats();
     renderUsage();
     render();
   }
   function resetForm() {
     el.Key.value = el.Search.value = "";
     loaded = false;
-    ids = config.model ? [config.model] : [];
-    el.Effort.value = config.effort;
-    el.Limit.value = String(config.limit);
-    showModels(config.model);
+    ids = [...new Set([options().model, config.model].filter(Boolean))];
+    el.Effort.value = options().effort;
+    el.Limit.value = String(options().limit);
+    showModels(options().model);
   }
   function clearChat() {
-    messages.length = 0;
+    clearTimeout(refreshTimer);
+    previews.disconnect();
     for (const img of el.Log.querySelectorAll("img")) URL.revokeObjectURL(img.src);
     el.Log.replaceChildren();
+    el.Older.hidden = true;
   }
   function label(tag, name) {
     const node = document.createElement(tag);
@@ -399,8 +498,14 @@
       };
       save.href = img.src;
       save.download = filename;
+      const reuse = label("button", "reuse");
+      reuse.type = "button";
+      reuse.onclick = () => {
+        reuse.closest("dialog")?.close();
+        attachFiles([new File([blob], filename, { type: blob.type })]);
+      };
       row.className = "ai-picture-actions";
-      row.append(copy, save, status);
+      row.append(copy, save, reuse, status);
       return row;
     }
     const zoom = document.createElement("button");
@@ -474,12 +579,61 @@
     } finally { URL.revokeObjectURL(image.src); }
   }
 
-  function append(role, body, result, original) {
+  // Build a small safe subset of Markdown. Never inject HTML or load remote images.
+  function formatReply(text) {
+    if (text.includes("<svg") || !/```|\*\*|^#{1,4} |^[-*] |`/m.test(text)) return paragraph(text);
+    const body = document.createElement("div");
+    body.className = "ai-formatted";
+    let block = null, lines = [];
+    function flushCode() {
+      if (block === null) return;
+      const pre = document.createElement("pre"), head = document.createElement("div");
+      const code = document.createElement("code"), copy = label("button", "copyCode");
+      head.className = "ai-row"; head.textContent = block || t("code");
+      code.textContent = lines.join("\n");
+      copy.type = "button";
+      copy.onclick = async () => {
+        try { await navigator.clipboard.writeText(code.textContent); copy.textContent = t("copied"); }
+        catch { getSelection().selectAllChildren(code); }
+      };
+      head.append(copy); pre.append(head, code); body.append(pre);
+      lines = []; block = null;
+    }
+    for (const line of text.split(/\r?\n/)) {
+      if (/^\s*```/.test(line)) {
+        if (block === null) block = line.trim().slice(3, 43);
+        else flushCode();
+      } else if (block !== null) lines.push(line);
+      else {
+        const row = document.createElement("div");
+        if (/^#{1,4} /.test(line)) row.className = "ai-subhead";
+        const parts = line.replace(/^#{1,4} /, "").replace(/^[-*] /, "• ").split(/(\*\*[^*]+\*\*|`[^`]+`)/);
+        parts.forEach((part, index) => {
+          if (index % 2 === 0) row.append(part);
+          else {
+            const bold = part.startsWith("*"), node = document.createElement(bold ? "b" : "code");
+            node.textContent = bold ? part.slice(2, -2) : part.slice(1, -1);
+            row.append(node);
+          }
+        });
+        body.append(row);
+      }
+    }
+    flushCode();
+    return body;
+  }
+  function append(role, body, result, original, target = el.Log) {
     const item = document.createElement("article"), head = document.createElement("div");
     item.className = "ai-message " + role;
     head.className = "ai-row";
     const meta = document.createElement("strong");
-    if (!result) { meta.dataset.label = "you"; meta.textContent = t("you"); }
+    if (!result) {
+      meta.dataset.label = "you"; meta.textContent = t("you");
+      const edit = label("button", "reuseText");
+      edit.type = "button";
+      edit.onclick = () => insertPrompt(original);
+      head.append(edit);
+    }
     else {
       const { input_tokens: input, output_tokens: output } = result.usage;
       meta.textContent = result.model;
@@ -496,21 +650,22 @@
         button.onclick = async () => {
           try { await navigator.clipboard.writeText(original); button.textContent = t("copied"); }
           catch {
-            const details = body.querySelector("details");
+            const live = item.lastElementChild;
+            const details = live.querySelector("details");
             if (details) details.open = true;
-            const range = document.createRange(); range.selectNodeContents(body);
+            const range = document.createRange(); range.selectNodeContents(live);
             getSelection().removeAllRanges(); getSelection().addRange(range);
           }
         };
         head.append(button);
       }
     }
-    head.prepend(meta); item.append(head, body); el.Log.append(item);
+    head.prepend(meta); item.append(head, body); target.append(item);
     const img = body.querySelector("img");
     if (img) img.onload = () => {
       if (el.Log.lastChild === item) el.Log.parentElement.scrollTop = el.Log.parentElement.scrollHeight;
     };
-    el.Log.parentElement.scrollTop = el.Log.parentElement.scrollHeight;
+    if (target === el.Log) el.Body.scrollTop = el.Body.scrollHeight;
   }
   // A hint only. A guess must never initiate a billable image request.
   function looksLikeImage(prompt) {
@@ -518,81 +673,365 @@
     return /^(?:(?:请|請|麻烦|幫我|帮我|给我|給我|你|能不能|可以|用\s*GPT\s*Image)\s*)*(?:画|畫|绘制|繪製|生图|生圖|(?:生成|制作|做|创作|创建).{0,36}(?:图|圖|画|畫|照片|海报|海報|壁纸|壁紙))/i.test(prompt)
       || /^(?:please\s+)?(?:draw\b|paint\b|(?:generate|create|make)\b.{0,40}\b(?:image|picture|photo|illustration|poster|wallpaper)\b)/i.test(prompt);
   }
+  const chatPost = (action, args = {}, keepalive = false) =>
+    post("chat-" + action, { revision: config.revision, ...args }, keepalive);
+  const identity = () => ({ id: current.id, version: current.version });
+  function report(e, fallback = "failed") {
+    error = true;
+    notice = Object.hasOwn(copy, e.message) ? e.message : fallback;
+    render();
+  }
+  function updateRow(row) {
+    chats = [row, ...chats.filter(item => item.id !== row.id)].sort((a, b) => b.updated - a.updated);
+    if (current?.id === row.id) current = row;
+    renderChats();
+  }
+  async function flushDraft() {
+    clearTimeout(draftTimer);
+    if (draftTask) await draftTask;
+    if (!unflushed() || waiting()) return;
+    const draft = el.Prompt.value;
+    draftTask = (async () => {
+      const row = await chatPost("draft", { ...identity(), draft }, new Blob([JSON.stringify(draft)]).size < 62000);
+      savedDraft = draft;
+      updateRow(row);
+      if (notice === "draftFailed") { error = false; notice = ""; }
+    })();
+    try { await draftTask; }
+    finally { draftTask = null; render(); }
+  }
+  const saveDraft = () => flushDraft().catch(e => report(e, "draftFailed"));
+  function onInput() {
+    if (!["chat_changed", "ai_changed"].includes(notice)) { notice = ""; error = false; }
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, 300);
+    render();
+  }
+  function insertPrompt(text) {
+    if (el.Prompt.disabled) return;
+    const end = el.Prompt.value.length;
+    if (end + text.length + (end ? 1 : 0) > el.Prompt.maxLength) return report(new Error("ai_length"));
+    el.Prompt.setRangeText((end ? "\n" : "") + text, end, end, "end");
+    el.Prompt.focus();
+    onInput();
+  }
+  window.addEventListener("pagehide", () => { if (unflushed()) void saveDraft(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && unflushed()) void saveDraft(); });
+
+  const bytesOf = value => Uint8Array.fromBase64 ? Uint8Array.fromBase64(value)
+    : Uint8Array.from(atob(value), ch => ch.charCodeAt(0));
+  function encodeFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(",")[1]);
+      reader.onerror = () => reject(new Error("chat_file_type"));
+      reader.readAsDataURL(file);
+    });
+  }
+  // Load binary contents only when visible. Revoke all URLs on navigation.
+  const previews = new IntersectionObserver(entries => {
+    for (const entry of entries) if (entry.isIntersecting) {
+      previews.unobserve(entry.target);
+      entry.target.loadPreview();
+    }
+  }, { rootMargin: "250px" });
+  function lazy(node, load) {
+    node.loadPreview = async () => {
+      try { await load(); }
+      catch {
+        if (!node.isConnected) return;
+        const retry = label("button", "retryFile");
+        retry.type = "button"; retry.onclick = node.loadPreview;
+        node.replaceChildren(retry);
+      }
+    };
+    previews.observe(node);
+  }
+  function revoke(node) {
+    for (const img of node.querySelectorAll("img")) URL.revokeObjectURL(img.src);
+    for (const item of node.querySelectorAll(".ai-file-preview")) previews.unobserve(item);
+  }
+  async function fileBlob(id, file) {
+    const result = await chatPost("file", { id, file: file.id });
+    return new Blob([bytesOf(result.data)], { type: file.mime });
+  }
+  async function previewFile(id, file, source) {
+    const blob = await fileBlob(id, file);
+    if (!source.isConnected || id !== current?.id) return;
+    const url = URL.createObjectURL(blob), link = label("a", "saveFile");
+    link.href = url; link.download = file.name;
+    const image = file.mime.startsWith("image/");
+    if (!image && !file.mime.startsWith("text/")) {
+      link.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+      return;
+    }
+    const dialog = document.createElement("dialog"), close = label("button", "close");
+    const bar = document.createElement("div"), title = document.createElement("span");
+    dialog.className = "ai-lightbox ai-file-view";
+    dialog.setAttribute("aria-label", file.name);
+    if (image) {
+      const img = new Image();
+      img.src = url; img.alt = file.name; img.onclick = () => dialog.close();
+      dialog.append(img);
+    } else {
+      const pre = document.createElement("pre");
+      pre.textContent = await blob.slice(0, 65536).text();
+      dialog.append(pre);
+      if (blob.size > 65536) dialog.append(label("p", "truncated"));
+    }
+    title.textContent = file.name;
+    close.type = "button"; close.className = "ghost-button"; close.onclick = () => dialog.close();
+    bar.className = "ai-picture-actions";
+    bar.append(title, link, close); dialog.append(bar);
+    dialog.onclose = () => { URL.revokeObjectURL(url); dialog.remove(); };
+    root.append(dialog); dialog.showModal();
+  }
+  function chips(items, draft) {
+    const group = document.createElement("div"), id = current.id;
+    group.className = "ai-chips";
+    for (const file of items) {
+      const chip = document.createElement("div"), main = document.createElement("button");
+      const preview = document.createElement("span"), name = document.createElement("span");
+      chip.className = "ai-file";
+      main.type = "button"; main.title = file.name + " · " + t(/^(?:image|text)\//.test(file.mime) ? "viewFile" : "saveFile");
+      name.textContent = file.name;
+      preview.className = "ai-file-preview";
+      preview.textContent = file.name.split(".").pop().toUpperCase().slice(0, 5);
+      if (file.mime.startsWith("image/")) lazy(preview, async () => {
+        const blob = await fileBlob(id, file);
+        if (!preview.isConnected) return;
+        const img = new Image();
+        img.src = URL.createObjectURL(blob); img.alt = file.name;
+        preview.replaceChildren(img);
+      });
+      main.append(preview, name);
+      main.onclick = async () => {
+        try { await previewFile(id, file, main); } catch (e) { report(e); }
+      };
+      chip.append(main);
+      if (draft) {
+        const remove = document.createElement("button");
+        remove.type = "button"; remove.textContent = "×";
+        remove.title = t("detach"); remove.setAttribute("aria-label", t("detach") + " " + file.name);
+        remove.onclick = () => changeFiles([], file.id);
+        chip.append(remove);
+      }
+      group.append(chip);
+    }
+    return group;
+  }
+  function renderFiles(items) {
+    revoke(el.Files);
+    files = items;
+    el.Files.replaceChildren(...(files.length ? [chips(files, true)] : []));
+  }
+  function attachFiles(incoming) {
+    const list = Array.from(incoming);
+    if (!list.length || el.Attach.disabled) return;
+    const size = [...files, ...list].reduce((sum, file) => sum + file.size, 0);
+    if (list.some(file => !file.size)) return report(new Error("chat_file_type"));
+    if (files.length + list.length > 8 || size > 20 * 1048576 || list.some(f => f.size > 12 * 1048576))
+      return report(new Error("chat_file_limit"));
+    return changeFiles(list);
+  }
+  async function changeFiles(list, remove) {
+    if (el.Attach.disabled) return;
+    busy = "files"; notice = "attaching"; error = false; render();
+    const rejected = [];
+    try {
+      await flushDraft();
+      for (const file of remove ? [null] : list) {
+        try {
+          const result = remove ? await chatPost("detach", { ...identity(), file: remove }) :
+            await chatPost("attach", { ...identity(), name: file.name, data: await encodeFile(file) });
+          updateRow(result.current);
+          renderFiles(result.files);
+        } catch (e) {
+          if (!file || e.message !== "chat_file_type") throw e;
+          rejected.push(file.name);
+        }
+      }
+      notice = rejected.length ? "chat_file_type" : "";
+      error = !!rejected.length;
+    } catch (e) { report(e); }
+    finally {
+      busy = ""; render(); el.Prompt.focus({ preventScroll: true });
+      if (rejected.length) el.Notice.append(" " + t("fileError") + " · " + rejected.join(", "));
+    }
+  }
+
+  function drawTurn(turn, target = el.Log) {
+    const user = document.createElement("div");
+    if (turn.files.length) user.append(chips(turn.files, false));
+    user.append(paragraph(turn.prompt));
+    append("user", user, null, turn.prompt, target);
+    const result = turn.reply, id = current.id;
+    if (turn.image || result.png) {
+      const holder = document.createElement("div");
+      holder.className = "ai-picture-space";
+      append("assistant", holder, result, null, target);
+      lazy(holder, async () => {
+        const data = result.png || (await chatPost("png", { id, seq: turn.seq })).png;
+        if (!holder.isConnected) return;
+        const box = picture(new Blob([bytesOf(data)], { type: "image/png" }), turn.prompt);
+        const img = box.querySelector("img");
+        try { await img.decode(); }
+        catch (e) { revoke(box); throw e; }
+        if (!holder.isConnected) { revoke(box); return; }
+        holder.replaceChildren(box);
+        holder.classList.remove("ai-picture-space");
+        if (holder.closest("article") === el.Log.lastChild) el.Body.scrollTop = el.Body.scrollHeight;
+      });
+    } else {
+      const body = formatReply(result.text);
+      append("assistant", body, result, result.text, target);
+      if (result.text.includes("<svg")) lazy(body, async () => {
+        const preview = await previewSvg(result.text).catch(() => null);
+        if (!preview) return;
+        if (!body.isConnected) { revoke(preview); return; }
+        const item = body.closest("article"), button = item.querySelector("[data-label=copy]");
+        if (button) { button.dataset.label = "copyText"; button.textContent = t("copyText"); }
+        body.replaceWith(preview);
+        if (item === el.Log.lastChild) el.Body.scrollTop = el.Body.scrollHeight;
+      });
+    }
+  }
+  function scheduleRead() {
+    clearTimeout(refreshTimer);
+    if (!current?.busy || pending.has(current.id)) return;
+    const id = current.id;
+    refreshTimer = setTimeout(() => {
+      if (current?.id !== id) return;
+      if (unavailable() || changed()) scheduleRead();
+      else navigate("read", { id });
+    }, 2400);
+  }
+  function show(view) {
+    clearChat();
+    current = view?.current;
+    chats = view?.chats || [];
+    savedDraft = el.Prompt.value = view?.draft || "";
+    renderFiles(view?.files || []);
+    olderThan = view?.turns[0]?.seq;
+    el.Older.hidden = !view?.older;
+    for (const turn of view?.turns || []) drawTurn(turn);
+    const recovery = recoveries.get(current?.id);
+    if (recovery) drawTurn(recovery);
+    notice = recovery ? "unsaved" : current?.error || "";
+    if (notice && !Object.hasOwn(copy, notice)) notice = "uncertain";
+    error = !!notice;
+    renderChats();
+    resetForm();
+    render();
+    el.Body.scrollTop = el.Body.scrollHeight;
+    scheduleRead();
+  }
+  async function navigate(action, extra = {}, discard = false) {
+    if (unavailable()) return;
+    if (!discard && changed()) { el.Settings.open = true; return report(new Error("pending")); }
+    if (!discard && recoveries.has(current?.id) && !confirm(t("unsaved"))) return;
+    busy = "navigate"; render();
+    try {
+      if (!discard) await flushDraft();
+      if (action === "older") {
+        const page = await chatPost("older", { id: current.id, before: olderThan });
+        const fragment = document.createDocumentFragment(), height = el.Body.scrollHeight;
+        for (const turn of page.turns) drawTurn(turn, fragment);
+        el.Log.prepend(fragment);
+        olderThan = page.turns[0]?.seq;
+        el.Older.hidden = !page.older;
+        el.Body.scrollTop += el.Body.scrollHeight - height;
+      } else if (action === "rename") {
+        updateRow(await chatPost(action, { ...identity(), ...extra }));
+      } else {
+        const view = await chatPost(action, action === "delete" ? identity() : extra);
+        if (action === "new" || action === "delete") el.Filter.value = "";
+        show(view);
+      }
+    } catch (e) { report(e); }
+    finally { busy = ""; render(); }
+  }
+
+  async function send(kind) {
+    if (el.Send.disabled || (kind === "image" && el.Image.disabled)) return;
+    const prompt = el.Prompt.value.trim() || t("describe");
+    if (kind === "image" && files.some(file => !["image/jpeg", "image/png", "image/webp"].includes(file.mime)))
+      return report(new Error("chat_reference"));
+    if (kind === "send" && notice !== "chooseImage" && looksLikeImage(prompt)) {
+      notice = "chooseImage"; error = false; render(); return;
+    }
+    busy = "prepare"; error = false; notice = ""; render();
+    try { await flushDraft(); }
+    catch (e) { busy = ""; report(e, "draftFailed"); return; }
+    const target = identity(), id = target.id, originals = files;
+    pending.set(id, kind);
+    busy = ""; renderChats(); render();
+    let problem, result;
+    try {
+      result = await chatPost("send", { ...target, kind, prompt });
+      if (result.unsaved) recoveries.set(id, { prompt, files: originals, reply: result.reply });
+    } catch (e) { problem = e; }
+    finally { pending.delete(id); }
+    if (result?.current) updateRow(result.current);
+    if (current?.id === id && ["chat_changed", "ai_changed"].includes(problem?.message)) {
+      renderChats(); report(problem); return;
+    }
+    // A different chat may have been opened, with its own draft, while the
+    // provider was responding. Only ever refresh the originating conversation.
+    if (current?.id === id && !busy) {
+      busy = "refresh"; render();
+      try {
+        show(await chatPost("read", { id }));
+        if (problem) report(problem, "uncertain");
+        if (result?.recorded === false) report(new Error("lost"));
+      } catch (e) { report(e, "uncertain"); }
+      finally {
+        busy = ""; render();
+        if (!root.hidden) el.Prompt.focus({ preventScroll: true });
+      }
+    } else {
+      renderChats(); render();
+      scheduleRead();
+    }
+    void loadBalance();
+  }
   async function request(action) {
     if (busy || (!config && action !== "status")) return;
     const payload = action === "status" ? {} : { revision: config.revision };
     if (action === "catalog" || action === "save") payload.key = el.Key.value.trim();
     if (action === "save") {
-      if (payload.key && (el.Log.childElementCount || config.connected) && !confirm(t("resetKey"))) return;
+      if (payload.key && config.connected && !confirm(t("resetKey"))) return;
       Object.assign(payload, { model: el.Model.value, limit: Number(el.Limit.value), effort: el.Effort.value });
     }
-    const sending = action === "send" || action === "image";
-    const prompt = el.Prompt.value.trim();
-    if (sending) {
-      if (el.Send.disabled) return;
-      if (action === "image") payload.prompt = prompt;
-      else if (notice !== "chooseImage" && looksLikeImage(prompt)) {
-        notice = "chooseImage"; error = false; render(); return;
-      } else payload.messages = [...messages, { role: "user", content: prompt }];
-      if (payload.messages?.length > 41 || new Blob([JSON.stringify(payload)]).size > 128 * 1024) {
-        notice = "ai_length"; error = true; render(); return;
-      }
-    }
-    busy = action; error = false;
-    notice = ({ send: "sending", image: "generating", save: "saving", catalog: "fetching" })[action] || "";
-    render();
+    busy = action; error = false; notice = action === "save" ? "saving" : ""; render();
     try {
-      const response = await fetch("/api/workflow/ai/" + action, {
-        method: "POST", mode: "same-origin", cache: "no-store", redirect: "error",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.code);
-      notice = "";
-      if (action === "catalog") {
+      if (action !== "status") await flushDraft();
+      if (action === "save" && current && !payload.key) {
+        const { model, effort, limit } = payload;
+        updateRow(await chatPost("model", { ...identity(), model, effort, limit }));
+        el.Settings.open = false; notice = "done";
+      } else if (action === "catalog") {
+        const result = await post(action, payload);
         ids = result.models; loaded = true;
-        el.Search.value = ""; showModels(el.Model.value || config.model); notice = "found";
-      } else if (sending) {
-        let body;
-        if (action === "image") {
-          const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(result.png)
-            : Uint8Array.from(atob(result.png), ch => ch.charCodeAt(0));
-          body = picture(new Blob([bytes], { type: "image/png" }), prompt);
-          try { await body.querySelector("img").decode(); }
-          catch {
-            URL.revokeObjectURL(body.querySelector("img").src);
-            throw new Error("ai_image_invalid");
-          }
-        } else {
-          body = await previewSvg(result.text).catch(() => null) || paragraph(result.text);
-          messages.push(payload.messages.at(-1), { role: "assistant", content: result.text });
-        }
-        append("user", paragraph(prompt));
-        append("assistant", body, result, result.text);
-        if (result.recorded === false) { notice = "lost"; error = true; }
-        el.Prompt.value = "";
+        el.Search.value = ""; showModels(el.Model.value || options().model); notice = "found";
       } else {
-        if (action === "forget" || payload.key) clearChat();
-        config = result;
-        if (action === "save") {
-          el.Key.value = ""; el.Search.value = ""; showModels(config.model);
-          notice = "done";
-        } else {
-          resetForm();
-          if (action === "forget") notice = "removed";
-        }
+        config = await post(action, payload);
+        el.Settings.open = !config.connected;
+        show(null);
+        if (config.connected) show(await chatPost("open", { id: "" }));
+        if (action === "forget") notice = "removed";
       }
-    } catch (e) {
-      error = true;
-      notice = Object.hasOwn(copy, e.message) ? e.message : sending ? "uncertain" : "failed";
-    } finally {
-      if (sending || action === "save" || action === "forget") await loadBalance();
+    } catch (e) { report(e); }
+    finally {
+      if (action === "save" || action === "forget") void loadBalance();
       busy = ""; render();
-      if (sending && !root.hidden) el.Prompt.focus({ preventScroll: true });
     }
   }
-  el.Key.oninput = () => { loaded = false; ids = !el.Key.value && config.model ? [config.model] : [];
-    el.Search.value = ""; showModels(config.model); notice = ""; error = false; render(); };
+  el.Key.oninput = () => {
+    loaded = false; ids = !el.Key.value && options().model ? [options().model] : [];
+    el.Search.value = ""; showModels(options().model); notice = ""; error = false; render();
+  };
+  el.Filter.oninput = renderChats;
   el.Search.oninput = () => { showModels(el.Model.value); render(); };
   for (const node of [el.Model, el.Effort, el.Limit]) node.onchange = () => { notice = ""; error = false; render(); };
   el.Fetch.onclick = () => request("catalog");
@@ -600,17 +1039,52 @@
   el.Forget.onclick = () => { if (confirm(t("confirm"))) request("forget"); };
   el.Retry.onclick = () => request("status");
   el.Cancel.onclick = () => { resetForm(); notice = ""; error = false; render(); };
-  el.New.onclick = () => { if (confirm(t("reset"))) { clearChat(); notice = ""; error = false; render(); } };
-  el.Send.onclick = () => request("send");
-  el.Image.onclick = () => request("image");
-  el.Prompt.oninput = () => { if (notice === "chooseImage") notice = ""; render(); };
-  el.Prompt.onkeydown = event => {
-    if (event.ctrlKey && event.key === "Enter" && !event.isComposing && !event.repeat) el.Send.click();
+  el.New.onclick = () => navigate("new");
+  el.Older.onclick = () => navigate("older");
+  el.Reload.onclick = () => {
+    if (notice === "draftFailed") return saveDraft();
+    if ((unflushed() || changed()) && !confirm(t("reloadConfirm"))) return;
+    if (notice === "ai_changed" || !current) request("status");
+    else navigate("open", { id: notice === "chat_changed" ? "" : current.id }, true);
   };
+  el.Delete.onclick = () => { if (confirm(t("removeConfirm"))) navigate("delete"); };
+  el.Rename.onclick = () => {
+    const title = prompt(t("rename"), current.title || t("untitled"))?.trim();
+    if (title) navigate("rename", { title: title.slice(0, 100) });
+  };
+  el.Send.onclick = () => send("send");
+  el.Image.onclick = () => send("image");
+  el.Prompt.oninput = onInput;
+  el.Prompt.onkeydown = event => {
+    if (event.ctrlKey && event.key === "Enter" && !event.isComposing && !event.repeat) {
+      event.preventDefault(); el.Send.click();
+    }
+  };
+  el.Templates.onchange = () => {
+    if (el.Templates.value) insertPrompt(t(el.Templates.value + "Prompt"));
+    el.Templates.value = "";
+  };
+  el.Attach.onclick = () => el.Picker.click();
+  el.Picker.onchange = () => { attachFiles(el.Picker.files); el.Picker.value = ""; };
+  root.addEventListener("paste", event => {
+    if (event.target.closest("input") || !event.clipboardData.files.length || el.Attach.disabled) return;
+    event.preventDefault();
+    attachFiles(event.clipboardData.files);
+  });
+  for (const type of ["dragenter", "dragover", "drop"]) root.addEventListener(type, event => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault(); event.stopPropagation();
+    el.Drop.hidden = type === "drop" || el.Attach.disabled;
+    if (type === "drop") attachFiles(event.dataTransfer.files);
+    else event.dataTransfer.dropEffect = el.Attach.disabled ? "none" : "copy";
+  }, true);
+  root.addEventListener("dragleave", event => {
+    if (!root.contains(event.relatedTarget)) el.Drop.hidden = true;
+  });
   let started = false;
   window.ConsoleAI = {
     translate,
-    hasDraft: () => Boolean(busy || editing || savingBalance || changed() || el.Prompt.value || el.Log.childElementCount),
+    hasDraft: () => Boolean(busy || pending.size || recoveries.size || editing || savingBalance || changed() || unflushed()),
     activate() {
       if (!readingBalance && !editing) void loadBalance();
       if (!started) { started = true; void request("status"); }

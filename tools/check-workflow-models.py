@@ -354,15 +354,172 @@ class AdapterChecks(unittest.TestCase):
 
     def test_desktop_ai_routes_reject_phone_and_extra_targets(self):
         from types import SimpleNamespace
+        from console_ai_history import FIELDS
         from workflow_http import workflow_post, WorkflowError
         adapter = WorkflowModels(self.directory)
         service = SimpleNamespace(models=adapter)
-        for name in ("status", "catalog", "save", "forget", "send", "image", "usage", "calibrate", "balance"):
+        for name in ("status", "catalog", "save", "forget", "send", "image", "usage", "calibrate", "balance", *FIELDS):
             with self.assertRaises(WorkflowError):
                 workflow_post(service, "ai/" + name, {}, desktop=False)
         self.error("invalid_input", lambda: workflow_post(service, "ai/catalog",
                    {"revision": "", "key": TOKEN, "endpoint": self.endpoint}, desktop=True))
         self.assertFalse(workflow_post(service, "ai/status", {}, desktop=True)["connected"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_private_chat_lifecycle_and_late_delivery(self):
+        from unittest.mock import patch
+        from concurrent.futures import ThreadPoolExecutor
+        from console_ai import desktop_ai
+        from PIL import Image
+        adapter = WorkflowModels(self.directory)
+        models = {"data": [{"id": "gpt-5.4-mini"}, {"id": "gpt-5.4"}]}
+        with patch.object(adapter, "_request", return_value=models):
+            desktop_ai(adapter, "catalog", {"key": TOKEN, "revision": ""})
+            state = desktop_ai(adapter, "save", {"key": TOKEN, "revision": "", "model": "gpt-5.4-mini",
+                                                "effort": "", "limit": 4096})
+
+        def chat(action, row=None, **args):
+            if row:
+                args.update(id=row["id"], version=row["version"])
+            return desktop_ai(adapter, "chat-" + action, {"revision": state["revision"], **args})
+
+        first = chat("open", id="")["current"]
+        renamed = chat("rename", first, title="My private chat")
+        self.error("chat_changed", lambda: chat("draft", first, draft="stale"))
+        self.error("ai_catalog", lambda: chat("model", renamed, model="unknown", effort="", limit=4096))
+        custom = chat("model", renamed, model="gpt-5.4", effort="low", limit=8192)
+        answer = {"output": [{"type": "message", "content": [{"type": "output_text", "text": "private answer"}]}],
+                  "usage": {"input_tokens": 10, "output_tokens": 20}}
+        started, resume = threading.Event(), threading.Event()
+
+        def later(*args, **kwargs):
+            started.set()
+            self.assertTrue(resume.wait(10))
+            return answer
+
+        with patch.object(adapter, "_request", side_effect=later) as send, ThreadPoolExecutor(1) as pool:
+            late = pool.submit(chat, "send", custom, kind="send", prompt="private question")
+            self.assertTrue(started.wait(5))
+            try:
+                pending = chat("read", id=custom["id"])["current"]
+                self.assertEqual(pending["busy"], "send")
+                self.error("chat_changed", lambda: chat("delete", pending))
+                self.error("chat_changed", lambda: chat("send", custom, kind="send", prompt="duplicate"))
+                other = chat("new")["current"]
+                self.assertEqual(other["model"], "gpt-5.4-mini")
+                other = chat("draft", other, draft="private unsent draft")
+            finally:
+                resume.set()
+            done = late.result()["current"]
+            self.assertEqual(send.call_count, 1)
+            self.assertEqual(json.loads(send.call_args.args[3])["reasoning"], {"effort": "low"})
+            self.assertEqual(done["spentNano"], 325000)
+        adapter = WorkflowModels(self.directory)
+        restored = chat("open", id="")
+        self.assertEqual(restored["current"], other)
+        self.assertEqual(restored["draft"], "private unsent draft")
+        self.assertFalse(restored["turns"])
+        self.assertEqual(chat("open", id=done["id"])["current"], done)
+        with patch.object(adapter, "_request", return_value=answer) as send:
+            self.error("chat_changed", lambda: chat("send", custom, kind="send", prompt="stale"))
+            send.assert_not_called()
+            chat("send", other, kind="send", prompt="other topic")
+            self.assertEqual(json.loads(send.call_args.args[3])["input"], [{"role": "user", "content": "other topic"}])
+            buf = io.BytesIO()
+            Image.new("RGB", (16, 16)).save(buf, "PNG")
+            png = base64.b64encode(buf.getvalue()).decode()
+            send.return_value = {"data": [{"b64_json": png}]}
+            done = chat("send", done, kind="image", prompt="draw a lake")["current"]
+            self.assertEqual(done["unpriced"], 1)
+            adapter = WorkflowModels(self.directory)
+            view = chat("open", id="")
+            self.assertTrue(view["turns"][-1]["image"])
+            self.assertNotIn(png, json.dumps(view))
+            seq = view["turns"][-1]["seq"]
+            self.assertEqual(chat("png", id=done["id"], seq=seq)["png"], png)
+            self.error("chat_changed", lambda: chat("png", id=other["id"], seq=seq))
+        with patch.object(adapter, "_request", return_value=answer) as send:
+            done = chat("send", done, kind="send", prompt="follow up")["current"]
+            request = json.loads(send.call_args.args[3])
+            self.assertEqual(request["model"], "gpt-5.4")
+            self.assertEqual([v["content"] for v in request["input"]], ["private question", "private answer", "follow up"])
+            send.side_effect = WorkflowModelError("provider_unreachable", "offline", 502)
+            self.error("provider_unreachable", lambda: chat("send", done, kind="send", prompt="keep on failure"))
+            self.assertEqual(send.call_count, 2)
+        view = chat("open", id="")
+        self.assertEqual(view["draft"], "keep on failure")
+        self.assertEqual(view["current"]["unpriced"], 2)
+        archive = (self.directory / "workflow.sqlite3").read_bytes()
+        for secret in [b"My private chat", b"private question", b"private answer", b"keep on failure", buf.getvalue()]:
+            self.assertNotIn(secret, archive)
+        with patch.object(adapter, "_request", return_value=models):
+            for key in (TOKEN + "-second", TOKEN):
+                desktop_ai(adapter, "catalog", {"key": key, "revision": state["revision"]})
+                state = desktop_ai(adapter, "save", {"key": key, "revision": state["revision"], "model": "gpt-5.4",
+                                                     "effort": "", "limit": 4096})
+                if key != TOKEN:
+                    self.error("chat_changed", lambda: chat("open", id=done["id"]))
+                    self.assertEqual(len(chat("open", id="")["chats"]), 1)
+        self.assertEqual(chat("open", id="")["current"], view["current"])
+        self.assertEqual(chat("delete", view["current"])["current"]["id"], other["id"])
+        self.error("chat_changed", lambda: chat("png", id=done["id"], seq=seq))
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_chat_files_are_local_scoped_and_bound_to_the_submitted_turn(self):
+        from unittest.mock import patch
+        from console_ai import desktop_ai
+        from console_api_cost import estimate_nano, IMAGE_MODEL
+        adapter = WorkflowModels(self.directory)
+        with patch.object(adapter, "_request", return_value={"data": [{"id": "gpt-5.4"}]}) as api:
+            setup = {"key": TOKEN, "revision": ""}
+            desktop_ai(adapter, "catalog", setup)
+            state = desktop_ai(adapter, "save", {**setup, "model": "gpt-5.4", "limit": 4096, "effort": ""})
+
+            def call(action, **args):
+                return desktop_ai(adapter, "chat-" + action, {"revision": state["revision"], **args})
+
+            def change(action, **args):
+                return call(action, id=chat["id"], version=chat["version"], **args)
+
+            chat = call("open", id="")["current"]
+            content = base64.b64encode("私有文本".encode()).decode()
+            for name in ("../bad.txt", "bad.exe", "fake.pdf", "fake.png", "bad.xlsx", "bad:stream.md"):
+                self.error("chat_file_type", lambda: change("attach", name=name, data=content))
+            added = change("attach", name="报告.md", data=content)
+            chat, first = added["current"], added["files"][0]
+            self.assertEqual(call("file", id=chat["id"], file=first["id"])["data"], content)
+            other = call("new")["current"]
+            self.error("chat_changed", lambda: call("file", id=other["id"], file=first["id"]))
+            self.error("chat_reference", lambda: change("send", kind="image", prompt="edit"))
+            chat = change("detach", file=first["id"])["current"]
+            self.error("chat_changed", lambda: call("file", id=chat["id"], file=first["id"]))
+            for number in range(8):
+                added = change("attach", name=f"note{number}.txt", data=content)
+                chat = added["current"]
+            self.error("chat_file_limit", lambda: change("attach", name="extra.md", data=content))
+            self.assertEqual(api.call_count, 1)
+            api.return_value = {"output": [{"type": "message", "content": [{"type": "output_text", "text": "done"}]}]}
+            chat = change("send", kind="send", prompt="summarize")["current"]
+            parts = json.loads(api.call_args.args[3])["input"][0]["content"]
+            self.assertEqual(len(parts), 9)
+            self.assertEqual(parts[1]["file_data"], "data:text/plain;base64," + content)
+            view = call("read", id=chat["id"])
+            self.assertEqual(view["files"], [])
+            self.assertEqual(len(view["turns"][0]["files"]), 8)
+            self.error("chat_changed", lambda: change("detach", file=added["files"][0]["id"]))
+            for index in range(21):
+                chat = change("send", kind="send", prompt="summarize")["current"]
+            context = json.loads(api.call_args.args[3])["input"]
+            self.assertEqual(len(context), 41)
+            self.assertTrue(all(isinstance(turn["content"], str) for turn in context))
+            recent = call("read", id=chat["id"])
+            self.assertTrue(recent["older"])
+            earlier = call("older", id=chat["id"], before=recent["turns"][0]["seq"])
+            self.assertEqual(len(earlier["turns"]), 2)
+            self.assertFalse(earlier["older"])
+            self.assertNotIn("私有文本".encode(), (self.directory / "workflow.sqlite3").read_bytes())
+            self.assertEqual(estimate_nano({"usage": {"input_tokens": 101, "output_tokens": 500,
+                "input_tokens_details": {"text_tokens": 1, "image_tokens": 100}}}, IMAGE_MODEL), 15805000)
 
     @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
     def test_desktop_generation_sends_one_prompt_and_accounts_for_images(self):

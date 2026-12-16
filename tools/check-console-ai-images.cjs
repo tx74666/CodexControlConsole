@@ -3,6 +3,8 @@ const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawn } = require("node:child_process");
+const { createInterface } = require("node:readline");
 
 async function run(browser) {
   const installed = process.argv.includes("--installed");
@@ -13,10 +15,19 @@ async function run(browser) {
     : 'Landscape\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 650"><circle cx="50" cy="50" r="40"/></svg>';
   let reply = original, png, fail = false;
   const calls = [], errors = [];
+  const bridge = spawn(process.env.CONSOLE_TEST_PYTHON || "python",
+    ["-B", "-u", path.join(__dirname, "console-ai-test-provider.py")], { windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
+  browser.on("disconnected", () => bridge.stdin.end());
+  const pending = [];
+  createInterface({ input: bridge.stdout }).on("line", line => pending.shift()(JSON.parse(line)));
+  const ask = (action, body) => new Promise(resolve => {
+    pending.push(resolve);
+    bridge.stdin.write(JSON.stringify({ action, body, reply, fail }) + "\n");
+  });
   const page = await browser.newPage({ viewport: { width: 1440, height: 980 } });
   page.setDefaultTimeout(8000);
   page.on("pageerror", error => errors.push(error.message));
-  page.on("dialog", dialog => dialog.accept());
+  page.on("dialog", dialog => dialog.accept(dialog.type() === "prompt" ? "附件验证" : undefined));
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "clipboard", { value: {
       write: async ([item]) => { window.copied = await item.getType("image/png"); },
@@ -28,13 +39,10 @@ async function run(browser) {
     if (url.origin !== origin) return route.abort();
     if (url.pathname.startsWith("/api/workflow/ai/")) {
       const action = url.pathname.split("/").pop();
-      if (action === "status") return route.fulfill({ json: { model: "gpt-6.3-astra", imageModel: "gpt-image-2.6-flare",
-        connected: true, limit: 4096, effort: "", revision: "fixture" } });
-      if (action === "balance" || action === "usage") return route.fulfill({ json: {} });
-      calls.push({ action, body: request.postDataJSON() });
-      if (fail) return route.fulfill({ status: 502, json: { code: "ai_image_invalid" } });
-      const data = action === "image" ? { model: "gpt-image-2.6-flare", png } : { model: "gpt-6.3-astra", text: reply };
-      return route.fulfill({ json: { ...data, usage: {}, recorded: true } });
+      if (action === "usage") return route.fulfill({ json: {} });
+      const { requests, ...response } = await ask(action, request.postDataJSON());
+      calls.push(...requests);
+      return route.fulfill(response);
     }
     if (request.method() !== "GET" || url.pathname.startsWith("/api/")) return route.abort();
     if (installed) return route.continue();
@@ -52,6 +60,7 @@ async function run(browser) {
   const input = page.locator("#aiPrompt"), send = page.locator("#aiSend"), image = page.locator("#aiImage");
   const last = page.locator("#aiLog article.assistant").last();
   const ready = () => page.waitForFunction(() => !document.getElementById("aiPrompt").disabled);
+  await ready();
   await input.fill("请用 SVG 画风景");
   await send.click();
   await ready();
@@ -88,26 +97,27 @@ async function run(browser) {
   assert.equal(await image.evaluate(el => el.classList.contains("primary-action")), true);
   await page.evaluate(() => { window.copied = null; document.getElementById("aiImage").click(); document.getElementById("aiImage").click(); });
   await ready();
-  assert.deepEqual(calls[1], { action: "image", body: { prompt: "帮我生成一张图", revision: "fixture" } });
+  assert.equal(calls[1].route, "images/generations");
+  assert.equal(calls[1].payload.prompt, "帮我生成一张图");
   assert.equal(calls.length, 2);
   await last.locator("[data-label=copyImage]").click();
   await page.waitForFunction(() => window.copied?.size);
-  assert.equal(await copied(), sha);
+  const imageHash = await copied();
   const [second] = await Promise.all([page.waitForEvent("download"), last.locator("a[download]").click()]);
-  assert.ok(fs.readFileSync(await second.path()).equals(bytes));
+  assert.equal(require("node:crypto").createHash("sha256").update(fs.readFileSync(await second.path())).digest("hex"), imageHash);
   reply = 'Unsafe <svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>bad()</script></svg>';
   await input.fill("继续");
   await send.click();
   await ready();
-  assert.equal(calls[2].body.messages.length, 3);
-  assert.equal(calls[2].body.messages[1].content, original);
+  assert.equal(calls[2].payload.input.length, 3);
+  assert.equal(calls[2].payload.input[1].content, original);
   assert.equal(await last.locator("p").textContent(), reply);
   assert.equal(await last.locator("img,script,svg").count(), 0);
   reply = "Before\n```svg\n" + original.slice(original.indexOf("<svg")) + "\n```\nAfter";
   await input.fill("继续");
   await send.click();
   await ready();
-  assert.equal(await last.locator("img").count(), 1);
+  await last.locator("img").waitFor();
   assert.equal((await last.innerText()).includes("```"), false);
   fail = true;
   await input.fill("保留草稿");
@@ -116,11 +126,92 @@ async function run(browser) {
   assert.equal(await input.inputValue(), "保留草稿");
   assert.equal(calls.length, 5);
   assert.equal(await page.locator("#aiNotice.is-error").count(), 1);
+  fail = false;
   await page.locator("#aiNew").click();
+  await ready();
   assert.equal(await page.locator("#aiLog img").count(), 0);
+  assert.equal(await input.inputValue(), "");
+  await page.locator("#aiRename").click();
+  await ready();
+  await page.locator("#aiSettings summary").click();
+  await page.locator("#aiFetch").click();
+  await page.locator("#aiModel").selectOption("gpt-5.4-mini");
+  await page.locator("#aiSave").click();
+  await ready();
+  await page.locator("#aiTemplates").selectOption("analyze");
+  const draft = await input.inputValue();
+  assert.ok(draft);
+  await page.locator("#aiPicker").setInputFiles({ name: "说明.txt", mimeType: "text/plain", buffer: Buffer.from("Sample note") });
+  await ready();
+  await page.evaluate(() => {
+    const drop = new DataTransfer();
+    drop.items.add(new File(["name,count\nb,1"], "表格.csv", { type: "text/csv" }));
+    document.querySelector("#aiPrompt").dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: drop }));
+  });
+  await ready();
+  await page.evaluate(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([window.copied], "paste.png", { type: "image/png" }));
+    document.querySelector("#aiPrompt").dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: transfer }));
+  });
+  await ready();
+  assert.equal(await page.locator("#aiFiles .ai-file").count(), 3);
+  assert.equal(calls.length, 5);
+  await page.locator("#aiFiles .ai-file").first().locator("button").first().click();
+  assert.equal(await page.locator(".ai-file-view pre").textContent(), "Sample note");
+  await page.keyboard.press("Escape");
+  await page.locator("#aiFiles img").click();
+  await page.locator(".ai-file-view img").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("#aiPicker").setInputFiles([
+    { name: "bad.exe", mimeType: "application/octet-stream", buffer: Buffer.from("unsupported") },
+    { name: "extra.json", mimeType: "application/json", buffer: Buffer.from("{}") }
+  ]);
+  await ready();
+  assert.match(await page.locator("#aiNotice").textContent(), /bad.exe/);
+  assert.equal(await page.locator("#aiFiles .ai-file").count(), 4);
+  await page.locator("#aiFiles .ai-file").last().locator("button").last().click();
+  await ready();
+  assert.equal(await page.locator("#aiFiles .ai-file").count(), 3);
+  await page.reload();
+  await page.waitForFunction(() => window.ConsoleAI);
+  if (installed) await page.evaluate(() => window.ConsoleAI.activate());
+  await ready();
+  assert.equal(await page.locator("#aiTitle").textContent(), "附件验证");
+  assert.equal(await input.inputValue(), draft);
+  await page.locator("#aiFiles img").waitFor();
+  assert.equal(await page.locator("#aiFiles .ai-file").count(), 3);
+  assert.match(await page.locator("#aiActive").textContent(), /gpt-5.4-mini/);
+  if (output) await page.locator("#consoleAiView").screenshot({ path: path.join(output, installed ? "threads-installed.png" : "threads-source.png") });
+  reply = "## Sample\n**Code**\n```js\nconst x = 1;\n```";
+  await send.click();
+  await ready();
+  assert.equal(calls[5].payload.model, "gpt-5.4-mini");
+  await last.locator("[data-label=copyCode]").click();
+  assert.equal(await page.evaluate(() => window.copiedText), "const x = 1;");
+  assert.equal(calls[5].payload.input.length, 1);
+  assert.deepEqual(calls[5].payload.input[0].content.map(p => p.type), ["input_text", "input_file", "input_file", "input_image"]);
+  assert.equal(await page.locator("#aiFiles .ai-file").count(), 0);
+  await page.locator("#aiThreads button").filter({ hasText: "SVG" }).click();
+  await ready();
   assert.equal(await input.inputValue(), "保留草稿");
+  assert.match(await page.locator("#aiActive").textContent(), /gpt-6.3-astra/);
+  const savedImage = page.locator("#aiLog .assistant").nth(1);
+  // History images are intentionally read on demand as the user scrolls.
+  await savedImage.scrollIntoViewIfNeeded();
+  await savedImage.locator("[data-label=reuse]").click();
+  await ready();
+  await image.click();
+  await ready();
+  assert.equal(calls[6].route, "images/edits");
+  assert.equal(calls[6].payload.images.length, 1);
+  await page.locator("#aiThreads button").filter({ hasText: "附件验证" }).click();
+  await ready();
+  await page.locator("#aiDelete").click();
+  await ready();
+  assert.equal(await page.locator("#aiThreads button").count(), 1);
   assert.deepEqual(errors, []);
-  console.log("PASS", installed ? "installed" : "source", "SVG, PNG, zoom, clipboard payload, download, isolation, retry protection", sha);
+  console.log("PASS", installed ? "installed" : "source", "SVG, PNG, clipboard, downloads, thread isolation, drafts, models, upload, drag/drop, paste, preview, edits, code", sha);
 }
 chromium.launch({ channel: "msedge", headless: true }).then(async browser => {
   try { await run(browser); } finally { await browser.close(); }

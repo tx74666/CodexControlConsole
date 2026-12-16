@@ -151,6 +151,7 @@ class WorkflowModels:
         # while child-job logs may still need redaction; never persisted/public.
         self._execution_redactions = []
         self._ai_catalog = None
+        self._ai_sending = set()
         self._config_file = self.directory / "workflow-models.json"
         self._secret_file = self.directory / "workflow-model-credentials.json"
 
@@ -351,7 +352,7 @@ class WorkflowModels:
         if loopback:
             handlers.append(urllib.request.ProxyHandler({}))
         try:
-            generating = desktop_ai and route == "images/generations"
+            generating = desktop_ai and route in ("images/generations", "images/edits")
             limit = MAX_IMAGE_RESPONSE_BYTES if generating else MAX_RESPONSE_BYTES
             with urllib.request.build_opener(*handlers).open(request, timeout=240 if generating else self.timeout) as response:
                 data = response.read(limit + 1)
