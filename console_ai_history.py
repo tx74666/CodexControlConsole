@@ -6,6 +6,7 @@ or a shared lock open while waiting for a provider.
 import base64
 from contextlib import closing, contextmanager
 import json
+import re
 import sqlite3
 import time
 import uuid
@@ -25,6 +26,17 @@ FIELDS = {
     "chat-send": _WRITE | {"kind", "prompt"},
 }
 _PAGE = 20
+# Desktop Responses models listed in /api/docs/guides/tools-image-generation.
+# Other chat models can still use the dedicated Images API button.
+_TOOL_MODELS = frozenset("""
+    chat-latest gpt-5.2 gpt-5.2-pro gpt-5.4 gpt-5.4-mini gpt-5.4-pro gpt-5.5 gpt-5.5-pro
+    gpt-5.6-cyber gpt-5.6-luna gpt-5.6-sol gpt-5.6-terra gpt-6-astra gpt-6-cyber
+    gpt-6-luna gpt-6-sol gpt-6.1-sol gpt-6.1-terra gpt-6.2-astra gpt-6.2-sol gpt-6.3-astra
+""".split())
+
+
+def _supports_images(model):
+    return re.sub(r"-\d{4}-\d{2}-\d{2}$", "", model) in _TOOL_MODELS
 
 
 def _seal(text):
@@ -71,10 +83,12 @@ def _get(db, owner, chat_id, version=None):
 
 def _summary(row, running):
     pending = row["pending"]
+    options = json.loads(row["options"])
     preview = "" if row["title"] else " ".join(_open(row["draft"]).split())[:48]
     return {"id": row["id"], "title": _open(row["title"]), "updated": row["updated"],
             "preview": preview,
-            "version": row["version"], "hasDraft": bool(row["draft"]), **json.loads(row["options"]),
+            "version": row["version"], "hasDraft": bool(row["draft"]), **options,
+            "imageTool": _supports_images(options["model"]),
             "spentNano": row["spent"], "unpriced": row["unpriced"],
             "busy": pending if row["id"] in running else "",
             "error": "uncertain" if pending and row["id"] not in running else row["last_error"]}
@@ -184,15 +198,18 @@ def _prepare(db, owner, public, action, body, running, validate):
         db.execute("UPDATE api_chats SET options=? WHERE id=?", (json.dumps(options), chat_id))
     elif action == "chat-send":
         kind = body["kind"]
-        if kind not in ("send", "image"):
+        options = json.loads(row["options"])
+        if kind not in ("send", "auto", "image"):
             _error("invalid_input", "消息类型无效。")
+        if kind == "auto" and not _supports_images(options["model"]):
+            _error("ai_tool_unsupported", "当前对话模型不支持对话生图。")
         prompt = _text(body["prompt"], 24000, empty=False).strip()
-        payload = _context(db, chat_id, prompt) if kind == "send" else {
+        payload = _context(db, chat_id, prompt) if kind != "image" else {
             "prompt": prompt, "images": files.parts(db, chat_id, files.items(db, chat_id), editing=True)}
         title = row["title"] or _seal(" ".join(prompt.split())[:48])
         db.execute("""UPDATE api_chats SET draft=?,title=?,pending=?,last_error='',
                       updated=?,version=version+1 WHERE id=?""", (_seal(prompt), title, kind, now, chat_id))
-        return json.loads(row["options"]), payload
+        return options, payload
     db.execute("UPDATE api_chats SET updated=?,version=version+1 WHERE id=?", (now, chat_id))
     summary = _summary(_get(db, owner, chat_id), running)
     if action in ("chat-attach", "chat-detach"):

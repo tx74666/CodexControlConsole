@@ -67,10 +67,20 @@ def estimate_nano(result, requested):
         return None
     if hits + total > tokens or short + long != total:
         return None
+    # Responses reports the image tool's usage separately from the chat tokens.
+    tools = result.get("tool_usage")
+    output_items = result.get("output")
+    with_image = isinstance(output_items, list) and any(
+        isinstance(item, dict) and item.get("type") == "image_generation_call" for item in output_items)
+    image_cost = 0
+    if with_image:
+        image_cost = _image_estimate(IMAGE_MODEL, tools.get("image_gen") if isinstance(tools, dict) else None)
+        if image_cost is None:
+            return None
     # Cache reads and the two write lifetimes do not overlap. Reasoning is
     # already in output_tokens. See /api/docs/guides/prompt-caching.
     ordinary, cached, generated = rates
-    return (tokens - hits - total) * ordinary + hits * cached + output * generated + (
+    return image_cost + (tokens - hits - total) * ordinary + hits * cached + output * generated + (
         (short * 5 + long * 10) * ordinary // 4)
 
 

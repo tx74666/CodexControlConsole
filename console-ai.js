@@ -40,6 +40,11 @@
     unsaved: ["回复未能存入历史，请先复制或下载。不要重复发送。", "Reply not saved. Copy or download it before leaving. Do not resend."],
     attach: ["添加附件", "Add files"], drop: ["松开以添加到当前对话", "Drop to attach to this chat"],
     attaching: ["正在保存附件…", "Saving files…"], detach: ["移除附件", "Remove file"],
+    imagesReady: ["张图片已添加", "images attached"], imageReady: ["张图片已添加", "image attached"],
+    readImages: ["点「发送」可一起分析", "Choose Send to analyze together"],
+    uploadCount: ["正在保存第", "Saving file"],
+    imageTool: ["允许对话生图", "Allow image generation"],
+    autoScope: ["「发送」可根据对话生图，每次最多一张。启用工具会增加输入用量，图片另计费。", "Send can generate one image on request. Enabling the tool adds input tokens. Image charges apply."],
     fileHint: ["可拖放文件或粘贴截图 · 最多 8 个，单个 12 MB，合计 20 MB", "Drop files or paste screenshots · 8 files, 12 MB each, 20 MB total"],
     chat_file_limit: ["最多 8 个附件，单个不超过 12 MB，合计不超过 20 MB。", "Up to 8 files, 12 MB each and 20 MB total."],
     chat_file_type: ["文件格式无效。支持静态图片、PDF、Office、UTF-8 文本和代码。", "Use a still image, PDF, Office document, UTF-8 text or code file."],
@@ -48,7 +53,7 @@
     saveFile: ["下载附件", "Download file"], reuse: ["用作参考图", "Use as reference"],
     viewFile: ["预览附件", "Preview file"], copyCode: ["复制代码", "Copy code"],
     code: ["代码", "Code"], truncated: ["仅预览文件开头，下载可查看全文。", "Preview truncated. Download to read the entire file."],
-    editImage: ["GPT 改图", "Edit image"], editScope: ["仅发送当前描述及所附参考图，单独计费", "Current prompt and reference images only · billed separately"],
+    editImage: ["GPT 改图", "Edit image"], editScope: ["「GPT 改图」仅使用当前描述和参考图，单独计费", "Edit image uses only this prompt and references · billed separately"],
     describe: ["请分析所附内容并概括重点。", "Analyze the attachments and summarize the key points."],
     retryFile: ["重新加载图片", "Reload image"], reuseText: ["再次编辑", "Edit prompt"],
     template: ["常用提示", "Prompts"], summarize: ["总结文档", "Summarize"], compare: ["对比文件", "Compare files"],
@@ -64,7 +69,7 @@
     fetch: ["获取模型", "Fetch models"], fetching: ["获取中…", "Fetching…"],
     choose: ["选择模型", "Choose a model"], search: ["搜索模型名称", "Search models"],
     model: ["对话模型", "Chat model"], none: ["没有匹配的模型", "No matching models"],
-    help: ["这里选择文字对话模型。生成图片请用输入框下方的「GPT 生图」。", "Select a model for text chat. Use GPT Image below the prompt to generate a picture."],
+    help: ["部分模型支持在对话中生图。也可直接点「GPT 生图」或添加参考图后点「GPT 改图」。", "Supported models can generate images in chat. You can also use GPT Image or attach references and choose Edit image."],
     more: ["其他模型", "Other models"], text: ["常用文本模型", "Text models"],
     effort: ["推理强度", "Reasoning"], auto: ["模型默认", "Default"], low: ["低", "Low"], medium: ["中", "Medium"], high: ["高", "High"],
     limit: ["输出上限（词元）", "Output cap · tokens"], save: ["保存设置", "Save settings"],
@@ -79,7 +84,7 @@
     placeholder: ["输入消息、拖放文件或粘贴图片…", "Write a message, drop files or paste an image…"], send: ["发送", "Send"],
     history: ["发送时包含最近 20 轮内的文字和附件，超出上限的较早内容会略过。", "Send includes up to 20 recent text turns and files within size limits."],
     image: ["GPT 生图", "GPT Image"], generating: ["正在生成图片…", "GPT Image is creating your picture…"],
-    imageScope: ["仅发送当前描述，生成一张 PNG，单独计费", "Current prompt only · one PNG · billed separately"],
+    imageScope: ["「GPT 生图」仅使用当前描述，生成一张 PNG，单独计费", "GPT Image uses only this prompt · one PNG · billed separately"],
     chooseImage: ["点「GPT 生图」直接生成图片。当前还未发送。", "Choose GPT Image to generate a picture. Nothing has been sent yet."],
     chooseEdit: ["点「GPT 改图」使用参考图。当前还未发送。", "Choose Edit image to use the reference images. Nothing has been sent yet."],
     textOnly: ["仍发文字", "Send as text"], savePng: ["保存 PNG", "Save PNG"],
@@ -98,6 +103,16 @@
     ai_key: ["请检查项目密钥。", "Check your project API key."],
     ai_permission: ["当前密钥缺少权限，请核对项目设置。", "Check your project and key permissions."],
     ai_limit: ["请核对 API 余额和速率限制。", "Check API credit balance and rate limits."],
+    ai_quota: ["项目可用额度不足，请检查余额和消费上限。", "Project quota exhausted. Check your balance and spending limit."],
+    ai_timeout: ["等待接口回复超时。请先核对用量，未自动重发。", "API request timed out. Check usage before retrying. No automatic retry."],
+    provider_unreachable: ["连接失败或中途断开。请检查网络和代理，核对用量后再试。", "Connection failed or was interrupted. Check your network, proxy and usage before retrying."],
+    provider_http_error: ["接口服务出错，未自动重发。请先核对用量。", "API service error. Check usage before retrying. No automatic retry."],
+    provider_response_too_large: ["接口回复过大，未能载入。请先核对用量。", "API response too large to load. Check usage before retrying."],
+    invalid_provider_response: ["未收到可用的模型回复。请先核对用量。", "No usable model reply. Check usage before retrying."],
+    ai_payload: ["请求过大，请缩小图片、减少附件或新建对话。", "Request too large. Resize images, remove files or start a new chat."],
+    ai_picture_input: ["接口无法读取图片。请检查文件或另存为 PNG 或 JPEG 后重试。", "The API could not read an image. Check your files or export as PNG or JPEG."],
+    ai_moderated: ["接口拒绝了这次图片请求，请检查描述和参考图片。", "The API declined this image request. Review the prompt and references."],
+    ai_tool_unsupported: ["当前模型或项目不支持对话生图。可取消勾选后发送，或使用单独的生图按钮。", "Image generation in chat is unavailable. Uncheck it before sending or use the dedicated image button."],
     ai_parameters: ["模型或规格不支持。请使用默认推理强度或换一个文本模型。", "Unsupported model or settings. Try default reasoning or a different text model."],
     ai_model: ["当前项目无法使用此模型。", "This model is unavailable for this project."],
     ai_catalog: ["请重新获取模型并选择。", "Fetch models again and choose one."],
@@ -245,12 +260,13 @@
             </select>
           </div>
           <div class="ai-row">
+            <label id="aiToolLabel" hidden><input type="checkbox" id="aiTool" checked aria-describedby="aiToolInfo"><span data-label="imageTool"></span></label>
             <button type="button" class="ghost-button" id="aiImage" aria-describedby="aiImageInfo" data-label="image"></button>
             <button type="button" class="ghost-button primary-action" id="aiSend"></button>
           </div>
         </div>
-        <div class="ai-row"><span class="ai-note" data-label="fileHint"></span><span class="ai-note" id="aiDraft" role="status"></span></div>
-        <div class="ai-note"><div data-label="history"></div><div id="aiImageInfo"></div></div>
+        <div class="ai-row"><span class="ai-note" id="aiFileHint" role="status"></span><span class="ai-note" id="aiDraft" role="status"></span></div>
+        <div class="ai-note"><div data-label="history"></div><div id="aiToolInfo"></div><div id="aiImageInfo"></div></div>
       </div>
       <p class="ai-note" data-label="cost"></p>
       <div class="ai-drop" data-label="drop" hidden id="aiDrop"></div>
@@ -411,6 +427,13 @@
   const changed = () => Boolean(config && (el.Key.value || options().model !== el.Model.value ||
     options().limit !== Number(el.Limit.value) || options().effort !== el.Effort.value));
   const waiting = () => pending.get(current?.id) || current?.busy;
+  const useImageTool = () => current?.imageTool && el.Tool.checked;
+  try { el.Tool.checked = localStorage.getItem("console.ai.imageTool") !== "off"; } catch {}
+  el.Tool.onchange = () => {
+    try { localStorage.setItem("console.ai.imageTool", el.Tool.checked ? "on" : "off"); } catch {}
+    if (notice === "chooseImage" || notice === "chooseEdit") notice = "";
+    render();
+  };
   const unflushed = () => !!current && el.Prompt.value !== savedDraft;
   const unavailable = () => Boolean(busy || !config || editing || savingBalance);
   const costSummary = chat => (chat.spentNano ? "≈" + costLabel(chat.spentNano) : chat.unpriced ? "—" : "$0.00") +
@@ -472,12 +495,19 @@
     el.Delete.disabled = el.Rename.disabled = blocked || dirty;
     el.Older.disabled = locked;
     el.Prompt.disabled = el.Attach.disabled = el.Templates.disabled = blocked;
+    el.ToolLabel.hidden = !current?.imageTool;
+    el.Tool.disabled = blocked || dirty;
+    el.ToolInfo.textContent = useImageTool() ? t("autoScope") : "";
+    const pictures = files.filter(f => f.mime.startsWith("image/")).length;
+    el.FileHint.textContent = pictures
+      ? pictures + " " + t(pictures === 1 ? "imageReady" : "imagesReady") + " · " + t("readImages")
+      : t("fileHint");
     el.Send.disabled = blocked || dirty || !(el.Prompt.value.trim() || files.length);
     const compatible = files.every(file => ["image/jpeg", "image/png", "image/webp"].includes(file.mime));
     el.Image.disabled = blocked || dirty || !compatible || !el.Prompt.value.trim();
     el.Image.textContent = t(files.length ? "editImage" : "image");
     el.Send.textContent = t(notice === "chooseImage" || notice === "chooseEdit" ? "textOnly" : "send");
-    const preferImage = compatible && (sending === "image" || looksLikeImage(el.Prompt.value.trim()));
+    const preferImage = sending === "image" || (!useImageTool() && compatible && looksLikeImage(el.Prompt.value.trim()));
     el.Image.classList.toggle("primary-action", preferImage);
     el.Send.classList.toggle("primary-action", !preferImage);
     el.ImageInfo.textContent = !connected ? "" : !compatible ? t("chat_reference")
@@ -494,6 +524,7 @@
     el.Notice.textContent = notice ? t(notice) : sending ? t(sending === "image" ? "generating" : "sending")
       : dirty && connected ? t("pending") : "";
     if (notice === "chat_file_type" && rejectedNames) el.Notice.append(" " + t("fileError") + " · " + rejectedNames);
+    if (batch && notice === "attaching") el.Notice.textContent = t("uploadCount") + " " + (batch.index + 1) + " / " + batch.queue.length;
   }
   function translate() {
     for (const node of root.querySelectorAll("[data-label]")) node.textContent = t(node.dataset.label);
@@ -692,7 +723,7 @@
     }
     else {
       const { input_tokens: input, output_tokens: output } = result.usage;
-      meta.textContent = result.model;
+      meta.textContent = [result.model, result.imageModel].filter(Boolean).join(" · ");
       if (Number.isInteger(input) && Number.isInteger(output)) {
         const counter = name => Object.assign(document.createElement("span"), { textContent: t(name) });
         const left = counter("input"), right = counter("output");
@@ -886,37 +917,53 @@
     files = items;
     el.Files.replaceChildren(...(files.length ? [chips(files, true)] : []));
   }
+  let batch = null;
   function attachFiles(incoming) {
     const list = Array.from(incoming);
-    if (!list.length || el.Attach.disabled) return;
+    if (!list.length || (el.Attach.disabled && !batch)) return;
     rejectedNames = "";
-    const size = [...files, ...list].reduce((sum, file) => sum + file.size, 0);
-    if (list.some(file => !file.size)) return report(new Error("chat_file_type"));
-    if (files.length + list.length > 8 || size > 20 * 1048576 || list.some(f => f.size > 12 * 1048576))
+    // Files already accepted by the server are rendered once at the end. Include
+    // all queued files in the budget, including the current in-flight upload.
+    const combined = [...files, ...(batch?.queue || []), ...list];
+    const size = combined.reduce((sum, file) => sum + file.size, 0);
+    if (combined.length > 8 || size > 20 * 1048576 || list.some(f => f.size > 12 * 1048576)) {
+      if (batch) { batch.overLimit = true; return; }
       return report(new Error("chat_file_limit"));
+    }
+    if (batch) {
+      batch.queue.push(...list);
+      render();
+      return;
+    }
     return changeFiles(list);
   }
   async function changeFiles(list, remove) {
     if (el.Attach.disabled) return;
+    if (!remove) batch = { queue: list, index: 0 };
     busy = "files"; notice = "attaching"; error = false; render();
     const rejected = [];
+    let accepted;
     try {
       await flushDraft();
       for (const file of remove ? [null] : list) {
         try {
+          if (file && !file.size) throw new Error("chat_file_type");
           const result = remove ? await chatPost("detach", { ...identity(), file: remove }) :
             await chatPost("attach", { ...identity(), name: file.name, data: await encodeFile(file) });
           updateRow(result.current);
-          renderFiles(result.files);
+          accepted = result.files;
         } catch (e) {
           if (!file || e.message !== "chat_file_type") throw e;
           rejected.push(file.name);
         }
+        if (batch && ++batch.index < list.length) render();
       }
-      notice = rejected.length ? "chat_file_type" : "";
-      error = !!rejected.length;
+      notice = batch?.overLimit ? "chat_file_limit" : rejected.length ? "chat_file_type" : "";
+      error = !!notice;
     } catch (e) { report(e); }
     finally {
+      batch = null;
+      if (accepted) renderFiles(accepted);
       rejectedNames = rejected.join(", ");
       busy = ""; render(); el.Prompt.focus({ preventScroll: true });
     }
@@ -931,7 +978,10 @@
     if (turn.image || result.png) {
       const holder = document.createElement("div");
       holder.className = "ai-picture-space";
-      append("assistant", holder, result, null, target);
+      const body = document.createElement("div");
+      body.append(holder);
+      if (result.text) body.append(formatReply(result.text));
+      append("assistant", body, result, result.text, target);
       lazy(holder, async () => {
         const data = result.png || (await chatPost("png", { id, seq: turn.seq })).png;
         if (!holder.isConnected) return;
@@ -1017,6 +1067,7 @@
   async function send(kind) {
     if (el.Send.disabled || (kind === "image" && el.Image.disabled)) return;
     const prompt = el.Prompt.value.trim() || t("describe");
+    if (kind === "send" && useImageTool()) kind = "auto";
     const imageChoice = files.length ? "chooseEdit" : "chooseImage";
     if (kind === "send" && !el.Image.disabled && notice !== imageChoice && looksLikeImage(prompt)) {
       notice = imageChoice; error = false; render(); return;
@@ -1130,17 +1181,19 @@
   };
   el.Attach.onclick = () => el.Picker.click();
   el.Picker.onchange = () => { attachFiles(el.Picker.files); el.Picker.value = ""; };
-  root.addEventListener("paste", event => {
-    if (event.target.closest("input") || !event.clipboardData.files.length || el.Attach.disabled) return;
+  document.addEventListener("paste", event => {
+    if (root.hidden || (!root.contains(event.target) && !(batch && event.target === document.body)) ||
+        event.target.closest("input") || !event.clipboardData?.files.length || (el.Attach.disabled && !batch)) return;
     event.preventDefault();
     attachFiles(event.clipboardData.files);
   });
   for (const type of ["dragenter", "dragover", "drop"]) root.addEventListener(type, event => {
     if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault(); event.stopPropagation();
-    el.Drop.hidden = type === "drop" || el.Attach.disabled;
+    const blocked = el.Attach.disabled && !batch;
+    el.Drop.hidden = type === "drop" || blocked;
     if (type === "drop") attachFiles(event.dataTransfer.files);
-    else event.dataTransfer.dropEffect = el.Attach.disabled ? "none" : "copy";
+    else event.dataTransfer.dropEffect = blocked ? "none" : "copy";
   }, true);
   root.addEventListener("dragleave", event => {
     if (!root.contains(event.relatedTarget)) el.Drop.hidden = true;

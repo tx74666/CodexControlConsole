@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import ctypes
+import http.client
 import io
 import ipaddress
 import json
@@ -139,6 +140,33 @@ def _atomic_json(path, value):
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, message, headers, newurl):
         return None
+
+
+def _desktop_error(error):
+    """Classify only known provider fields. Never echo request data or raw error text."""
+    status = int(error.code)
+    default = {400: "ai_parameters", 401: "ai_key", 403: "ai_permission", 404: "ai_model",
+               408: "ai_timeout", 413: "ai_payload", 429: "ai_limit", 504: "ai_timeout"}
+    if status in (400, 422, 429):
+        try:
+            obj = json.loads(error.read(8192))
+            reason = obj.get("error") if isinstance(obj, dict) else None
+            if isinstance(reason, dict):
+                code, param = reason.get("code"), reason.get("param")
+                if code in ("insufficient_quota", "billing_hard_limit_reached"):
+                    return "ai_quota"
+                if code in ("content_policy_violation", "moderation_blocked"):
+                    return "ai_moderated"
+                if code in ("context_length_exceeded", "image_too_large", "request_too_large"):
+                    return "ai_payload"
+                if code in ("invalid_image", "invalid_image_format", "invalid_image_url", "invalid_base64_image",
+                            "unsupported_image_media_type", "image_parse_error", "invalid_image_mode"):
+                    return "ai_picture_input"
+                if isinstance(param, str) and param.startswith(("tools[", "tools.", "tool_choice", "max_tool_calls")):
+                    return "ai_tool_unsupported"
+        except (ValueError, OSError, http.client.HTTPException):
+            pass
+    return default.get(status, "provider_http_error")
 
 
 class WorkflowModels:
@@ -342,7 +370,8 @@ class WorkflowModels:
     def _post(self, profile, key, route, body, content_type):
         return self._request(profile, key, route, body, content_type)
 
-    def _request(self, profile, key, route, body=None, content_type="application/json", *, desktop_ai=False):
+    def _request(self, profile, key, route, body=None, content_type="application/json", *,
+                 desktop_ai=False, image_tool=False):
         endpoint, loopback = _endpoint(profile["endpoint"])
         headers = {"Content-Type": content_type, "Accept": "application/json", "User-Agent": "CodexConsoleWorkflow/1"}
         if key:
@@ -352,9 +381,12 @@ class WorkflowModels:
         if loopback:
             handlers.append(urllib.request.ProxyHandler({}))
         try:
-            generating = desktop_ai and route in ("images/generations", "images/edits")
+            generating = desktop_ai and (route in ("images/generations", "images/edits") or
+                                         route == "responses" and image_tool)
             limit = MAX_IMAGE_RESPONSE_BYTES if generating else MAX_RESPONSE_BYTES
-            with urllib.request.build_opener(*handlers).open(request, timeout=240 if generating else self.timeout) as response:
+            # Multi-image analysis with high reasoning effort can exceed the workflow timeout.
+            timeout = 240 if desktop_ai and (generating or route == "responses") else self.timeout
+            with urllib.request.build_opener(*handlers).open(request, timeout=timeout) as response:
                 data = response.read(limit + 1)
             if len(data) > limit:
                 _error("provider_response_too_large", "模型回复过大，未继续处理。", 502)
@@ -366,14 +398,15 @@ class WorkflowModels:
             raise
         except urllib.error.HTTPError as error:
             status = int(error.code)
-            error.close()
+            with error:
+                code = _desktop_error(error) if desktop_ai else None
             if desktop_ai:
-                code = {400: "ai_parameters", 401: "ai_key", 403: "ai_permission",
-                        404: "ai_model", 429: "ai_limit"}.get(status, "provider_http_error")
                 _error(code, "OpenAI API 请求失败。", 502)
             message = "模型接口认证失败，请检查独立 API key。" if status in {401, 403} else "模型接口限流，请稍后再试。" if status == 429 else "模型接口请求失败。"
             raise WorkflowModelError("provider_http_error", message, 502) from None
-        except (urllib.error.URLError, socket.timeout, TimeoutError, OSError):
+        except (urllib.error.URLError, socket.timeout, TimeoutError, OSError, http.client.HTTPException) as exc:
+            if desktop_ai and isinstance(getattr(exc, "reason", exc), TimeoutError):
+                raise WorkflowModelError("ai_timeout", "等待 OpenAI 回复超时。", 502) from None
             raise WorkflowModelError("provider_unreachable", "模型接口连接失败或超时。", 502) from None
         except (ValueError, UnicodeError):
             raise WorkflowModelError("invalid_provider_response", "模型接口返回格式无效。", 502) from None

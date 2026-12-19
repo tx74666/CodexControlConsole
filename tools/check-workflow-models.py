@@ -565,12 +565,80 @@ class AdapterChecks(unittest.TestCase):
                 send.return_value = io.BytesIO(json.dumps({"data": [bad]}).encode())
                 self.error("ai_image_invalid", generate)
             send.side_effect = TimeoutError()
-            self.error("provider_unreachable", generate)
+            self.error("ai_timeout", generate)
             self.assertEqual(send.call_count, 6)
         meter = desktop_ai(adapter, "balance", {})
         self.assertEqual((meter["spentNano"], meter["unpriced"], meter["requests"]), (6050000, 4, 5))
         self.assertEqual(desktop_ai(adapter, "status", {}), state)
         self.assertNotIn(png, (self.directory / "desktop-ai.json").read_text())
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_chat_image_tool_with_multiple_images_and_no_text(self):
+        from unittest.mock import patch
+        from PIL import Image
+        from console_ai import desktop_ai
+        from console_api_cost import IMAGE_MODEL, estimate_nano
+        adapter = WorkflowModels(self.directory)
+        with patch.object(adapter, "_request", return_value={"data": [{"id": "gpt-6.3-astra"}]}):
+            setup = {"key": TOKEN, "revision": ""}
+            desktop_ai(adapter, "catalog", setup)
+            state = desktop_ai(adapter, "save", {**setup, "model": "gpt-6.3-astra", "limit": 8192, "effort": "high"})
+        def chat(action, **args):
+            return desktop_ai(adapter, "chat-" + action, {"revision": state["revision"], **args})
+        row = chat("new")["current"]
+        self.assertTrue(row["imageTool"])
+        def change(action, **args):
+            return chat(action, id=row["id"], version=row["version"], **args)
+        inputs = []
+        for color in ("red", "blue", "green"):
+            buf = io.BytesIO()
+            Image.new("RGB", (600, 600), color).save(buf, "PNG", compress_level=0)
+            inputs.append(base64.b64encode(buf.getvalue()).decode())
+            row = change("attach", name=color+".png", data=inputs[-1])["current"]
+        data = {"status": "completed", "model": row["model"], "usage": {"input_tokens": 100, "output_tokens": 20},
+                "tool_usage": {"image_gen": {"input_tokens": 30, "output_tokens": 10, "total_tokens": 40,
+                                              "input_tokens_details": {"text_tokens": 10, "image_tokens": 20}}},
+                "output": [{"type": "image_generation_call", "result": inputs[0], "status": "completed"},
+                           {"type": "message", "content": [{"type": "output_text", "text": ""}]}]}
+        self.assertIsNone(estimate_nano({**data, "tool_usage": {}}, row["model"]))
+        with patch("urllib.request.build_opener") as build:
+            send = build.return_value.open
+            send.return_value = io.BytesIO(json.dumps(data).encode())
+            row = change("send", kind="auto", prompt="现在画出来")["current"]
+            self.assertEqual(send.call_count, 1)
+            self.assertEqual(send.call_args.kwargs["timeout"], 240)
+            req = json.loads(send.call_args.args[0].data)
+            self.assertEqual(req["max_tool_calls"], 1)
+            self.assertFalse(req["store"])
+            self.assertEqual(req["tools"][0]["model"], IMAGE_MODEL)
+            self.assertEqual([p["image_url"].split(",")[1] for p in req["input"][-1]["content"][1:]], inputs)
+            self.assertEqual(row["spentNano"], 2110000)
+            turn = chat("read", id=row["id"])["turns"][-1]
+            self.assertEqual(turn["reply"]["imageModel"], IMAGE_MODEL)
+            self.assertEqual(len(turn["files"]), 3)
+            self.assertEqual(chat("png", id=row["id"], seq=turn["seq"])["png"], inputs[0])
+            send.return_value = io.BytesIO(json.dumps({"output": [{"type": "image_generation_call",
+                                                                   "result": "not-png"}]}).encode())
+            self.error("ai_image_invalid", lambda: change("send", kind="auto", prompt="invalid"))
+            self.assertEqual(send.call_count, 2)
+
+    def test_desktop_api_safe_failure_categories(self):
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+        from http.client import IncompleteRead
+        adapter = WorkflowModels(self.directory)
+        def dispatch():
+            return adapter._request({"endpoint": "https://api.openai.com/v1"}, TOKEN, "responses", b"{}", desktop_ai=True)
+        with patch("urllib.request.build_opener") as build:
+            send = build.return_value.open
+            for status, code, expected in [(400, "invalid_image", "ai_picture_input"), (413, "", "ai_payload"),
+                                            (429, "insufficient_quota", "ai_quota"), (504, "", "ai_timeout")]:
+                data = json.dumps({"error": {"message": TOKEN, "code": code}}).encode()
+                send.side_effect = HTTPError("https://api.openai.com/v1/responses", status, TOKEN, {}, io.BytesIO(data))
+                self.error(expected, dispatch)
+            send.side_effect = IncompleteRead(TOKEN.encode())
+            self.error("provider_unreachable", dispatch)
+            self.assertEqual(send.call_count, 5)
 
     def test_ai_catalog_get_no_redirect_and_no_error_body_leak(self):
         from unittest.mock import patch

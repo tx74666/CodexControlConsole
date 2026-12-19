@@ -95,6 +95,8 @@ async function run(browser) {
   await input.fill("请用 SVG 画风景");
   await send.click();
   await ready();
+  assert.equal(calls[0].payload.tools[0].type, "image_generation");
+  assert.equal(calls[0].payload.max_tool_calls, 1);
   assert.equal(await last.locator("svg").count(), 0);
   await last.locator("img").waitFor();
   await language(false);
@@ -126,6 +128,7 @@ async function run(browser) {
     await download.saveAs(path.join(output, "landscape.png"));
     await page.locator(".ai-chat").screenshot({ path: path.join(output, installed ? "installed.png" : "source.png") });
   }
+  await page.locator("#aiTool").uncheck();
   await input.fill("帮我生成一张图");
   assert.equal(await image.evaluate(el => el.classList.contains("primary-action")), true);
   assert.match(await image.textContent(), /GPT/);
@@ -147,6 +150,7 @@ async function run(browser) {
   await send.click();
   await ready();
   assert.equal(calls[2].payload.input.length, 3);
+  assert.equal(calls[2].payload.tools, undefined);
   assert.equal(calls[2].payload.input[1].content, original);
   assert.equal(await last.locator("p").textContent(), reply);
   assert.equal(await last.locator("img,script,svg").count(), 0);
@@ -280,6 +284,50 @@ async function run(browser) {
   await page.waitForFunction(() => document.querySelectorAll("#aiThreads button").length === 1);
   await ready();
   assert.equal(await page.locator("#aiThreads button").count(), 1);
+  await page.locator("#aiTool").check();
+  await page.locator("#aiNew").click();
+  await ready();
+  // A second drop and a paste while the first upload is still in flight.
+  await page.evaluate(base64 => {
+    const blob = new Blob([Uint8Array.from(atob(base64), ch => ch.charCodeAt(0))], { type: "image/png" });
+    for (const name of ["a.png", "b.png", "c.png"]) {
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], name, { type: blob.type }));
+      document.getElementById("aiPrompt").dispatchEvent(name === "c.png" ?
+        new ClipboardEvent("paste", { bubbles: true, clipboardData: dt }) :
+        new DragEvent("drop", { bubbles: true, dataTransfer: dt }));
+    }
+  }, png);
+  await ready();
+  assert.match(await page.locator("#aiFileHint").textContent(), /3 张图片/);
+  assert.equal(await page.locator("#aiFiles .ai-file").count(), 3);
+  await language(false);
+  assert.match(await page.locator("#aiFileHint").textContent(), /3 images/);
+  await language(true);
+  await input.fill("请对比这三张图。");
+  reply = "All three";
+  await send.click();
+  await ready();
+  assert.equal(calls[7].payload.input[0].content.filter(p => p.type === "input_image").length, 3);
+  assert.equal(await last.locator("p").textContent(), reply);
+  await input.fill("好的，按刚才讨论的方案画出来吧。");
+  reply = "fixture-image";
+  await input.press("Control+Enter");
+  await ready();
+  assert.equal(calls.length, 9);
+  assert.equal(calls[8].route, "responses");
+  assert.equal(calls[8].payload.tools[0].model, "gpt-image-2.6-flare");
+  assert.equal(calls[8].payload.input[0].content.length, 4);
+  await last.locator("img").waitFor();
+  assert.match(await last.innerText(), /A new image/);
+  await page.reload();
+  await page.waitForFunction(() => window.ConsoleAI);
+  if (installed) await page.evaluate(() => window.ConsoleAI.activate());
+  await ready();
+  await last.locator("img").waitFor();
+  assert.match(await last.innerText(), /A new image/);
+  assert.equal(await page.locator("#aiLog .ai-file").count(), 3);
+  assert.equal(calls.length, 9);
   assert.deepEqual(errors, []);
   console.log("PASS", installed ? "installed" : "source", "English, Chinese, dialogs, SVG, PNG, clipboard, downloads, thread isolation, drafts, models, upload, drag/drop, paste, preview, edits, code", sha);
 }

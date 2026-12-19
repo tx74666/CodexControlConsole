@@ -31,6 +31,12 @@ def run(directory):
             return {"data": [{"b64_json": png}], "usage": {"input_tokens": 12, "output_tokens": 100,
                     "input_tokens_details": {"text_tokens": 12, "image_tokens": 0}}}
         assert route == "responses"
+        if request["reply"] == "fixture-image" and payload.get("tools"):
+            return {"output": [{"type": "image_generation_call", "status": "completed", "result": png},
+                               {"type": "message", "content": [{"type": "output_text", "text": "A new image"}]}],
+                    "usage": {"input_tokens": 100, "output_tokens": 50},
+                    "tool_usage": {"image_gen": {"input_tokens": 10, "output_tokens": 80,
+                                                  "input_tokens_details": {"text_tokens": 10}}}}
         return {"output": [{"type": "message", "content": [{"type": "output_text", "text": request["reply"]}]}],
                 "usage": {"input_tokens": 100, "output_tokens": 200}}
 
