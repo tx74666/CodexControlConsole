@@ -75,7 +75,14 @@ def run(directory):
             response = {"status": exc.status, "json": {"code": exc.code}}
         emit(response)
 
-    with patch.object(adapter, "_request", side_effect=provider):
+    # Fixed metadata only. Never consult the user's real Git settings or repository.
+    adapter.desktop_repository_list = lambda: [{"path": str(Path(directory).resolve()),
+        "id": "example", "repositoryUrl": "https://github.com/old-owner/Random-Realm"}]
+    def git(root, *args):
+        return {"rev-parse": str(root) if args[-1] == "--show-toplevel" else "a" * 40,
+                "remote": "git@github.com:demo-org/Random-Realm.git", "symbolic-ref": "main",
+                "log": "a" * 40 + "\x001.0.0"}[args[0]]
+    with patch.object(adapter, "_request", side_effect=provider), patch("console_ai_repositories.ReadOnlyGit", return_value=git):
         key = {"revision": "", "key": "isolated-fixture-only"}
         desktop_ai(adapter, "catalog", key)
         desktop_ai(adapter, "save", {**key, "model": "gpt-6.3-astra", "effort": "", "limit": 4096})

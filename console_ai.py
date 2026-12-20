@@ -11,6 +11,7 @@ from PIL import Image
 
 import console_api_cost as costs
 import console_ai_history as history
+import console_ai_repositories as repositories
 from workflow_models import WorkflowModelError, _atomic_json, _dpapi, _error, _plain_path, _text
 
 _OPENAI = {"endpoint": "https://api.openai.com/v1"}
@@ -136,6 +137,11 @@ def desktop_ai(adapter, action, body):
 
     if action in history.FIELDS:
         def complete(kind, options, payload, receipt):
+            if kind in ("send", "auto") and not payload.get("attachments", {}).get(-1):
+                local = repositories.lookup(getattr(adapter, "desktop_repository_list", None),
+                                            payload["messages"][-1]["content"], payload.get("previousRepo"))
+                if local:
+                    return local
             return _complete(adapter, path, settings, key, kind, options, payload, receipt)
 
         def validate(model):

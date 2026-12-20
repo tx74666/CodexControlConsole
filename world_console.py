@@ -924,6 +924,8 @@ CONSOLE_REPOSITORY_CATALOG = RepositoryCatalogCache(
     CONSOLE_REPOSITORY_PUBLISH,
     identity_scope=INSTALLATION_STATE.get("installationId", ""),
 )
+if CONSOLE_REPOSITORY_PUBLISH.allowed:
+    WORKFLOW_MODELS.desktop_repository_list = lambda: CONSOLE_REPOSITORY_PUBLISH._settings()["repositories"]
 WORLD_UPDATE = WorldUpdateService(
     APP_DIR,
     USER_DATA_DIR,

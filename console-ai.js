@@ -35,7 +35,9 @@
     resetAt: ["下次重置 · 本地时间", "Resets · local time"], refresh: ["刷新", "Refresh"],
     source: ["来自本机 Codex 登录账号的每周额度，API 另计。", "Weekly allowance for the account signed in to Codex. API usage is separate."],
     checked: ["更新于", "Updated"], noUsage: ["暂时无法读取，请检查 Codex 登录或查看订阅用量。", "Unavailable. Check your Codex sign-in or open Plan usage."],
-    connection: ["模型与连接设置", "Model & API connection"], chat: ["智能对话", "API chats"],
+    connection: ["模型与连接", "Model & API"], chat: ["智能对话", "API chats"],
+    repoSource: ["本机仓库 · 免费查询", "Local repository · No API charge"],
+    repoLink: ["在 GitHub 打开 ↗", "Open on GitHub ↗"],
     tokens: ["词元", "tokens"], provider: ["OpenAI 接口", "OpenAI API"],
     accept: ["确定", "OK"], dismiss: ["取消", "Cancel"], nameChat: ["对话名称", "Chat name"],
     disconnected: ["尚未连接", "Not connected"],
@@ -47,7 +49,6 @@
     undo: ["撤销", "Undo"], restore: ["恢复", "Restore"], expires: ["到期", "Expires"],
     archiveEmpty: ["暂无归档对话", "No archived chats"],
     archivePolicy: ["保留 7 天，最多 25 条。超过 256 MiB 时从最早的开始清理，保留最新一条。", "Kept for 7 days, up to 25 chats. Above 256 MiB, older chats are removed first. The newest is kept."],
-    local: ["对话和附件由当前 Windows 账号加密保存在本机。", "Chats and files are encrypted on this PC for your Windows account."],
     savedDraft: ["草稿已保存", "Draft saved"], savingDraft: ["正在保存草稿…", "Saving draft…"],
     draftFailed: ["草稿未保存，请保留当前页面并重试。", "Draft not saved. Keep this page open and retry."],
     saveAgain: ["重试保存", "Retry save"], reload: ["重新读取对话", "Reload chat"],
@@ -79,13 +80,11 @@
     analyzePrompt: ["请描述图片中的内容，识别可见文字，并指出值得关注的细节。", "Describe the image, transcribe visible text and point out notable details."],
     reviewCodePrompt: ["请检查这段代码的逻辑和边界情况，指出具体位置并给出修改建议。", "Review the code for logic and edge cases. Identify specific locations and suggest fixes."],
     saved: ["已保存", "Saved"], setup: ["待设置", "Set up"], loading: ["正在读取…", "Loading…"],
-    intro: ["使用领取赠额的组织下的项目密钥。由当前 Windows 用户加密保存。", "Use a project key from the organization with the grant. Windows encrypts it for your user account."],
     keys: ["管理密钥 ↗", "Manage keys ↗"], key: ["项目密钥", "Project API key"],
     keep: ["留空使用已保存的密钥", "Leave blank to keep saved key"],
     fetch: ["获取模型", "Fetch models"], fetching: ["获取中…", "Fetching…"],
     choose: ["选择模型", "Choose a model"], search: ["搜索模型名称", "Search models"],
     model: ["对话模型", "Chat model"], none: ["没有匹配的模型", "No matching models"],
-    help: ["部分模型支持在对话中生图。也可直接点「GPT 生图」或添加参考图后点「GPT 改图」。", "Supported models can generate images in chat. You can also use GPT Image or attach references and choose Edit image."],
     more: ["其他模型", "Other models"], text: ["常用文本模型", "Text models"],
     effort: ["推理强度", "Reasoning"], auto: ["模型默认", "Default"], low: ["低", "Low"], medium: ["中", "Medium"], high: ["高", "High"],
     limit: ["输出上限（词元）", "Output cap · tokens"], save: ["保存设置", "Save settings"],
@@ -190,21 +189,28 @@
         <div id="aiArchiveList"></div>
         <p class="ai-note" data-label="archivePolicy"></p>
       </details>
-      <div class="ai-note" data-label="local"></div>
       <details id="aiSettings">
-      <summary><span data-label="connection"></span> <span class="ai-chip" id="aiState"></span></summary>
+      <summary><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+        <path d="M2.5 6H6m5 0h6.5m-15 8H10m5 0h2.5"/><circle cx="8.5" cy="6" r="2.4"/><circle cx="12.5" cy="14" r="2.4"/>
+      </svg><span data-label="connection"></span><span class="ai-chip" id="aiState"></span></summary>
       <div class="ai-connection">
-      <div class="ai-row"><label for="aiKey" data-label="key"></label>
-        <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" data-label="keys"></a></div>
-      <div class="ai-row ai-key-row">
-        <input id="aiKey" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" maxlength="8192">
-        <button type="button" class="ghost-button" id="aiFetch"></button>
+      <details id="aiCredentials">
+        <summary><svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="6.5" cy="6.5" r="4"/><path d="m9.5 9.5 7.5 7.5m-4-4 2-2m.5 4.5 2-2"/>
+        </svg><span id="aiKeyLabel" data-label="key"></span><span id="aiKeyMask" aria-hidden="true">••••••••</span></summary>
+        <input id="aiKey" aria-labelledby="aiKeyLabel" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" maxlength="8192">
+        <div class="ai-row">
+          <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" data-label="keys"></a>
+          <button type="button" id="aiForget" data-label="forget"></button>
+        </div>
+      </details>
+      <div class="ai-model-choice">
+        <div class="ai-row"><label for="aiModel" data-label="model"></label><span id="aiCount"></span>
+          <button type="button" id="aiFetch"></button>
+        </div>
+        <input id="aiSearch" type="search" autocomplete="off" hidden>
+        <select id="aiModel"></select>
       </div>
-      <p class="ai-note" data-label="intro"></p>
-      <div class="ai-row"><label for="aiModel" data-label="model"></label><span id="aiCount"></span></div>
-      <input id="aiSearch" type="search" autocomplete="off" hidden>
-      <select id="aiModel"></select>
-      <p class="ai-note" data-label="help"></p>
       <div class="ai-options">
         <label><span data-label="effort"></span><select id="aiEffort">
           <option value="" data-label="auto"></option><option value="low" data-label="low"></option>
@@ -214,16 +220,10 @@
           <option>1024</option><option selected>4096</option><option>8192</option><option>16384</option>
         </select></label>
       </div>
-      <button type="button" class="ghost-button primary-action" id="aiSave" data-label="save"></button>
       <div class="ai-row ai-links">
         <button type="button" id="aiCancel" data-label="cancel"></button>
-        <button type="button" id="aiForget" data-label="forget"></button>
         <button type="button" id="aiRetry" data-label="retry"></button>
-      </div>
-      <div class="ai-links ai-billing">
-        <strong data-label="provider"></strong>
-        <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer" data-label="rateGuide"></a>
-        <a href="https://platform.openai.com/usage" target="_blank" rel="noopener noreferrer" data-label="usage"></a>
+        <button type="button" class="ghost-button primary-action" id="aiSave" data-label="save"></button>
       </div>
       </div></details>
     </aside>
@@ -262,6 +262,10 @@
             </div>
             <div class="ai-note"><div data-label="scope"></div><div id="aiReview"></div></div>
             <div id="aiWarning" role="status" hidden></div>
+            <div class="ai-row">
+              <a href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener noreferrer" data-label="rateGuide"></a>
+              <a href="https://platform.openai.com/usage" target="_blank" rel="noopener noreferrer" data-label="usage"></a>
+            </div>
             <div class="ai-row">
               <a href="https://platform.openai.com/settings/organization/billing/credit-grants" target="_blank" rel="noopener noreferrer" data-label="billing"></a>
               <button type="button" class="ghost-button" id="aiAdjust" aria-controls="aiEditor" aria-expanded="false" data-label="editBalance"></button>
@@ -721,11 +725,13 @@
     el.State.textContent = t(connected ? "saved" : config || error ? "setup" : "loading");
     el.State.classList.toggle("ready", Boolean(connected));
     el.Key.placeholder = connected ? t("keep") : "sk-…";
+    el.KeyMask.hidden = !connected || !!el.Key.value;
     el.Fetch.textContent = t(busy === "catalog" ? "fetching" : "fetch");
     for (const input of [el.Key, el.Effort, el.Limit, el.Search, el.Forget, el.Cancel]) input.disabled = locked || !!sending;
     el.Fetch.disabled = locked || !!sending || (!el.Key.value.trim() && !connected);
     el.Model.disabled = locked || !!sending || !ids.length;
     el.Save.disabled = locked || !!sending || !dirty || !el.Model.value || (pending.size > 0 && !!el.Key.value);
+    el.Save.hidden = !!connected && !dirty;
     el.Forget.disabled = locked || pending.size > 0;
     el.Cancel.hidden = !dirty && !el.Search.value;
     el.Forget.hidden = !connected;
@@ -792,6 +798,7 @@
   }
   function resetForm() {
     el.Key.value = el.Search.value = "";
+    el.Credentials.open = !config?.connected;
     loaded = false;
     ids = [...new Set([options().model, config.model].filter(Boolean))];
     el.Effort.value = options().effort;
@@ -1008,7 +1015,8 @@
     }
     else {
       const { input_tokens: input, output_tokens: output } = result.usage;
-      meta.textContent = [result.model, result.imageModel].filter(Boolean).join(" · ");
+      if (result.localRepo) message(meta, "repoSource");
+      else meta.textContent = [result.model, result.imageModel].filter(Boolean).join(" · ");
       if (result.searched) meta.append(" · ", label("span", "searched"));
       if (Number.isInteger(input) && Number.isInteger(output)) {
         const counter = name => Object.assign(document.createElement("span"), { textContent: t(name) });
@@ -1301,7 +1309,13 @@
       });
     } else {
       const body = result.searched ? webReply(result) : formatReply(result.text);
+      if (result.localRepo && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(result.repoUrl)) {
+        const link = label("a", "repoLink");
+        link.href = result.repoUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
+        body.append(document.createElement("br"), link);
+      }
       const links = result.searched ? [...new Set(result.citations.map(c => c.url))] : [];
+      if (result.localRepo && result.repoUrl) links.push(result.repoUrl);
       append("assistant", body, result, [result.text, ...links].join("\n"), target);
       if (!result.searched && result.text.includes("<svg")) lazy(body, async () => {
         const preview = await previewSvg(result.text).catch(() => null);
@@ -1532,10 +1546,15 @@
   el.Send.onclick = () => send("send");
   el.Image.onclick = () => send("image");
   el.Prompt.oninput = onInput;
+  let composing = false;
+  el.Prompt.addEventListener("compositionstart", () => { composing = true; });
+  el.Prompt.addEventListener("compositionend", () => { composing = false; });
+  el.Prompt.addEventListener("blur", () => { composing = false; });
   el.Prompt.onkeydown = event => {
-    if (event.ctrlKey && event.key === "Enter" && !event.isComposing && !event.repeat) {
-      event.preventDefault(); el.Send.click();
-    }
+    if (event.key !== "Enter" || event.shiftKey || event.altKey || composing ||
+        event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+    event.preventDefault();
+    if (!event.repeat && !el.Send.disabled) el.Send.click();
   };
   el.Templates.onchange = () => {
     if (el.Templates.value) insertPrompt(t(el.Templates.value + "Prompt"));

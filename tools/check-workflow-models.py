@@ -735,6 +735,40 @@ class AdapterChecks(unittest.TestCase):
             self.assertEqual(chat("read", id=row["id"])["draft"], "retain")
             self.assertEqual(send.call_count, 3)
 
+    def test_local_repository_lookup_is_scoped_and_read_only(self):
+        from unittest.mock import Mock
+        import console_ai_repositories as repos
+        root = Path(self.directory).resolve() / "RandomRealm2"
+        root.mkdir()
+        row = {"path": str(root), "id": "test", "repositoryUrl": "https://github.com/previous/Random-Realm"}
+        git = Mock(side_effect=lambda directory, *args: {
+            "rev-parse": str(directory) if args[1] == "--show-toplevel" else "a" * 40,
+            "symbolic-ref": "main", "remote": "git@github.com:current/Random-Realm.git",
+            "log": "a" * 40 + "\0" + "1.2.3"}[args[0]])
+        catalog = Mock(return_value=[row])
+        self.assertIsNone(repos.lookup(catalog, "Make an image of a castle", git=git))
+        catalog.assert_not_called()
+        result = repos.lookup(catalog, "你能看到我的RR仓库吗", git=git)
+        self.assertEqual(result["repoUrl"], "https://github.com/current/Random-Realm")
+        self.assertIn("main", result["text"])
+        self.assertIn("1.2.3", result["text"])
+        self.assertNotIn(str(root), result["text"])
+        self.assertNotIn("previous", result["text"])
+        self.assertIn("main", repos.lookup(catalog, "Which branch?", result["repoId"], git=git)["text"])
+        self.assertIn("Local HEAD", repos.lookup(catalog, "Latest commit?", result["repoId"], git=git)["text"])
+        git.reset_mock()
+        catalog.return_value = [{**row, "enabled": False}]
+        self.assertNotIn("Random-Realm", repos.lookup(catalog, "Can you see my RR repo?", git=git)["text"])
+        catalog.return_value = [row, {**row, "id": "second", "path": str(root.parent / "RapidRiver")}]
+        self.assertIn("Multiple matches", repos.lookup(catalog, "Can you see my RR repo?", git=git)["text"])
+        git.assert_not_called()
+        catalog.return_value = [row]
+        git.side_effect = [str(root), "a" * 40, "https://user:secret@github.com/owner/example", "main", "private subject"]
+        result = repos.lookup(catalog, "Can you see my RR repo?", git=git)
+        self.assertEqual(result["repoUrl"], "")
+        self.assertNotIn("secret", str(result))
+        self.assertNotIn("private subject", str(result))
+
     def test_desktop_api_safe_failure_categories(self):
         from unittest.mock import patch
         from urllib.error import HTTPError

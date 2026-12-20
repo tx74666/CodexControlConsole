@@ -9207,7 +9207,7 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView { display: grid; grid-template-columns: minmax(295px, 32%) minmax(0, 1fr); gap: 14px; }
 #consoleAiView .panel { padding: 20px; gap: 12px; min-width: 0; }
 #consoleAiView h2 { font-size: 18px; margin: 0; }
-#consoleAiView .ai-sidebar { display: flex; flex-direction: column; align-self: start; }
+#consoleAiView .ai-sidebar { display: flex; flex-direction: column; align-self: start; padding: 16px; gap: 9px; }
 #aiQuestion { width: min(420px, 90vw); border: 1px solid var(--line); border-radius: 16px; padding: 22px; color: var(--text); background: var(--solid-popover-bg); box-shadow: var(--shadow); }
 #aiQuestion::backdrop { background: #0007; }
 #aiQuestion form { display: grid; gap: 20px; }
@@ -9216,12 +9216,11 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView #aiThreadRemove { display: flex; gap: 9px; align-items: center; min-width: 145px; padding: 10px 12px; border-radius: 7px; color: var(--status-danger); font-size: 13px; font-weight: 600; text-decoration: none; }
 #consoleAiView #aiThreadRemove:is(:focus-visible,:hover):enabled { background: color-mix(in srgb, var(--status-danger) 10%, transparent); }
 #consoleAiView #aiAccept[data-label=forget] { background: var(--status-danger); color: var(--solid-popover-bg); }
-#consoleAiView .ai-connection { display: grid; grid-template-columns: minmax(0,1fr); align-content: start; gap: 12px; margin-top: 14px; }
-#aiSettings { padding-top: 12px; border-top: 1px solid var(--line); }
-#aiSettings summary { font-size: 13px; font-weight: 650; cursor: pointer; }
-#aiSettings summary .ai-chip { float: right; }
-#aiThreads { min-height: 92px; max-height: 47vh; overflow: auto; font-size: 13px; color: var(--muted); }
-#consoleAiView #aiThreads .ai-thread { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; width: 100%; color: var(--text); text-align: start; padding: 12px; border: 1px solid transparent; border-radius: 10px; text-decoration: none; }
+#consoleAiView .ai-connection { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; margin: 4px 3px 0; }
+#aiSettings { border-top: 1px solid var(--line); padding-top: 5px; }
+#aiSettings .ai-chip { margin-left: auto; padding: 2px 8px; }
+#aiThreads { max-height: 47vh; overflow: auto; font-size: 13px; color: var(--muted); }
+#consoleAiView #aiThreads .ai-thread { display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; width: 100%; color: var(--text); text-align: start; padding: 9px 10px; border: 1px solid transparent; border-radius: 9px; text-decoration: none; }
 #consoleAiView #aiThreads .ai-thread:hover { background: var(--card-bg); }
 #consoleAiView #aiThreads [aria-current=true] { background: color-mix(in srgb, var(--green) 10%, var(--panel)); border-color: var(--line-strong); }
 #aiThreads strong { font-size: 14px; font-weight: 600; }
@@ -9231,9 +9230,9 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView #aiUndoBar[hidden] { display: none; }
 #consoleAiView #aiUndo { font-weight: 700; }
 #aiArchive { border-top: 1px solid var(--line); padding-top: 6px; }
-#aiArchive summary { list-style: none; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; padding: 8px 4px; }
-#aiArchive summary::after { content: ""; border: solid currentColor; border-width: 0 1.5px 1.5px 0; width: 6px; height: 6px; transform: rotate(45deg); margin: -3px 5px 0 3px; }
-#aiArchive[open] summary::after { transform: rotate(225deg); margin-top: 3px; }
+#consoleAiView .ai-sidebar summary { list-style: none; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; padding: 6px 4px; }
+#consoleAiView .ai-sidebar summary::after { content: ""; border: solid currentColor; border-width: 0 1.5px 1.5px 0; width: 6px; height: 6px; transform: rotate(45deg); margin: -3px 5px 0 3px; }
+#consoleAiView .ai-sidebar details[open] > summary::after { transform: rotate(225deg); margin-top: 3px; }
 #aiArchiveTotal { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 400; }
 #aiArchiveList { max-height: 30vh; overflow: auto; padding: 4px; margin-bottom: 5px; font-size: 12px; color: var(--muted); }
 #aiArchiveList .ai-row { padding: 9px 0; border-top: 1px solid var(--line); }
@@ -9243,11 +9242,10 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView #aiDelete { color: var(--status-danger); }
 #consoleAiView #aiOlder { margin: 12px auto; }
 #consoleAiView .ai-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
-#consoleAiView label, #consoleAiView .ai-billing strong { font-size: 12px; font-weight: 700; }
+#consoleAiView label { font-size: 12px; font-weight: 700; }
 #consoleAiView .ai-chip { font-size: 12px; padding: 4px 10px; background: var(--card-bg); border-radius: 24px; color: var(--muted); }
 #consoleAiView .ai-chip.ready { color: var(--status-success); background: color-mix(in srgb, var(--green) 12%, transparent); }
 #consoleAiView .ai-note, #aiActive, #aiNotice, #aiCount { font-size: 12px; line-height: 1.55; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-#consoleAiView .ai-connection > p { margin-top: -4px; }
 #consoleAiView :is(input, select, textarea) { width: 100%; min-width: 0; color: var(--text); background: var(--meta-bg); font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 8px; padding: 9px; }
 #consoleAiView :is(input, select, textarea):focus-visible { outline: 2px solid var(--line-strong); }
 #consoleAiView select :is(option, optgroup) { color: var(--text); background: var(--solid-popover-bg); }
@@ -9260,9 +9258,15 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView a:hover, #consoleAiView button:not(.ghost-button):hover { text-decoration: underline; }
 #consoleAiView .ai-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 #consoleAiView .ai-options label { display: grid; gap: 6px; min-width: 0; }
-#consoleAiView .ai-key-row button { flex: none; }
-#consoleAiView .ai-billing { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; border-top: 1px solid var(--line); padding-top: 10px; }
-#consoleAiView .ai-billing strong { flex: 0 0 100%; margin-top: 4px; }
+#consoleAiView .ai-sidebar :is(input,select) { padding: 7px 9px; min-height: 34px; }
+#consoleAiView .ai-sidebar .ghost-button { padding: 7px 12px; min-height: 33px; }
+#consoleAiView .ai-model-choice { display: grid; gap: 5px; }
+#consoleAiView #aiFetch { margin-left: auto; font-weight: 600; }
+#consoleAiView #aiCredentials summary { padding-inline: 0; font-size: 12px; color: var(--muted); }
+#aiKeyLabel { margin-right: auto; }
+#aiKeyMask { letter-spacing: 1px; }
+#aiCredentials .ai-row { margin-top: 6px; }
+#aiSave { margin-left: auto; }
 #consoleAiView .ai-chat { display: flex; flex-direction: column; position: relative; min-height: min(650px, 74vh); align-self: start; }
 #consoleAiView .ai-drop { position: absolute; z-index: 3; inset: 10px; border: 2px dashed var(--green); border-radius: 14px; background: var(--popover-bg); color: var(--status-success); font-size: 18px; font-weight: 650; pointer-events: none; }
 #consoleAiView .ai-drop:not([hidden]) { display: grid; place-items: center; }
@@ -9280,7 +9284,7 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView .ai-body { flex: 1 1 auto; min-height: 185px; max-height: max(340px, 53vh); overflow-y: auto; border-block: 1px solid var(--line); display: grid; }
 #aiEmpty { display: grid; align-self: center; gap: 8px; text-align: center; color: var(--muted); font-size: 13px; }
 #aiEmpty strong { color: var(--soft); font-size: 17px; }
-#aiLog:empty, #aiNotice:empty, #consoleAiView .ai-links:not(:has(button:not([hidden]))):not(.ai-billing) { display: none; }
+#aiLog:empty, #aiNotice:empty, #consoleAiView .ai-links:not(:has(button:not([hidden]))) { display: none; }
 #aiLog { min-width: 0; align-self: end; }
 #aiLog article { padding: 14px; margin-block: 10px; border-radius: 10px; overflow-wrap: anywhere; }
 #aiLog .user { background: var(--card-bg); }

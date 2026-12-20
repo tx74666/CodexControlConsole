@@ -188,11 +188,17 @@ def _context(db, chat_id, prompt):
     # Negative indexes remain stable when earlier turns are prepended, even if
     # two different user turns have identical text.
     groups = {-1: files.items(db, chat_id)}
+    previous_repo = None
     remaining = files.TOTAL - sum(item["size"] for item in groups[-1])
     slots = files.COUNT - len(groups[-1])
     for row in db.execute("""SELECT seq,payload FROM api_chat_turns WHERE chat=? AND png IS NULL
                              ORDER BY seq DESC LIMIT 20""", (chat_id,)):
         turn = json.loads(_open(row["payload"]))
+        if turn["reply"].get("localRepo"):
+            # Repository questions and answers stay local, even on later turns.
+            if previous_repo is None and len(messages) == 1:
+                previous_repo = turn["reply"].get("repoId", "")
+            continue
         answer = turn["reply"]["text"]
         length += len(turn["prompt"].encode()) + len(answer.encode())
         if length > 128 * 1024 or len(answer) > 100000:
@@ -204,7 +210,7 @@ def _context(db, chat_id, prompt):
             groups[-len(messages)] = prior
             remaining -= size
             slots -= len(prior)
-    return {"messages": messages, "attachments": {
+    return {"messages": messages, "previousRepo": previous_repo, "attachments": {
         index: files.parts(db, chat_id, group) for index, group in groups.items() if group}}
 
 
