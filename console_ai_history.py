@@ -26,6 +26,8 @@ FIELDS = {
     "chat-archive": {"revision"}, "chat-restore": _WRITE | {"activate"},
     "chat-draft": _WRITE | {"draft"}, "chat-model": _WRITE | {"model", "limit", "effort"},
     "chat-send": _WRITE | {"kind", "prompt"},
+    "chat-voice-turn": _WRITE | {"prompt", "answer", "interrupted"},
+    "chat-voice-image": _WRITE | {"prompt", "description"},
 }
 _PAGE = 20
 _ARCHIVE_COUNT = 25
@@ -309,6 +311,19 @@ def _prepare(db, owner, public, action, body, running, validate):
         return {"png": base64.b64encode(_dpapi(image["png"], decrypt=True)).decode("ascii")}
     if chat_id in running and action != "chat-draft":
         _conflict()
+    if action == "chat-voice-turn":
+        from console_ai_voice import REALTIME
+        if row["pending"] or type(body["interrupted"]) is not bool:
+            _conflict()
+        prompt = _text(body["prompt"], 24000, empty=False).strip()
+        text = _text(body["answer"], 24000, empty=False).strip()
+        reply = {"model": REALTIME, "usage": {}, "text": text, "voice": True,
+                 "interrupted": body["interrupted"]}
+        payload = _seal(json.dumps({"prompt": prompt, "reply": reply}, ensure_ascii=False))
+        db.execute("INSERT INTO api_chat_turns(chat,created,payload) VALUES(?,?,?)", (chat_id, now, payload))
+        title = row["title"] or _seal(" ".join(prompt.split())[:48])
+        db.execute("UPDATE api_chats SET title=?,updated=?,version=version+1 WHERE id=?", (title, now, chat_id))
+        return _summary(_get(db, owner, chat_id), running)
     if action == "chat-delete":
         db.execute("INSERT INTO api_chat_archive(chat,archived,bytes) VALUES(?,?,?)",
                    (chat_id, now, _archive_size(db, chat_id)))
@@ -337,12 +352,21 @@ def _prepare(db, owner, public, action, body, running, validate):
     elif action == "chat-send":
         kind = body["kind"]
         options = json.loads(row["options"])
-        if kind not in ("send", "auto", "image", "web"):
+        if kind not in ("send", "auto", "image", "web", "voice-image", "voice-repo"):
             _error("invalid_input", "消息类型无效。")
         if kind == "auto" and not _supports_images(options["model"]):
             _error("ai_tool_unsupported", "当前对话模型不支持对话生图。")
         prompt = _text(body["prompt"], 24000, empty=False).strip()
-        if kind == "web":
+        if kind.startswith("voice-"):
+            if row["pending"] or files.items(db, chat_id):
+                _conflict()
+            payload = {"prompt": _text(body.get("description", prompt), 24000, empty=False)}
+            if kind == "voice-repo":
+                last = db.execute("SELECT payload FROM api_chat_turns WHERE chat=? ORDER BY seq DESC LIMIT 1",
+                                  (chat_id,)).fetchone()
+                if last:
+                    payload["previousRepo"] = json.loads(_open(last[0]))["reply"].get("repoId")
+        elif kind == "web":
             # Never expose a previous prompt, reply or attachment to web search.
             # Reject current files instead of marking unsent files as submitted.
             if files.items(db, chat_id):
@@ -355,8 +379,9 @@ def _prepare(db, owner, public, action, body, running, validate):
         title = row["title"] or _seal(" ".join(prompt.split())[:48])
         db.execute("INSERT OR REPLACE INTO api_chat_outgoing(chat,base,prompt) VALUES(?,?,?)",
                    (chat_id, row["version"], _seal(prompt)))
-        db.execute("""UPDATE api_chats SET draft=X'',title=?,pending=?,last_error='',
-                      updated=?,version=version+1 WHERE id=?""", (title, kind, now, chat_id))
+        draft = row["draft"] if kind.startswith("voice-") else b""
+        db.execute("""UPDATE api_chats SET draft=?,title=?,pending=?,last_error='',
+                      updated=?,version=version+1 WHERE id=?""", (draft, title, kind, now, chat_id))
         return options, payload
     db.execute("UPDATE api_chats SET updated=?,version=version+1 WHERE id=?", (now, chat_id))
     summary = _summary(_get(db, owner, chat_id), running)
@@ -400,6 +425,10 @@ def _finish(adapter, owner, body, reply, receipt, failure):
 
 
 def handle(adapter, owner, public, action, body, complete, validate):
+    # Keep the spoken request as the user's message. Only the image endpoint
+    # receives the resolved visual description from the Realtime tool call.
+    if action == "chat-voice-image":
+        action, body = "chat-send", {**body, "kind": "voice-image"}
     with adapter._lock:
         # A key change in another window invalidates stale actions before dispatch.
         if adapter._read(adapter.directory / "desktop-ai.json", {}).get("revision") != public["revision"]:

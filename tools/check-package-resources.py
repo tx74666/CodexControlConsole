@@ -117,7 +117,7 @@ def main():
     app_dir = args.app_dir.resolve()
     require((app_dir / "Codex Console.exe").is_file(), f"packaged EXE is missing: {app_dir}")
     for name in ("subscription.html", "subscription.css", "subscription.js", "mobile-dialogue.js", "mobile-dialogue.css",
-                 "console-ai.js", "console-developer-update.js", "console-developer-update.css", "console-repository-publish.js",
+                 "console-ai.js", "console-ai-voice.js", "console-developer-update.js", "console-developer-update.css", "console-repository-publish.js",
                  "console-repository-publish.css", "dev-room-editor.js", "dev-room-translations.json", "lyrics-sentence-timeline.js",
                  "image-manager.html", "image-manager.js", "image-manager-i18n.js", "image-manager.css"):
         require((app_dir / "_internal" / name).is_file(), f"packaged UI entry is missing: {name}")

@@ -86,6 +86,7 @@ $PythonSources = @(
   "document_library.py",
   "dev_room.py",
   "developer_space.py",
+  "console_ai_voice.py",
   "dev_room_http.py",
   "dev_room_media.py",
   "dev_room_sync.py",
@@ -361,6 +362,7 @@ finally:
   }
 
   Invoke-QualityStep "Application JavaScript syntax" { & $Node --check app.js }
+  Invoke-QualityStep "Voice chat JavaScript syntax" { & $Node --check console-ai-voice.js }
   Invoke-QualityStep "Music card clicks and lyric language switching" { & $Node tools/check-music-card-interactions.mjs }
   Invoke-QualityStep "RandomRealm music order synchronization UI" { & $Node tools/check-randomrealm-music-order-ui.mjs }
   Invoke-QualityStep "Developer Update JavaScript syntax" { & $Node --check console-developer-update.js }

@@ -374,6 +374,9 @@ class WorkflowModels:
                  desktop_ai=False, image_tool=False):
         endpoint, loopback = _endpoint(profile["endpoint"])
         headers = {"Content-Type": content_type, "Accept": "application/json", "User-Agent": "CodexConsoleWorkflow/1"}
+        call = desktop_ai and route == "realtime/calls"
+        if call:
+            headers["Accept"] = "application/sdp"
         if key:
             headers["Authorization"] = "Bearer " + key
         request = urllib.request.Request(endpoint + "/" + route, data=body, headers=headers, method="GET" if body is None else "POST")
@@ -390,6 +393,10 @@ class WorkflowModels:
                 data = response.read(limit + 1)
             if len(data) > limit:
                 _error("provider_response_too_large", "模型回复过大，未继续处理。", 502)
+            if call:
+                if len(data) > 64000:
+                    _error("invalid_provider_response", "语音应答过大。", 502)
+                return {"sdp": data.decode("utf-8")}
             result = json.loads(data)
             if not isinstance(result, dict):
                 _error("invalid_provider_response", "模型接口返回格式无效。", 502)

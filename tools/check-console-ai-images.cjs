@@ -39,6 +39,8 @@ async function run(browser) {
     if (url.origin !== origin) return route.abort();
     if (url.pathname.startsWith("/api/workflow/ai/")) {
       const action = url.pathname.split("/").pop();
+      if (action === "dictate") return route.fulfill({ json: { text: "Spoken text." } });
+      if (action === "voice-call") return route.fulfill({ json: { sdp: "fixture" } });
       if (action === "usage") {
         usageReads++;
         return route.fulfill({ json: { weekly: { usedPercent: 1, checkedAt: Date.now() / 1000, plan: "pro" } } });
@@ -58,8 +60,8 @@ async function run(browser) {
     if (installed) return route.continue();
     if (url.pathname === "/chatgpt.html") return route.fulfill({ contentType: "text/html", body:
       '<html lang="zh"><meta charset="utf-8"><link rel="stylesheet" href="styles.css"><section id="consoleAiView"></section>' +
-      '<script src="console-ai.js"></script><script>ConsoleAI.activate()</script></html>' });
-    if (["/styles.css", "/console-ai.js"].includes(url.pathname)) {
+      '<script src="console-ai-voice.js"></script><script src="console-ai.js"></script><script>ConsoleAI.activate()</script></html>' });
+    if (["/styles.css", "/console-ai.js", "/console-ai-voice.js"].includes(url.pathname)) {
       return route.fulfill({ path: path.join(__dirname, "..", url.pathname.slice(1)) });
     }
     return route.abort();
@@ -683,6 +685,72 @@ async function run(browser) {
   await ready();
   assert.equal(calls.length, 13);
   assert.deepEqual(calls[12].payload.input, [{ role: "user", content: "Hello" }]);
+  await language(false);
+  await input.fill("Draft ");
+  const mic = page.locator("#aiDictate"), live = page.locator("#aiVoiceCall");
+  await page.evaluate(() => {
+    // Never request the machine's microphone, connect a real peer or play audio.
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("denied", "NotAllowedError"); };
+  });
+  await mic.click();
+  await page.waitForFunction(() => document.querySelector("#aiVoiceError").textContent.includes("Allow microphone"));
+  assert.equal(await input.inputValue(), "Draft ");
+  await page.evaluate(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const stream = new AudioContext().createMediaStreamDestination().stream;
+      window.testMic = stream.getAudioTracks()[0];
+      return stream;
+    };
+    window.MediaRecorder = class {
+      static isTypeSupported() { return true; }
+      start() { this.state = "recording"; }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable({ data: new Blob([new Uint8Array(256)]) });
+        this.onstop();
+      }
+    };
+    window.RTCPeerConnection = class {
+      createDataChannel() {
+        return window.testChannel = { readyState: "open", send() {}, close() {} };
+      }
+      addTrack() {}
+      createOffer() { return { sdp: "fixture" }; }
+      setLocalDescription() {}
+      setRemoteDescription() { window.testChannel.onopen(); }
+      close() {}
+    };
+  });
+  await mic.click();
+  await page.locator("#aiVoiceCancel").click();
+  await ready();
+  assert.equal(await input.inputValue(), "Draft ");
+  assert.equal(await page.evaluate(() => testMic.readyState), "ended");
+  await mic.click();
+  await page.locator("#aiVoiceStop").click();
+  await page.waitForFunction(() => document.querySelector("#aiPrompt").value === "Draft Spoken text.");
+  await live.click();
+  await page.waitForFunction(() => document.getElementById("aiVoiceState").textContent === "Listening");
+  await page.locator("#aiMute").click();
+  assert.equal(await page.evaluate(() => testMic.enabled), false);
+  await page.locator("#aiMute").click();
+  assert.equal(await page.evaluate(() => testMic.enabled), true);
+  await page.evaluate(() => {
+    const inject = (type, fields) => testChannel.onmessage({ data: JSON.stringify({ type, ...fields }) });
+    inject("input_audio_buffer.committed", { item_id: "speech" });
+    inject("response.created", { response: { id: "out" } });
+    inject("response.output_audio_transcript.done", { response_id: "out", transcript: "Voice reply" });
+    inject("response.done", { response: { id: "out", status: "completed" } });
+    inject("output_audio_buffer.stopped", { response_id: "out" });
+    inject("conversation.item.input_audio_transcription.completed", { item_id: "speech", transcript: "My voice" });
+  });
+  await page.waitForFunction(() => document.querySelector("#aiLog").textContent.includes("Voice reply"));
+  await page.locator("#aiVoiceStop").click();
+  await ready();
+  assert.equal(await input.inputValue(), "Draft Spoken text.");
+  assert.equal(await page.evaluate(() => testMic.readyState), "ended");
+  assert.equal(calls.length, 13);
+  console.log("PASS voice permission, cancel, dictation, mute, late transcript, hang up and draft preservation");
   assert.deepEqual(errors, []);
   console.log("PASS", installed ? "installed" : "source", "API balance, units, persistence, on-demand quota, English, Chinese, dialogs, SVG, PNG, clipboard, downloads, thread isolation, drafts, models, upload, drag/drop, paste, preview, edits, code, web search, citations, right-click archive, undo, restore, immediate send, draft during reply, reload", sha);
 }

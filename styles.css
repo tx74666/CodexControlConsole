@@ -9365,6 +9365,27 @@ body.music-track-dragging .delete-track-button {
 #aiNotice { color: var(--status-success); }
 #aiNotice.is-error, #consoleAiView #aiForget { color: var(--status-danger); }
 #consoleAiView .ai-compose { display: grid; gap: 8px; }
+#aiWriteBox { position: relative; }
+#consoleAiView #aiPrompt { display: block; width: 100%; padding-right: 94px; }
+#aiVoiceButtons { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 5px; }
+#aiVoiceButtons button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text); cursor: pointer; }
+#aiVoiceButtons #aiVoiceCall { background: var(--text); color: var(--solid-popover-bg); }
+#aiVoiceButtons button:hover:enabled { box-shadow: 0 0 0 3px var(--line-strong); }
+#aiVoiceButtons button:disabled { opacity: .45; cursor: default; }
+#consoleAiView .ai-voice-choice { display: flex; align-items: center; justify-content: space-between; }
+#consoleAiView #aiVoiceName { width: 58%; min-height: 32px; padding-block: 4px; }
+#aiVoicePanel { border: 1px solid var(--line-strong); background: var(--card-bg); border-radius: 13px; padding: 14px; }
+#aiVoicePanel > .ai-row { flex-wrap: wrap; gap: 10px; font-size: 14px; }
+#aiWave { width: 75px; height: 26px; color: var(--green); }
+#aiVoiceTime { margin-right: auto; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
+#aiVoicePanel button { min-height: 32px; padding: 5px 12px; }
+#aiVoicePanel #aiVoiceStop { background: var(--text); color: var(--solid-popover-bg); }
+#aiVoicePanel #aiMute:not([hidden]) + #aiVoiceStop { background: #b82738; color: white; }
+#aiVoiceHeard, #aiVoiceSaid, #aiVoiceError { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 8em; overflow: auto; font-size: 14px; line-height: 1.6; margin-top: 8px; }
+#aiVoiceHeard { color: var(--muted); }
+#aiVoiceError { color: var(--status-danger); user-select: text; }
+#aiVoiceHeard:empty, #aiVoiceSaid:empty, #aiVoiceError:empty { display: none; }
+#consoleAiView .ai-compose:has(#aiVoicePanel:not([hidden])) > .ai-row { display: none; }
 #consoleAiView .ai-foot { flex-wrap: wrap; gap: 4px 12px; }
 #aiDraft { margin-inline-start: auto; }
 #aiDraft:empty { display: none; }

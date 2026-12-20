@@ -642,6 +642,68 @@ class AdapterChecks(unittest.TestCase):
         self.assertNotIn(png, (self.directory / "desktop-ai.json").read_text())
 
     @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_voice_session_and_conversation_are_private(self):
+        from unittest.mock import patch
+        from console_ai import desktop_ai
+        from console_ai_voice import REALTIME, TRANSCRIBE
+        from PIL import Image
+        adapter = WorkflowModels(self.directory)
+        with patch.object(adapter, "_request", return_value={"data": [{"id": "gpt-6.3-astra"}]}):
+            setup = {"key": TOKEN, "revision": ""}
+            desktop_ai(adapter, "catalog", setup)
+            state = desktop_ai(adapter, "save", {**setup, "model": "gpt-6.3-astra", "effort": "max", "limit": 8192})
+
+        def call(action, row=None, **kwargs):
+            if row:
+                kwargs.update(id=row["id"], version=row["version"])
+            return desktop_ai(adapter, action, {"revision": state["revision"], **kwargs})
+
+        offer = {"sdp": "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n", "voice": "marin",
+                 "language": "zh", "images": True}
+        with patch("urllib.request.build_opener") as build:
+            opened = build.return_value.open
+            self.error("invalid_input", lambda: call("voice-call", **{**offer, "voice": "invented"}))
+            self.error("invalid_input", lambda: call("voice-call", **{**offer, "sdp": offer["sdp"] + "m=video 9\r\n"}))
+            self.error("voice_format", lambda: call("dictate", mime="audio/webm", audio="bad"))
+            opened.assert_not_called()
+            opened.return_value = io.BytesIO(b"v=0\r\nm=audio 9\r\n")
+            answer = call("voice-call", **offer)
+            self.assertNotIn(TOKEN, str(answer))
+            req = opened.call_args.args[0]
+            self.assertEqual(req.full_url, "https://api.openai.com/v1/realtime/calls")
+            self.assertNotIn(TOKEN.encode(), req.data)
+            for value in (REALTIME, "semantic_vad", "lookup_repository", "generate_image", TRANSCRIBE):
+                self.assertIn(value.encode(), req.data)
+            opened.return_value = io.BytesIO(b'{"text":"Speech test."}')
+            audio = base64.b64encode(b"RIFF" + b"x"*100).decode()
+            self.assertEqual(call("dictate", mime="audio/wav", audio=audio), {"text": "Speech test."})
+            self.assertTrue(opened.call_args.args[0].full_url.endswith("/audio/transcriptions"))
+
+        row = call("chat-new")["current"]
+        row = call("chat-draft", row, draft="keep this unsent draft")
+        args = {"prompt": "private voice prompt", "answer": "private voice answer", "interrupted": False}
+        saved = call("chat-voice-turn", row, **args)
+        self.error("chat_changed", lambda: call("chat-voice-turn", row, **args))
+        buf = io.BytesIO()
+        Image.new("RGB", (32, 32)).save(buf, "PNG")
+        with patch.object(adapter, "_request", return_value={"data": [{"b64_json": base64.b64encode(buf.getvalue()).decode()}]}) as send:
+            saved = call("chat-voice-image", saved, prompt="paint a lake", description="one lake")["current"]
+            self.assertEqual(json.loads(send.call_args.args[3])["prompt"], "one lake")
+            with patch("console_ai_repositories.lookup", return_value={"localRepo": True, "recorded": True,
+                       "text": "private branch", "usage": {}}):
+                saved = call("chat-send", saved, kind="voice-repo", prompt="check local repository")["current"]
+            self.assertEqual(send.call_count, 1)
+        view = call("chat-read", id=saved["id"])
+        self.assertEqual(view["draft"], "keep this unsent draft")
+        self.assertEqual(len(view["turns"]), 3)
+        self.assertEqual(view["turns"][0]["reply"]["text"], args["answer"])
+        self.assertEqual(view["turns"][1]["prompt"], "paint a lake")
+        self.assertTrue(view["turns"][1]["image"])
+        self.assertTrue(view["turns"][2]["reply"]["localRepo"])
+        self.assertNotIn(args["prompt"].encode(), (self.directory / "workflow.sqlite3").read_bytes())
+        self.assertFalse(call("chat-new")["turns"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
     def test_chat_image_tool_with_multiple_images_and_no_text(self):
         from unittest.mock import patch
         from PIL import Image

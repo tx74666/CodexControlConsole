@@ -2539,7 +2539,7 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
                         self.send_json(workflow_upload_dialogue(WORKFLOW_SERVICE, fields, files))
                 else:
                     # A single 12 MiB API Chat attachment expands to 16 MiB in JSON.
-                    limit = 16 * 1024 * 1024 + 4096 if action == "ai/chat-attach" else 128 * 1024
+                    limit = 16 * 1024 * 1024 + 4096 if action in ("ai/chat-attach", "ai/dictate") else 128 * 1024
                     self.send_json(workflow_post(WORKFLOW_SERVICE, action,
                         self.read_json_body(max_bytes=limit), desktop=True))
                 if action == "background":
@@ -3087,10 +3087,15 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
         if image_embed:
             self.send_header("Content-Security-Policy", "frame-ancestors 'self'")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header(
-            "Permissions-Policy",
-            "camera=(), geolocation=(), microphone=(), payment=(), usb=()",
-        )
+        # All desktop module URLs serve the same single-page shell. Only that
+        # top-level shell on this PC can ask for microphone permission.
+        microphone = "(self)" if (
+            self.command in {"GET", "HEAD"} and frame_page.path in CONSOLE_PAGE_PATHS
+            and _client_address_is_loopback(self.client_address[0])
+            and _is_trusted_request_host(self.headers.get("Host", ""))
+        ) else "()"
+        self.send_header("Permissions-Policy",
+                         f"camera=(), geolocation=(), microphone={microphone}, payment=(), usb=()")
         self.send_header("X-Permitted-Cross-Domain-Policies", "none")
         super().end_headers()
 

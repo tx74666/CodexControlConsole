@@ -11,6 +11,7 @@ from PIL import Image
 
 import console_api_cost as costs
 import console_ai_history as history
+import console_ai_voice as voice
 import console_ai_repositories as repositories
 from workflow_models import WorkflowModelError, _atomic_json, _dpapi, _error, _plain_path, _text
 
@@ -27,7 +28,7 @@ _FIELDS = {"status": set(), "catalog": {"key", "revision"}, "forget": {"revision
            "save": {"key", "revision", "model", "limit", "effort"},
            "balance": set(),
            "calibrate": {"revision", "id", "version", "startCents", "reviewOn"},
-           "send": {"revision", "messages"}, "image": {"revision", "prompt"}, **history.FIELDS}
+           "send": {"revision", "messages"}, "image": {"revision", "prompt"}, **history.FIELDS, **voice.FIELDS}
 
 
 def _public(settings):
@@ -133,6 +134,12 @@ def desktop_ai(adapter, action, body):
             _atomic_json(path, new)
             return _public(new)
 
+    if action in voice.FIELDS:
+        response = voice.request(adapter, _OPENAI, key, action, body)
+        # Call setup does not report the final usage. Mark voice as unpriced
+        # in the existing estimate rather than silently treating it as free.
+        costs.record(adapter, path, settings, {}, voice.REALTIME if action == "voice-call" else voice.TRANSCRIBE)
+        return response
     if action == "catalog":
         result = adapter._request(_OPENAI, key, "models", desktop_ai=True)
         data = result.get("data")
@@ -148,6 +155,14 @@ def desktop_ai(adapter, action, body):
 
     if action in history.FIELDS:
         def complete(kind, options, payload, receipt):
+            if kind == "voice-repo":
+                local = repositories.lookup(getattr(adapter, "desktop_repository_list", None),
+                                            payload["prompt"], payload.get("previousRepo"))
+                if not local:
+                    _error("voice_repo", "请说出要查询的本地仓库名称。")
+                return local
+            if kind == "voice-image":
+                kind = "image"
             if kind in ("send", "auto") and not payload.get("attachments", {}).get(-1):
                 local = repositories.lookup(getattr(adapter, "desktop_repository_list", None),
                                             payload["messages"][-1]["content"], payload.get("previousRepo"))

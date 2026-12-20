@@ -88,6 +88,9 @@
     more: ["其他模型", "Other models"], text: ["常用文本模型", "Text models"],
     effort: ["推理强度", "Reasoning"], auto: ["模型默认", "Default"], low: ["低", "Low"], medium: ["中", "Medium"], high: ["高", "High"],
     xhigh: ["极高", "XHigh"], max: ["最高", "Max"],
+    voice: ["语音音色", "Voice"], interrupted: ["已打断", "Interrupted"],
+    voiceHelp: ["听写会将录音发给 OpenAI，文字可编辑。实时通话会发送语音和近期聊天文字，自动保存文字记录。语音按 API 计费，费用请在平台核对。", "Dictation sends audio to OpenAI for editable text. Live calls send audio and recent chat text, and save transcripts. Check the API dashboard for voice charges."],
+    voice_repo: ["请说出要查询的本地仓库名称。", "Please name the local repository to look up."],
     limit: ["输出上限（词元）", "Output cap · tokens"], save: ["保存设置", "Save settings"],
     cancel: ["撤销修改", "Discard changes"], forget: ["移除密钥", "Remove key"],
     confirm: ["移除本机密钥、连接设置和余额估算？加密历史仍在本机，重新连接相同密钥后可查看。", "Remove this key, settings and balance estimate? Encrypted local history will be available when you reconnect the same key."],
@@ -222,6 +225,10 @@
           <option>1024</option><option selected>4096</option><option>8192</option><option>16384</option>
         </select></label>
       </div>
+      <label class="ai-row ai-voice-choice"><span data-label="voice"></span><select id="aiVoiceName">
+        <option value="marin">Marin</option><option value="cedar">Cedar</option><option value="alloy">Alloy</option>
+        <option value="coral">Coral</option><option value="sage">Sage</option><option value="verse">Verse</option>
+      </select></label>
       <div class="ai-row ai-links">
         <button type="button" id="aiCancel" data-label="cancel"></button>
         <button type="button" id="aiRetry" data-label="retry"></button>
@@ -311,7 +318,32 @@
       <div class="ai-compose">
         <div id="aiFiles"></div>
         <input id="aiPicker" hidden multiple type="file">
-        <textarea id="aiPrompt" rows="3" maxlength="24000" autocomplete="off"></textarea>
+        <div id="aiWriteBox">
+          <textarea id="aiPrompt" rows="3" maxlength="24000" autocomplete="off"></textarea>
+          <div id="aiVoiceButtons">
+            <button type="button" id="aiDictate" disabled>
+              <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>
+              </svg>
+            </button>
+            <button type="button" id="aiVoiceCall" disabled>
+              <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" aria-hidden="true">
+                <path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <section id="aiVoicePanel" hidden>
+          <div class="ai-row">
+            <canvas id="aiWave" width="150" height="52" aria-hidden="true"></canvas>
+            <strong id="aiVoiceState" role="status"></strong><span id="aiVoiceTime"></span>
+            <button type="button" class="ghost-button" id="aiMute"></button>
+            <button type="button" class="ghost-button" id="aiVoiceStop"></button>
+            <button type="button" class="ghost-button" id="aiVoiceCancel"></button>
+          </div>
+          <div id="aiVoiceHeard" dir="auto"></div><div id="aiVoiceSaid" dir="auto"></div>
+        </section>
+        <div id="aiVoiceError" role="alert"></div>
         <div class="ai-row ai-actions">
           <div class="ai-row">
             <button type="button" class="ghost-button" id="aiAttach"><span aria-hidden="true">＋ </span><span data-label="attach"></span></button>
@@ -341,6 +373,7 @@
         <div class="ai-note" id="aiReferenceHint" data-label="chat_reference" hidden></div>
         <div class="ai-note" id="aiHelpText" hidden>
           <div data-label="history"></div><div id="aiToolInfo"></div><div id="aiImageInfo"></div><div data-label="cost"></div>
+          <div data-label="voiceHelp"></div>
         </div>
       </div>
       <div class="ai-drop" data-label="drop" hidden id="aiDrop"></div>
@@ -583,7 +616,8 @@
     render();
   };
   const unflushed = () => !!current && el.Prompt.value !== savedDraft;
-  const unavailable = () => Boolean(busy || !config || editing || savingBalance);
+  let voice, recent = [];
+  const unavailable = () => Boolean(busy || !config || editing || savingBalance || voice?.active);
   const costSummary = chat => (chat.spentNano ? "≈" + costLabel(chat.spentNano) : chat.unpriced ? "—" : "$0.00") +
     (chat.unpriced ? " · " + chat.unpriced + " " + t("unpriced") : "");
   function renderChats() {
@@ -754,6 +788,7 @@
     el.Older.disabled = locked;
     el.Attach.disabled = el.Templates.disabled = blocked;
     el.Prompt.disabled = !current || (locked && busy !== "refresh") || recoveries.has(current?.id);
+    voice?.render(blocked || dirty || !connected || current?.error === "uncertain", files.length, current?.id);
     el.Prompt.placeholder = t(sending ? "nextDraft" : "placeholder");
     const web = useWeb();
     el.Web.disabled = blocked || dirty;
@@ -1028,6 +1063,7 @@
       const { input_tokens: input, output_tokens: output } = result.usage;
       if (result.localRepo) message(meta, "repoSource");
       else meta.textContent = [result.model, result.imageModel].filter(Boolean).join(" · ");
+      if (result.interrupted) meta.append(" · ", label("span", "interrupted"));
       if (result.searched) meta.append(" · ", label("span", "searched"));
       if (Number.isInteger(input) && Number.isInteger(output)) {
         const counter = name => Object.assign(document.createElement("span"), { textContent: t(name) });
@@ -1353,6 +1389,7 @@
     clearChat();
     webChoice = null;
     current = view?.current;
+    recent = (view?.turns || []).filter(turn => !turn.reply.localRepo && !turn.reply.interrupted).slice(-6);
     chats = view?.chats || [];
     renderArchive(view?.archive || []);
     const outgoing = pending.get(current?.id);
@@ -1591,9 +1628,31 @@
     if (!root.contains(event.relatedTarget)) el.Drop.hidden = true;
   });
   let started = false;
+  voice = window.consoleChatVoice?.({
+    root, el, chinese, render, flushDraft, onInput, loadBalance,
+    begin: () => {
+      const id = current.id, revision = config.revision;
+      const valid = () => current?.id === id && revision === config?.revision;
+      return {
+        history: recent.map(turn => [turn.prompt.slice(0, 2000), (turn.reply.text || "").slice(0, 3000)]),
+        images: el.Tool.checked,
+        post: (action, body) => post(action, { revision, ...body }),
+        async store(action, values) {
+          if (!valid()) throw new Error("chat_changed");
+          const saved = await chatPost(action, { ...identity(), ...values });
+          if (!valid() || saved.unsaved) throw new Error("unsaved");
+          updateRow(saved.current || saved);
+          const view = await chatPost("read", { id });
+          if (!valid()) throw new Error("chat_changed");
+          show(view);
+        }
+      };
+    },
+    errorText: key => Object.hasOwn(copy, key) ? t(key) : ""
+  });
   window.ConsoleAI = {
     translate,
-    hasDraft: () => Boolean(busy || el.Question.open || pending.size || recoveries.size || editing || savingBalance || changed() || unflushed()),
+    hasDraft: () => Boolean(voice?.active || busy || el.Question.open || pending.size || recoveries.size || editing || savingBalance || changed() || unflushed()),
     activate() {
       if (!readingBalance && !editing) void loadBalance();
       if (!started) { started = true; void request("status"); }
