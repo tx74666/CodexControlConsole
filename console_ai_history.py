@@ -22,10 +22,14 @@ FIELDS = {
     "chat-file": {"revision", "id", "file"},
     "chat-attach": _WRITE | {"name", "data"}, "chat-detach": _WRITE | {"file"},
     "chat-delete": _WRITE, "chat-rename": _WRITE | {"title"},
+    "chat-archive": {"revision"}, "chat-restore": _WRITE | {"activate"},
     "chat-draft": _WRITE | {"draft"}, "chat-model": _WRITE | {"model", "limit", "effort"},
     "chat-send": _WRITE | {"kind", "prompt"},
 }
 _PAGE = 20
+_ARCHIVE_COUNT = 25
+_ARCHIVE_BYTES = 256 * 1024 * 1024
+_ARCHIVE_TTL = 7 * 24 * 60 * 60 * 1000
 # Desktop Responses models listed in /api/docs/guides/tools-image-generation.
 # Other chat models can still use the dedicated Images API button.
 _TOOL_MODELS = frozenset("""
@@ -74,14 +78,53 @@ def _database(adapter, write):
         # Keep the submitted prompt separate from the next, unsent draft.
         db.execute("""CREATE TABLE IF NOT EXISTS api_chat_outgoing (
             chat TEXT PRIMARY KEY, base INTEGER NOT NULL, prompt BLOB NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS api_chat_archive (
+            chat TEXT PRIMARY KEY, archived INTEGER NOT NULL, bytes INTEGER NOT NULL, placeholder TEXT)""")
         yield db
 
 
 def _get(db, owner, chat_id, version=None):
-    row = db.execute("SELECT * FROM api_chats WHERE id=? AND owner=?", (chat_id, owner)).fetchone()
+    row = db.execute("""SELECT * FROM api_chats WHERE id=? AND owner=?
+                        AND id NOT IN (SELECT chat FROM api_chat_archive)""", (chat_id, owner)).fetchone()
     if not row or version is not None and row["version"] != version:
         _conflict()
     return row
+
+
+def _archive_size(db, chat_id):
+    # SQLite can read BLOB lengths without loading or decrypting the attachments.
+    return db.execute("""SELECT length(title) + length(draft) + length(options)
+        + coalesce((SELECT sum(length(payload)+coalesce(length(png),0)) FROM api_chat_turns WHERE chat=c.id),0)
+        + coalesce((SELECT sum(length(name)+length(content)) FROM api_chat_files WHERE chat=c.id),0)
+        + coalesce((SELECT length(prompt) FROM api_chat_outgoing WHERE chat=c.id),0)
+        FROM api_chats c WHERE id=?""", (chat_id,)).fetchone()[0]
+
+
+def _prune_archive(db, owner, now):
+    rows = db.execute("""SELECT a.* FROM api_chat_archive a JOIN api_chats c ON c.id=a.chat
+                         WHERE c.owner=? ORDER BY a.archived DESC,a.rowid DESC""", (owner,)).fetchall()
+    total = 0
+    for index, row in enumerate(rows):
+        total += row["bytes"]
+        # Keep the most recent deletion undoable even if it alone exceeds the target.
+        if (row["archived"] + _ARCHIVE_TTL > now and index < _ARCHIVE_COUNT
+                and (index == 0 or total <= _ARCHIVE_BYTES)):
+            continue
+        target = (row["chat"],)
+        db.execute("DELETE FROM api_chat_outgoing WHERE chat=?", target)
+        db.execute("DELETE FROM api_chat_files WHERE chat=?", target)
+        db.execute("DELETE FROM api_chat_turns WHERE chat=?", target)
+        db.execute("DELETE FROM api_chat_archive WHERE chat=?", target)
+        db.execute("DELETE FROM api_chats WHERE id=?", target)
+
+
+def _archive(db, owner):
+    rows = db.execute("""SELECT c.id,c.title,c.draft,c.version,a.archived,a.bytes
+                         FROM api_chat_archive a JOIN api_chats c ON c.id=a.chat
+                         WHERE c.owner=? ORDER BY a.archived DESC,a.rowid DESC""", (owner,))
+    return [{"id": row["id"], "version": row["version"], "bytes": row["bytes"],
+             "expires": row["archived"] + _ARCHIVE_TTL,
+             "title": _open(row["title"]) or " ".join(_open(row["draft"]).split())[:48]} for row in rows]
 
 
 def _summary(row, running):
@@ -107,9 +150,10 @@ def _page(db, chat_id, before=2**63-1):
          **json.loads(_open(row["payload"]))} for row in reversed(rows[:_PAGE])]}
 
 
-def _view(db, owner, running, chat_id, public, *, create=False, activate=True):
+def _view(db, owner, running, chat_id, public, *, create=False, activate=True, replacement_for=None):
     if not chat_id and not create:
-        last = db.execute("SELECT id FROM api_chats WHERE owner=? ORDER BY opened DESC LIMIT 1",
+        last = db.execute("""SELECT id FROM api_chats WHERE owner=?
+                            AND id NOT IN (SELECT chat FROM api_chat_archive) ORDER BY opened DESC LIMIT 1""",
                           (owner,)).fetchone()
         chat_id = last["id"] if last else None
     now = time.time_ns()
@@ -119,6 +163,8 @@ def _view(db, owner, running, chat_id, public, *, create=False, activate=True):
         db.execute("""INSERT INTO api_chats(id,owner,version,opened,updated,title,draft,options)
                       VALUES(?,?,0,?,?,X'',X'',?)""",
                    (chat_id, owner, now, now // 1000000, json.dumps(options)))
+        if replacement_for:
+            db.execute("UPDATE api_chat_archive SET placeholder=? WHERE chat=?", (chat_id, replacement_for))
     row = _get(db, owner, chat_id)
     if activate:
         db.execute("UPDATE api_chats SET opened=? WHERE id=?", (now, chat_id))
@@ -128,8 +174,9 @@ def _view(db, owner, running, chat_id, public, *, create=False, activate=True):
     # An interrupted process cannot resume a paid request. Recover its text.
     if prompt and chat_id not in running and not draft:
         draft, prompt = prompt, ""
-    chats = db.execute("SELECT * FROM api_chats WHERE owner=? ORDER BY updated DESC,opened DESC", (owner,))
-    return {"chats": [_summary(item, running) for item in chats],
+    chats = db.execute("""SELECT * FROM api_chats WHERE owner=? AND id NOT IN (SELECT chat FROM api_chat_archive)
+                          ORDER BY updated DESC,opened DESC""", (owner,))
+    return {"chats": [_summary(item, running) for item in chats], "archive": _archive(db, owner),
             "current": _summary(row, running), "draft": draft, "outgoing": prompt,
             "files": files.items(db, chat_id), **_page(db, chat_id)}
 
@@ -163,10 +210,27 @@ def _context(db, chat_id, prompt):
 
 def _prepare(db, owner, public, action, body, running, validate):
     chat_id = _text(body.get("id", ""), 32)
+    now = time.time_ns() // 1000000
+    if action in ("chat-open", "chat-new", "chat-archive", "chat-restore"):
+        _prune_archive(db, owner, now)
+    if action == "chat-archive":
+        return {"archive": _archive(db, owner)}
     if action in ("chat-open", "chat-new"):
         return _view(db, owner, running, chat_id, public, create=action == "chat-new")
     if "version" in body and type(body["version"]) is not int:
         _conflict()
+    if action == "chat-restore":
+        if type(body["activate"]) is not bool or not db.execute("""UPDATE api_chats SET
+                updated=?,version=version+1 WHERE id=? AND owner=? AND version=?
+                AND id IN (SELECT chat FROM api_chat_archive)""", (now, chat_id, owner, body["version"])).rowcount:
+            _conflict()
+        if body["activate"]:
+            # Only discard the untouched placeholder created for this deletion.
+            # Even a draft later erased by its author has a nonzero version.
+            db.execute("""DELETE FROM api_chats WHERE owner=? AND version=0 AND
+                          id=(SELECT placeholder FROM api_chat_archive WHERE chat=?)""", (owner, chat_id))
+        db.execute("DELETE FROM api_chat_archive WHERE chat=?", (chat_id,))
+        return _view(db, owner, running, chat_id, public, activate=body["activate"])
     row = _get(db, owner, chat_id, body.get("version"))
     if action == "chat-read":
         return _view(db, owner, running, chat_id, public, activate=False)
@@ -185,12 +249,11 @@ def _prepare(db, owner, public, action, body, running, validate):
     if chat_id in running and action != "chat-draft":
         _conflict()
     if action == "chat-delete":
-        db.execute("DELETE FROM api_chat_outgoing WHERE chat=?", (chat_id,))
-        db.execute("DELETE FROM api_chat_files WHERE chat=?", (chat_id,))
-        db.execute("DELETE FROM api_chat_turns WHERE chat=?", (chat_id,))
-        db.execute("DELETE FROM api_chats WHERE id=?", (chat_id,))
-        return _view(db, owner, running, "", public)
-    now = time.time_ns() // 1000000
+        db.execute("INSERT INTO api_chat_archive(chat,archived,bytes) VALUES(?,?,?)",
+                   (chat_id, now, _archive_size(db, chat_id)))
+        db.execute("UPDATE api_chats SET version=version+1 WHERE id=?", (chat_id,))
+        _prune_archive(db, owner, now)
+        return _view(db, owner, running, "", public, replacement_for=chat_id)
     if action == "chat-attach":
         files.add(db, chat_id, body["name"], body["data"])
     elif action == "chat-detach":

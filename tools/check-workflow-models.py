@@ -475,8 +475,58 @@ class AdapterChecks(unittest.TestCase):
                     self.error("chat_changed", lambda: chat("open", id=done["id"]))
                     self.assertEqual(len(chat("open", id="")["chats"]), 1)
         self.assertEqual(chat("open", id="")["current"], view["current"])
-        self.assertEqual(chat("delete", view["current"])["current"]["id"], other["id"])
+        removed = chat("delete", view["current"])
+        self.assertEqual(removed["current"]["id"], other["id"])
         self.error("chat_changed", lambda: chat("png", id=done["id"], seq=seq))
+        entry, = removed["archive"]
+        self.assertGreater(entry["bytes"], len(buf.getvalue()))
+        self.assertEqual(entry["title"], "My private chat")
+        self.error("chat_changed", lambda: chat("read", id=entry["id"]))
+        self.error("chat_changed", lambda: chat("restore", view["current"], activate=True))
+        restored = chat("restore", entry, activate=True)
+        self.assertEqual(restored["turns"], view["turns"])
+        self.assertEqual(restored["draft"], view["draft"])
+        self.assertEqual(restored["current"]["spentNano"], view["current"]["spentNano"])
+        self.assertEqual(chat("png", id=done["id"], seq=seq)["png"], png)
+        self.error("chat_changed", lambda: chat("restore", entry, activate=True))
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_chat_archive_is_per_owner_bounded_and_expires(self):
+        from unittest.mock import patch
+        import console_ai_history as history
+        from console_ai import desktop_ai
+        adapter = WorkflowModels(self.directory)
+        def connect(key, revision):
+            with patch.object(adapter, "_request", return_value={"data": [{"id": "gpt-5.4"}]}):
+                setup = {"key": key, "revision": revision}
+                desktop_ai(adapter, "catalog", setup)
+                return desktop_ai(adapter, "save", {**setup, "model": "gpt-5.4", "limit": 4096, "effort": ""})
+        def chat(action, row=None, **args):
+            if row:
+                args.update(id=row["id"], version=row["version"])
+            return desktop_ai(adapter, "chat-" + action, {"revision": state["revision"], **args})
+        state = connect(TOKEN, "")
+        active = chat("new")["current"]
+        entries = []
+        for n in range(26):
+            row = chat("draft", chat("new")["current"], draft="private draft " + str(n))
+            entries.append(chat("delete", row)["archive"][0])
+        self.assertEqual(chat("archive")["archive"], entries[:0:-1])
+        self.error("chat_changed", lambda: chat("restore", entries[0], activate=False))
+        state = connect(TOKEN + "-other", state["revision"])
+        self.assertEqual(chat("archive")["archive"], [])
+        self.error("chat_changed", lambda: chat("restore", entries[-1], activate=True))
+        state = connect(TOKEN, state["revision"])
+        with patch.object(history, "_ARCHIVE_BYTES", 1):
+            self.assertEqual(chat("archive")["archive"], [entries[-1]])
+        row = chat("attach", chat("new")["current"], name="test.txt", data=base64.b64encode(b"content").decode())
+        archived = chat("delete", row["current"])["archive"][0]
+        with patch.object(time, "time_ns", return_value=archived["expires"] * 1000000):
+            self.assertEqual(chat("archive")["archive"], [])
+        with history._database(adapter, False) as db:
+            self.assertFalse(db.execute("SELECT 1 FROM api_chat_files WHERE chat=?", (archived["id"],)).fetchone())
+            self.assertFalse(db.execute("SELECT 1 FROM api_chats WHERE id=?", (archived["id"],)).fetchone())
+        self.assertEqual(chat("read", id=active["id"])["current"], active)
 
     @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
     def test_chat_files_are_local_scoped_and_bound_to_the_submitted_turn(self):

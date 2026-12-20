@@ -9212,11 +9212,10 @@ body.music-track-dragging .delete-track-button {
 #aiQuestion::backdrop { background: #0007; }
 #aiQuestion form { display: grid; gap: 20px; }
 #consoleAiView #aiQuestionTitle { line-height: 1.6; font-size: 16px; }
-#aiQuestionTarget { font-size: 14px; overflow-wrap: anywhere; }
 #aiThreadMenu { position: fixed; inset: auto; margin: 0; padding: 5px; border: 1px solid var(--line); border-radius: 11px; background: var(--solid-popover-bg); box-shadow: var(--shadow); }
 #consoleAiView #aiThreadRemove { display: flex; gap: 9px; align-items: center; min-width: 145px; padding: 10px 12px; border-radius: 7px; color: var(--status-danger); font-size: 13px; font-weight: 600; text-decoration: none; }
 #consoleAiView #aiThreadRemove:is(:focus-visible,:hover):enabled { background: color-mix(in srgb, var(--status-danger) 10%, transparent); }
-#consoleAiView #aiAccept[data-label=remove], #consoleAiView #aiAccept[data-label=forget] { background: var(--status-danger); color: var(--solid-popover-bg); }
+#consoleAiView #aiAccept[data-label=forget] { background: var(--status-danger); color: var(--solid-popover-bg); }
 #consoleAiView .ai-connection { display: grid; grid-template-columns: minmax(0,1fr); align-content: start; gap: 12px; margin-top: 14px; }
 #aiSettings { padding-top: 12px; border-top: 1px solid var(--line); }
 #aiSettings summary { font-size: 13px; font-weight: 650; cursor: pointer; }
@@ -9228,6 +9227,18 @@ body.music-track-dragging .delete-track-button {
 #aiThreads strong { font-size: 14px; font-weight: 600; }
 #aiThreads span { color: var(--muted); font-size: 12px; }
 #aiThreads :is(strong,span), #aiTitle { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#consoleAiView #aiUndoBar { font-size: 13px; padding: 8px 12px; border-radius: 9px; background: color-mix(in srgb,var(--green) 10%,var(--panel)); }
+#consoleAiView #aiUndoBar[hidden] { display: none; }
+#consoleAiView #aiUndo { font-weight: 700; }
+#aiArchive { border-top: 1px solid var(--line); padding-top: 6px; }
+#aiArchive summary { list-style: none; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; padding: 8px 4px; }
+#aiArchive summary::after { content: ""; border: solid currentColor; border-width: 0 1.5px 1.5px 0; width: 6px; height: 6px; transform: rotate(45deg); margin: -3px 5px 0 3px; }
+#aiArchive[open] summary::after { transform: rotate(225deg); margin-top: 3px; }
+#aiArchiveTotal { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 400; }
+#aiArchiveList { max-height: 30vh; overflow: auto; padding: 4px; margin-bottom: 5px; font-size: 12px; color: var(--muted); }
+#aiArchiveList .ai-row { padding: 9px 0; border-top: 1px solid var(--line); }
+#aiArchiveList .ai-row > div { display: grid; gap: 4px; min-width: 0; }
+#aiArchiveList strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 13px; color: var(--text); }
 #consoleAiView .ai-heading > div:first-child { flex: 1; min-width: 0; }
 #consoleAiView #aiDelete { color: var(--status-danger); }
 #consoleAiView #aiOlder { margin: 12px auto; }

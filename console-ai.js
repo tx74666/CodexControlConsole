@@ -43,7 +43,10 @@
     noChats: ["没有匹配的对话", "No matching chats"], untitled: ["新对话", "New chat"],
     rename: ["重命名", "Rename"], remove: ["删除对话", "Delete chat"], draft: ["草稿", "Draft"],
     older: ["加载更早的消息", "Load earlier messages"], total: ["本对话", "This chat"],
-    removeConfirm: ["删除这条对话及其草稿、图片和附件？已产生的费用仍会保留。", "Delete this chat, drafts, images and files? Existing charges will remain."],
+    archive: ["归档", "Archive"], archived: ["已移入归档", "Moved to archive"],
+    undo: ["撤销", "Undo"], restore: ["恢复", "Restore"], expires: ["到期", "Expires"],
+    archiveEmpty: ["暂无归档对话", "No archived chats"],
+    archivePolicy: ["保留 7 天，最多 25 条。超过 256 MiB 时从最早的开始清理，保留最新一条。", "Kept for 7 days, up to 25 chats. Above 256 MiB, older chats are removed first. The newest is kept."],
     local: ["对话和附件由当前 Windows 账号加密保存在本机。", "Chats and files are encrypted on this PC for your Windows account."],
     savedDraft: ["草稿已保存", "Draft saved"], savingDraft: ["正在保存草稿…", "Saving draft…"],
     draftFailed: ["草稿未保存，请保留当前页面并重试。", "Draft not saved. Keep this page open and retry."],
@@ -157,7 +160,6 @@
     <dialog id="aiQuestion" aria-labelledby="aiQuestionTitle">
       <form method="dialog" novalidate>
         <h2 id="aiQuestionTitle"></h2>
-        <strong id="aiQuestionTarget" hidden></strong>
         <input id="aiChatName" maxlength="100" autocomplete="off" hidden>
         <div class="ai-row">
           <button id="aiDismiss" type="button" class="ghost-button" data-label="dismiss"></button>
@@ -177,6 +179,17 @@
         <button type="button" class="ghost-button primary-action" id="aiNew" data-label="newChat"></button></div>
       <input id="aiFilter" type="search" autocomplete="off">
       <div id="aiThreads"></div>
+      <div class="ai-row" id="aiUndoBar" hidden>
+        <span role="status" data-label="archived"></span>
+        <button type="button" id="aiUndo" data-label="undo"></button>
+      </div>
+      <details id="aiArchive" hidden>
+        <summary><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+          <path d="M2 3h16v4H2zM3.5 7v10h13V7M8 10.5h4"/>
+        </svg><span data-label="archive"></span><span id="aiArchiveTotal"></span></summary>
+        <div id="aiArchiveList"></div>
+        <p class="ai-note" data-label="archivePolicy"></p>
+      </details>
       <div class="ai-note" data-label="local"></div>
       <details id="aiSettings">
       <summary><span data-label="connection"></span> <span class="ai-chip" id="aiState"></span></summary>
@@ -328,11 +341,9 @@
     </div>`;
   const el = Object.fromEntries([...root.querySelectorAll("[id]")].map(node => [node.id.slice(2), node]));
   let config, busy = "", notice = "", error = false, ids = [], loaded = false, rejectedNames = "";
-  function ask(key, action = "accept", name = null, target = "") {
+  function ask(key, action = "accept", name = null) {
     if (el.Question.open) return Promise.resolve(false);
     message(el.QuestionTitle, key);
-    el.QuestionTarget.hidden = !target;
-    el.QuestionTarget.textContent = target;
     message(el.Accept, action);
     el.ChatName.hidden = name === null;
     el.ChatName.value = name || "";
@@ -615,20 +626,78 @@
     menu.style.top = Math.max(6, Math.min(y, innerHeight - menu.offsetHeight - 6)) + "px";
     el.ThreadRemove.focus({ preventScroll: true });
   }
+  let archive = [], undoId, undoTimer, archiveRevision = 0;
+  function renderArchive(items = archive) {
+    archive = items;
+    archiveRevision++;
+    el.Archive.hidden = !config?.connected;
+    if (!items.some(item => item.id === undoId)) el.UndoBar.hidden = true;
+    const bytes = items.reduce((total, item) => total + item.bytes, 0);
+    const size = bytes < 1048576 ? Math.ceil(bytes / 1024) + " KiB" : (bytes / 1048576).toFixed(1) + " MiB";
+    el.ArchiveTotal.textContent = items.length ? items.length + " · " + size : "";
+    el.ArchiveList.replaceChildren();
+    if (!items.length) el.ArchiveList.append(label("span", "archiveEmpty"));
+    for (const item of items) {
+      const row = document.createElement("div"), info = document.createElement("div");
+      const title = document.createElement("strong"), date = document.createElement("span");
+      row.className = "ai-row";
+      title.textContent = title.title = chatTitle(item);
+      const expiry = new Date(item.expires);
+      date.textContent = t("expires") + " " + expiry.toLocaleDateString(chinese() ? "zh-CN" : "en-US",
+        { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+      const restore = label("button", "restore");
+      restore.type = "button";
+      restore.setAttribute("aria-label", t("restore") + " · " + title.textContent);
+      restore.onclick = () => restoreChat(item, true);
+      info.append(title, date); row.append(info, restore);
+      el.ArchiveList.append(row);
+    }
+  }
+  async function refreshArchive() {
+    const revision = archiveRevision;
+    if (!config?.connected) return;
+    try {
+      const data = await chatPost("archive");
+      if (revision === archiveRevision) renderArchive(data.archive);
+    } catch (e) { if (revision === archiveRevision) report(e); }
+  }
+  el.Archive.ontoggle = () => { if (el.Archive.open) void refreshArchive(); };
   async function removeChat(chat) {
     if (!canRemove(chat)) return;
-    const { id, version } = chat;
-    if (!await ask("removeConfirm", "remove", null, chatTitle(chat))) return;
-    const target = chats.find(row => row.id === id);
-    if (!canRemove(target)) return;
-    if (id === current?.id) return navigate("delete");
-    // Deleting a background chat must not navigate away from the active draft.
+    const { id, version } = chat, active = id === current?.id;
     busy = "delete"; render();
     try {
-      await chatPost("delete", { id, version });
-      chats = chats.filter(row => row.id !== id);
-      renderChats();
+      if (active) await flushDraft();
+      const view = await chatPost("delete", active ? identity() : { id, version });
+      if (active) {
+        el.Filter.value = "";
+        show(view);
+      } else {
+        chats = chats.filter(row => row.id !== id);
+        renderChats(); renderArchive(view.archive);
+      }
+      const item = archive.find(row => row.id === id);
+      if (!item) return;
+      clearTimeout(undoTimer);
+      undoId = id;
+      const after = current?.id;
+      el.Undo.onclick = () => restoreChat(item, active && current?.id === after);
+      el.UndoBar.hidden = false;
+      undoTimer = setTimeout(() => { el.UndoBar.hidden = true; }, 8000);
     } catch (e) { report(e); }
+    finally { busy = ""; render(); }
+  }
+  async function restoreChat({ id, version }, activate) {
+    if (unavailable()) return;
+    if (changed() || waiting() || recoveries.has(current?.id)) activate = false;
+    busy = "restore"; render();
+    try {
+      if (activate) await flushDraft();
+      const view = await chatPost("restore", { id, version, activate });
+      el.Filter.value = "";
+      if (activate) show(view);
+      else { updateRow(view.current); renderArchive(view.archive); }
+    } catch (e) { report(e); void refreshArchive(); }
     finally { busy = ""; render(); }
   }
   function showModels(selection) {
@@ -662,6 +731,8 @@
     el.Forget.hidden = !connected;
     el.Retry.hidden = Boolean(config || busy || !error);
     el.New.disabled = locked || dirty || !connected;
+    el.Undo.disabled = locked;
+    for (const button of el.ArchiveList.querySelectorAll("button")) button.disabled = locked;
     el.Delete.disabled = el.Rename.disabled = blocked || dirty;
     el.Older.disabled = locked;
     el.Attach.disabled = el.Templates.disabled = blocked;
@@ -715,6 +786,7 @@
     el.ChatName.setAttribute("aria-label", t("nameChat"));
     el.ChatName.placeholder = t("nameChat");
     renderChats();
+    renderArchive();
     renderUsage();
     render();
   }
@@ -1257,6 +1329,7 @@
     webChoice = null;
     current = view?.current;
     chats = view?.chats || [];
+    renderArchive(view?.archive || []);
     const outgoing = pending.get(current?.id);
     const active = current?.busy || (outgoing && current.version <= outgoing.base);
     savedDraft = active && !current.busy ? "" : view?.draft || "";
@@ -1344,8 +1417,8 @@
       } else if (action === "rename") {
         updateRow(await chatPost(action, { ...identity(), ...extra }));
       } else {
-        const view = await chatPost(action, action === "delete" ? identity() : extra);
-        if (action === "new" || action === "delete") el.Filter.value = "";
+        const view = await chatPost(action, extra);
+        if (action === "new") el.Filter.value = "";
         show(view);
       }
     } catch (e) { report(e); }
