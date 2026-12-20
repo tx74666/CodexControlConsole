@@ -5,6 +5,7 @@ or a shared lock open while waiting for a provider.
 """
 import base64
 from contextlib import closing, contextmanager
+import hashlib
 import json
 import re
 import sqlite3
@@ -187,11 +188,20 @@ def _context(db, chat_id, prompt):
     length = len(prompt.encode())
     # Negative indexes remain stable when earlier turns are prepended, even if
     # two different user turns have identical text.
-    groups = {-1: files.items(db, chat_id)}
+    current = files.items(db, chat_id)
+    attachments = {-1: files.parts(db, chat_id, current)} if current else {}
+    generated = {}
+    # Re-attaching a prior result is common. Keep every user-supplied file in
+    # the current turn, but do not pay for duplicate pixels on earlier turns.
+    def image_key(part):
+        return hashlib.sha256(part["image_url"].encode("ascii")).digest()
+
+    seen = {image_key(p): f"current user upload {i}"
+            for i, p in enumerate(attachments.get(-1, []), 1) if p["type"] == "input_image"}
     previous_repo = None
-    remaining = files.TOTAL - sum(item["size"] for item in groups[-1])
-    slots = files.COUNT - len(groups[-1])
-    for row in db.execute("""SELECT seq,payload FROM api_chat_turns WHERE chat=? AND png IS NULL
+    remaining = files.TOTAL - sum(item["size"] for item in current)
+    slots = files.COUNT - len(current)
+    for row in db.execute("""SELECT seq,payload,length(png) AS image_size FROM api_chat_turns WHERE chat=?
                              ORDER BY seq DESC LIMIT 20""", (chat_id,)):
         turn = json.loads(_open(row["payload"]))
         if turn["reply"].get("localRepo"):
@@ -199,19 +209,64 @@ def _context(db, chat_id, prompt):
             if previous_repo is None and len(messages) == 1:
                 previous_repo = turn["reply"].get("repoId", "")
             continue
-        answer = turn["reply"]["text"]
-        length += len(turn["prompt"].encode()) + len(answer.encode())
-        if length > 128 * 1024 or len(answer) > 100000:
+        answer = turn["reply"].get("text", "")
+        # Direct Images calls have no text field. Tool replies often have
+        # an empty caption. Reserve space for their outcome and media status.
+        reserve = 160 if row["image_size"] else 0
+        length += len(turn["prompt"].encode()) + len(answer.encode()) + reserve
+        if length > 128 * 1024 or len(answer) + reserve > 100000:
             break
+        distance = (len(messages) + 1) // 2
+        if row["image_size"]:
+            answer = (answer.strip() + "\n[Generated an image.]").lstrip()
+            status = "Image omitted due to the context limit."
+            if slots and remaining and row["image_size"] <= remaining + 4096:
+                encrypted = db.execute("SELECT png FROM api_chat_turns WHERE chat=? AND seq=?",
+                                       (chat_id, row["seq"])).fetchone()[0]
+                raw = _dpapi(encrypted, decrypt=True)
+                part = {"type": "input_image", "detail": "auto",
+                        "image_url": "data:image/png;base64," + base64.b64encode(raw).decode("ascii")}
+                digest = image_key(part)
+                if digest in seen:
+                    status = "Same as " + seen[digest] + "."
+                elif len(raw) <= remaining:
+                    generated[-len(messages)] = part
+                    remaining -= len(raw)
+                    slots -= 1
+                    seen[digest] = f"the result generated {distance} turn(s) ago"
+                    status = ""
+            if status:
+                answer += " [" + status + "]"
         messages[:0] = [{"role": "user", "content": turn["prompt"]}, {"role": "assistant", "content": answer}]
+        if not slots or not remaining:
+            continue
         prior = files.items(db, chat_id, row["seq"])
-        size = sum(item["size"] for item in prior)
-        if prior and remaining >= size and slots >= len(prior):
-            groups[-len(messages)] = prior
-            remaining -= size
-            slots -= len(prior)
-    return {"messages": messages, "previousRepo": previous_repo, "attachments": {
-        index: files.parts(db, chat_id, group) for index, group in groups.items() if group}}
+        # Keep multi-file comparisons together. Ignore copies already supplied
+        # in newer turns, without collapsing duplicates within the same upload.
+        parts, size, keys, used = [], 0, {}, 0
+        for position, item in enumerate(prior, 1):
+            if item["size"] > remaining:
+                break
+            part = files.parts(db, chat_id, [item])[0]
+            if part["type"] == "input_image":
+                digest = image_key(part)
+                if digest in seen:
+                    parts.append({"type": "input_text", "text": f"[Upload {position}: same as {seen[digest]}.]"})
+                    continue
+                keys[digest] = f"upload {position} from {distance} turn(s) ago"
+            if item["size"] > remaining - size or used >= slots:
+                break
+            parts.append(part)
+            size += item["size"]
+            used += 1
+        else:
+            if parts:
+                attachments[-len(messages)] = parts
+                remaining -= size
+                slots -= used
+                seen.update(keys)
+    return {"messages": messages, "previousRepo": previous_repo,
+            "attachments": attachments, "generated": generated}
 
 
 def _prepare(db, owner, public, action, body, running, validate):

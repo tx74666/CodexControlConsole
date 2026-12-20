@@ -87,6 +87,7 @@
     model: ["对话模型", "Chat model"], none: ["没有匹配的模型", "No matching models"],
     more: ["其他模型", "Other models"], text: ["常用文本模型", "Text models"],
     effort: ["推理强度", "Reasoning"], auto: ["模型默认", "Default"], low: ["低", "Low"], medium: ["中", "Medium"], high: ["高", "High"],
+    xhigh: ["极高", "XHigh"], max: ["最高", "Max"],
     limit: ["输出上限（词元）", "Output cap · tokens"], save: ["保存设置", "Save settings"],
     cancel: ["撤销修改", "Discard changes"], forget: ["移除密钥", "Remove key"],
     confirm: ["移除本机密钥、连接设置和余额估算？加密历史仍在本机，重新连接相同密钥后可查看。", "Remove this key, settings and balance estimate? Encrypted local history will be available when you reconnect the same key."],
@@ -97,7 +98,7 @@
     steps: ["填写密钥，获取模型，选好后保存。", "Enter a key, fetch models, then select one and save."],
     ready: ["输入消息或描述想生成的图片。", "Write a message or describe an image."],
     placeholder: ["输入消息、拖放文件或粘贴图片…", "Write a message, drop files or paste an image…"], send: ["发送", "Send"],
-    history: ["发送时包含最近 20 轮内的文字和附件，超出上限的较早内容会略过。", "Send includes up to 20 recent text turns and files within size limits."],
+    history: ["发送时最多包含最近 20 轮对话。附件和生成图合计最多 8 个、20 MB，优先本次上传和最近的图片。", "Send includes up to 20 recent turns. Uploads and generated images share an 8-file, 20 MB limit. Current uploads and recent images take priority."],
     image: ["GPT 生图", "GPT Image"], generating: ["正在生成图片…", "GPT Image is creating your picture…"],
     imageScope: ["「GPT 生图」仅使用当前描述，生成一张 PNG，单独计费", "GPT Image uses only this prompt · one PNG · billed separately"],
     chooseImage: ["点「GPT 生图」直接生成图片。当前还未发送。", "Choose GPT Image to generate a picture. Nothing has been sent yet."],
@@ -215,6 +216,7 @@
         <label><span data-label="effort"></span><select id="aiEffort">
           <option value="" data-label="auto"></option><option value="low" data-label="low"></option>
           <option value="medium" data-label="medium"></option><option value="high" data-label="high"></option>
+          <option value="xhigh" data-label="xhigh" hidden disabled></option><option value="max" data-label="max" hidden disabled></option>
         </select></label>
         <label><span data-label="limit"></span><select id="aiLimit">
           <option>1024</option><option selected>4096</option><option>8192</option><option>16384</option>
@@ -704,6 +706,14 @@
     } catch (e) { report(e); void refreshArchive(); }
     finally { busy = ""; render(); }
   }
+  function updateEfforts() {
+    const family = el.Model.value.replace(/-\d{4}-\d{2}-\d{2}$/, "");
+    for (const level of ["xhigh", "max"]) {
+      const option = el.Effort.querySelector('option[value="' + level + '"]');
+      option.disabled = option.hidden = !config?.extraEfforts?.[level]?.includes(family);
+    }
+    if (family && el.Effort.selectedOptions[0]?.disabled) el.Effort.value = "";
+  }
   function showModels(selection) {
     const query = el.Search.value.trim().toLowerCase();
     const visible = ids.filter(id => id.toLowerCase().includes(query));
@@ -715,6 +725,7 @@
     el.Model.replaceChildren(new Option(t(visible.length || !ids.length ? "choose" : "none"), ""),
       ...groups.filter(group => group.childElementCount));
     el.Model.value = visible.includes(selection) ? selection : "";
+    updateEfforts();
     el.Count.textContent = loaded ? visible.length + " / " + ids.length : "";
     el.Search.hidden = !loaded || ids.length < 6;
   }
@@ -1524,7 +1535,7 @@
   };
   el.Filter.oninput = renderChats;
   el.Search.oninput = () => { showModels(el.Model.value); render(); };
-  for (const node of [el.Model, el.Effort, el.Limit]) node.onchange = () => { notice = ""; error = false; render(); };
+  for (const node of [el.Model, el.Effort, el.Limit]) node.onchange = () => { updateEfforts(); notice = ""; error = false; render(); };
   el.Fetch.onclick = () => request("catalog");
   el.Save.onclick = () => request("save");
   el.Forget.onclick = async () => { if (await ask("confirm", "forget")) request("forget"); };

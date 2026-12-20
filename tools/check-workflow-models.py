@@ -387,6 +387,7 @@ class AdapterChecks(unittest.TestCase):
         renamed = chat("rename", first, title="My private chat")
         self.error("chat_changed", lambda: chat("draft", first, draft="stale"))
         self.error("ai_catalog", lambda: chat("model", renamed, model="unknown", effort="", limit=4096))
+        self.error("ai_parameters", lambda: chat("model", renamed, model="gpt-5.4", effort="max", limit=4096))
         custom = chat("model", renamed, model="gpt-5.4", effort="low", limit=8192)
         answer = {"output": [{"type": "message", "content": [{"type": "output_text", "text": "private answer"}]}],
                   "usage": {"input_tokens": 10, "output_tokens": 20}}
@@ -455,7 +456,11 @@ class AdapterChecks(unittest.TestCase):
             done = chat("send", done, kind="send", prompt="follow up")["current"]
             request = json.loads(send.call_args.args[3])
             self.assertEqual(request["model"], "gpt-5.4")
-            self.assertEqual([v["content"] for v in request["input"]], ["private question", "private answer", "follow up"])
+            history = request["input"]
+            self.assertEqual([v["content"] for v in history[:3]], ["private question", "private answer", "draw a lake"])
+            self.assertIn("Generated an image", history[3]["content"])
+            self.assertEqual(history[4]["content"][1]["image_url"], "data:image/png;base64," + png)
+            self.assertEqual(history[4]["content"][-1]["text"], "follow up")
             send.side_effect = WorkflowModelError("provider_unreachable", "offline", 502)
             self.error("provider_unreachable", lambda: chat("send", done, kind="send", prompt="keep on failure"))
             self.assertEqual(send.call_count, 2)
@@ -646,7 +651,7 @@ class AdapterChecks(unittest.TestCase):
         with patch.object(adapter, "_request", return_value={"data": [{"id": "gpt-6.3-astra"}]}):
             setup = {"key": TOKEN, "revision": ""}
             desktop_ai(adapter, "catalog", setup)
-            state = desktop_ai(adapter, "save", {**setup, "model": "gpt-6.3-astra", "limit": 8192, "effort": "high"})
+            state = desktop_ai(adapter, "save", {**setup, "model": "gpt-6.3-astra", "limit": 8192, "effort": "xhigh"})
         def chat(action, **args):
             return desktop_ai(adapter, "chat-" + action, {"revision": state["revision"], **args})
         row = chat("new")["current"]
@@ -672,6 +677,7 @@ class AdapterChecks(unittest.TestCase):
             self.assertEqual(send.call_count, 1)
             self.assertEqual(send.call_args.kwargs["timeout"], 240)
             req = json.loads(send.call_args.args[0].data)
+            self.assertEqual(req["reasoning"], {"effort": "xhigh"})
             self.assertEqual(req["max_tool_calls"], 1)
             self.assertFalse(req["store"])
             self.assertEqual(req["tools"][0]["model"], IMAGE_MODEL)
@@ -681,10 +687,30 @@ class AdapterChecks(unittest.TestCase):
             self.assertEqual(turn["reply"]["imageModel"], IMAGE_MODEL)
             self.assertEqual(len(turn["files"]), 3)
             self.assertEqual(chat("png", id=row["id"], seq=turn["seq"])["png"], inputs[0])
+            row = change("model", model="gpt-6.3-astra", effort="max", limit=16384)
+            self.error("ai_parameters", lambda: change("model", model="gpt-6.3-astra", effort="unknown", limit=16384))
+            send.return_value = io.BytesIO(json.dumps(data).encode())
+            row = change("send", kind="auto", prompt="只改右边的边缘")["current"]
+            follow = json.loads(send.call_args.args[0].data)
+            self.assertEqual(follow["reasoning"], {"effort": "max"})
+            self.assertEqual(follow["max_output_tokens"], 16384)
+            self.assertEqual(follow["input"][0]["content"][0]["text"], "现在画出来")
+            self.assertEqual(follow["input"][2]["content"][-1]["text"], "只改右边的边缘")
+            self.assertEqual(follow["input"][2]["content"][1]["image_url"], "data:image/png;base64," + inputs[0])
+            for encoded in inputs:
+                self.assertEqual(send.call_args.args[0].data.count(encoded.encode()), 1)
+            # Full current uploads take precedence. The earlier image requests
+            # and their captions still survive even if no picture fits.
+            for i in range(8):
+                row = change("attach", name=f"fresh-{i}.png", data=inputs[2])["current"]
             send.return_value = io.BytesIO(json.dumps({"output": [{"type": "image_generation_call",
                                                                    "result": "not-png"}]}).encode())
             self.error("ai_image_invalid", lambda: change("send", kind="auto", prompt="invalid"))
-            self.assertEqual(send.call_count, 2)
+            self.assertEqual(send.call_count, 3)
+            limited = json.loads(send.call_args.args[0].data)["input"]
+            self.assertEqual([m["content"] for m in limited[:4:2]], ["现在画出来", "只改右边的边缘"])
+            self.assertIn("omitted", limited[3]["content"])
+            self.assertEqual([p["image_url"].split(",")[1] for p in limited[-1]["content"][1:]], [inputs[2]]*8)
 
     @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
     def test_web_search_is_explicit_isolated_and_cited(self):

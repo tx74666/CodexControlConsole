@@ -150,6 +150,14 @@ async function run(browser) {
   assert.equal(await page.locator("#aiForget").isVisible(), false);
   assert.equal(await page.locator("#aiSave").isVisible(), false);
   assert.equal(await page.locator("#aiSettings p").count(), 0);
+  const effort = page.locator("#aiEffort");
+  assert.deepEqual(await effort.locator("option:enabled").allTextContents(),
+    ["Default", "Low", "Medium", "High", "XHigh", "Max"]);
+  await effort.selectOption("max");
+  await page.locator("#aiSave").click();
+  await ready();
+  assert.match(await page.locator("#aiActive").textContent(), /Max/);
+  await settings.click();
   await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
   await page.setViewportSize({ width: 1210, height: 840 });
   await capture("settings-dark");
@@ -206,6 +214,8 @@ async function run(browser) {
   assert.equal(usageReads, 1);
   meter = null;
   assert.match(await labels(), /项目密钥/);
+  assert.equal(await effort.inputValue(), "max");
+  assert.match(await page.locator("#aiActive").textContent(), /最高/);
   assert.match(await labels(), /词元/);
   assert.doesNotMatch(await labels(), /API key|tokens/i);
   assert.equal(await send.textContent(), "发送");
@@ -225,6 +235,7 @@ async function run(browser) {
   await ready();
   assert.equal(calls[0].payload.tools[0].type, "image_generation");
   assert.equal(calls[0].payload.max_tool_calls, 1);
+  assert.equal(calls[0].payload.reasoning.effort, "max");
   assert.equal(await last.locator("svg").count(), 0);
   await last.locator("img").waitFor();
   await language(false);
@@ -277,7 +288,10 @@ async function run(browser) {
   await input.fill("继续");
   await send.click();
   await ready();
-  assert.equal(calls[2].payload.input.length, 3);
+  assert.equal(calls[2].payload.input.length, 5);
+  assert.equal(calls[2].payload.input[2].content, "帮我生成一张图");
+  assert.equal(calls[2].payload.input[4].content[1].type, "input_image");
+  assert.equal(calls[2].payload.input[4].content.at(-1).text, "继续");
   assert.equal(calls[2].payload.tools, undefined);
   assert.equal(calls[2].payload.input[1].content, original);
   assert.equal(await last.locator("p").textContent(), reply);
@@ -308,7 +322,11 @@ async function run(browser) {
   await ready();
   await settings.click();
   await page.locator("#aiFetch").click();
+  await effort.selectOption("max");
   await page.locator("#aiModel").selectOption("gpt-5.4-mini");
+  assert.deepEqual(await effort.locator('[value="max"]').evaluate(o => [o.hidden, o.disabled]), [true, true]);
+  assert.equal(await effort.inputValue(), "");
+  await effort.selectOption("xhigh");
   await page.locator("#aiSave").click();
   await ready();
   await page.locator("#aiTemplates").selectOption("analyze");
@@ -372,6 +390,7 @@ async function run(browser) {
   await send.click();
   await ready();
   assert.equal(calls[5].payload.model, "gpt-5.4-mini");
+  assert.equal(calls[5].payload.reasoning.effort, "xhigh");
   await last.locator("[data-label=copyCode]").click();
   assert.equal(await page.evaluate(() => window.copiedText), "const x = 1;");
   assert.equal(calls[5].payload.input.length, 1);
@@ -381,6 +400,7 @@ async function run(browser) {
   await ready();
   assert.equal(await input.inputValue(), "保留草稿");
   assert.match(await page.locator("#aiActive").textContent(), /gpt-6.3-astra/);
+  assert.equal(await effort.inputValue(), "max");
   const savedImage = page.locator("#aiLog .assistant").nth(1);
   // History images are intentionally read on demand as the user scrolls.
   await savedImage.scrollIntoViewIfNeeded();
