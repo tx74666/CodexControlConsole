@@ -62,6 +62,7 @@ from document_library import DocumentLibraryService, current_memory
 from dev_room import DevRoomService, DevRoomConflict, MAX_REQUEST_BYTES as MAX_DEV_ROOM_REQUEST_BYTES
 from dev_room_sync import DevRoomSyncService, DevRoomSyncConflict
 from dev_room_http import dev_room_get, dev_room_post
+from developer_space import DeveloperSpace
 from resource_library import ResourceLibraryService, ResourceLibraryError, ResourceLibraryConflict
 from resource_preview import ResourcePreviewError
 from resource_http import resource_get, resource_post
@@ -641,6 +642,7 @@ NATIVE_FILE_DRAG_SOURCE = APP_DIR / "tools" / "NativeFileDrag.cs"
 NATIVE_FILE_DRAG_EXE = APP_DIR / "tools" / "NativeFileDrag.exe"
 RANDOMREALM_PROJECT_DIR = Path(os.environ.get("CODEX_CONTROL_RANDOMREALM_PROJECT_DIR", r"D:\Unity Projects\RandomRealm2"))
 DEV_ROOM_SYNC = DevRoomSyncService(DOCUMENT_LIBRARY, RANDOMREALM_PROJECT_DIR, dev_room=DEV_ROOM, source_sync_enabled=False)
+DEVELOPER_SPACE = DeveloperSpace(RANDOMREALM_PROJECT_DIR)
 RANDOMREALM_MUSIC_CATALOG_FILE = RANDOMREALM_PROJECT_DIR / "Assets" / "Resources" / "ConsoleMusic" / "catalog.json"
 RANDOMREALM_MUSIC_STATE_DIR = Path(os.environ.get(
     "CODEX_CONTROL_RANDOMREALM_MUSIC_STATE_DIR",
@@ -1889,11 +1891,25 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
                 return
             try:
                 action = parsed.path.removeprefix("/api/dev-room/")
+                if action == "game" and not parsed.query:
+                    self.send_json(DEVELOPER_SPACE.snapshot())
+                    return
+                if action == "game-image":
+                    try:
+                        body, mime = DEVELOPER_SPACE.image(parsed.query)
+                    except (ValueError, OSError):
+                        self.send_json({"error": "Image unavailable"}, status=404)
+                        return
+                    self.send_bytes_response(body, mime)
+                    return
                 result = dev_room_get(DEV_ROOM, DEV_ROOM_SYNC, action, parsed.query)
                 if action in ("media", "media/draft"):
                     self.send_bytes_response(Path(result['path']).read_bytes(), result['mime'])
                 else:
                     self.send_json(result)
+            except ConnectionError:
+                # Switching displays can cancel an in-flight image response.
+                return
             except (DevRoomSyncConflict, DevRoomConflict) as error:
                 self.send_json({"error": str(error), "code": getattr(error, "code", "revision_conflict")}, status=409)
             except ValueError as error:

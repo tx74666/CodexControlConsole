@@ -81,7 +81,7 @@ function startDesktopConsoleControlPolicy() {
 startDesktopConsoleControlPolicy();
 
 const consoleWindowHeartbeatMs = 30000;
-const consoleUiVersion = "1.2.18";
+const consoleUiVersion = "1.2.19";
 let consoleWindowHeartbeatTimer = 0;
 let consoleWindowSessionClosed = false;
 let consoleVersionReloadPending = false;
@@ -22659,6 +22659,297 @@ syncRuntimeActivity({ resume: true });
 scheduleProductUpdateStatusCheck();
 scheduleClockTick();
 
+// The game reader is independent of the editable library, including its image preference.
+(() => {
+  const byId = name => document.getElementById("space" + name);
+  const scene = byId("Scene");
+  if (!scene) return;
+  const modulePanel = scene.closest("[data-module-panel]");
+  const reader = byId("Reader"), nav = byId("Boards"), viewer = byId("Viewer");
+  const zh = () => document.documentElement.lang.startsWith("zh");
+  const t = (cn, en) => zh() ? cn : en;
+  const boardNames = {
+    Welcome: "欢迎", Plan: "计划", "Ask Randy": "问问 Randy", Worktable: "工作台", Quests: "任务",
+    "Randy / Right Now": "Randy 近况", "Members Overview": "成员概览", Guidelines: "准则",
+    Setup: "准备工作", Progress: "进度", "Resident Evil": "生化危机", Guide: "指南", "Member Details": "成员详情"
+  };
+  const boardName = board => (zh() && boardNames[board.name]) || board.name;
+  const title = page => (zh() && page.titleZh) || page.title || page.fallback || "";
+  const body = page => (zh() && page.bodyZh) || page.body || "";
+  const unavailable = () => t("图片暂时不可用，请刷新。", "Image unavailable. Try refreshing.");
+  const element = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  };
+  function button(label, className, action) {
+    const node = element("button", className, label);
+    node.type = "button";
+    node.addEventListener("click", action);
+    return node;
+  }
+  // Keep game text inert. Only the game's basic emphasis tags become DOM elements.
+  function paragraph(value) {
+    const result = element("p");
+    let target = result;
+    for (const part of value.split(/(<\/?(?:b|i|u|color|link)(?:=[^>]*)?>)/gi)) {
+      if (/^<(b|i|u)>$/i.test(part)) {
+        const child = element(part[1].toLowerCase());
+        target.append(child);
+        target = child;
+      } else if (/^<\/(b|i|u)>$/i.test(part)) {
+        if (target !== result) target = target.parentNode;
+      } else if (!/^<\/?(?:color|link)(?:=[^>]*)?>$/i.test(part)) {
+        target.append(part);
+      }
+    }
+    return result;
+  }
+  let data, selected, index = 0, withImages = true, gallery = [], busy = false, failed = false, updated;
+  let slides = [], slide = 0;
+  const url = (page, size) => "/api/dev-room/game-image?id=" + encodeURIComponent(page.image) + "&size=" + size;
+  function image(page, size) {
+    if (!page.image || page.image === "missing") return element("span", "dev-room-meta", unavailable());
+    const node = element("img");
+    node.alt = title(page);
+    node.decoding = "async";
+    if (size === "thumb") node.loading = "lazy";
+    node.addEventListener("error", () => node.replaceWith(element("span", "dev-room-meta", unavailable())));
+    node.src = url(page, size);
+    return node;
+  }
+  function zoom(actual, x = 0.5, y = 0.5) {
+    const canvas = byId("Canvas");
+    canvas.classList.toggle("zoomed", actual);
+    canvas.scrollLeft = x * canvas.scrollWidth - canvas.clientWidth / 2;
+    canvas.scrollTop = y * canvas.scrollHeight - canvas.clientHeight / 2;
+    byId("Zoom").setAttribute("aria-pressed", String(actual));
+    byId("Zoom").textContent = actual ? t("适应窗口", "Fit to window") : t("原始大小", "Actual size");
+  }
+  function showSlide(offset) {
+    zoom(false);
+    slide = (slide + offset + slides.length) % slides.length;
+    const page = slides[slide], full = byId("Full");
+    full.alt = title(page);
+    full.src = url(page, "full");
+    byId("Caption").textContent = (slide + 1) + " / " + slides.length + "   " + title(page);
+    byId("Prev").hidden = byId("Next").hidden = slides.length < 2;
+  }
+  function enlarge(pages, at) {
+    if (pages[at].image === "missing") return;
+    slides = pages.filter(page => page.image && page.image !== "missing");
+    slide = slides.indexOf(pages[at]);
+    if (slide < 0) return;
+    showSlide(0);
+    viewer.showModal();
+  }
+  byId("Full").onerror = () => { if (viewer.open) byId("Caption").textContent = unavailable(); };
+  byId("Zoom").onclick = () => zoom(!byId("Canvas").classList.contains("zoomed"));
+  byId("Full").onclick = event => {
+    const img = event.currentTarget;
+    const scale = Math.min(img.clientWidth / img.naturalWidth, img.clientHeight / img.naturalHeight);
+    zoom(!byId("Canvas").classList.contains("zoomed"),
+      0.5 + (event.offsetX - img.clientWidth / 2) / (img.naturalWidth * scale),
+      0.5 + (event.offsetY - img.clientHeight / 2) / (img.naturalHeight * scale));
+  };
+  byId("Prev").onclick = () => showSlide(-1);
+  byId("Next").onclick = () => showSlide(1);
+  byId("Close").onclick = () => viewer.close();
+  viewer.onclose = () => byId("Full").removeAttribute("src");
+  viewer.onkeydown = event => {
+    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      showSlide(event.key === "ArrowRight" ? 1 : -1);
+    }
+  };
+  function thumbnails(pages, choose) {
+    const list = element("div", choose ? "space-strip" : "space-grid");
+    pages.forEach((page, at) => {
+      const thumb = button("", "space-thumb", () => choose ? choose(at) : enlarge(pages, at));
+      thumb.title = title(page);
+      thumb.setAttribute("aria-label", (at + 1) + " · " + title(page));
+      thumb.append(image(page, "thumb"));
+      if (!choose) thumb.append(element("span", "", title(page)));
+      list.append(thumb);
+    });
+    return list;
+  }
+  function renderAlbum(pages) {
+    const frame = element("div", "space-frame");
+    const current = button("", "space-cover", () => enlarge(pages, index));
+    const caption = element("strong");
+    const row = element("div", "space-toolbar");
+    const strip = thumbnails(pages, at => move(at));
+    const prev = button("‹", "ghost-button", () => move(index - 1));
+    const next = button("›", "ghost-button", () => move(index + 1));
+    prev.setAttribute("aria-label", byId("Prev").getAttribute("aria-label"));
+    next.setAttribute("aria-label", byId("Next").getAttribute("aria-label"));
+    prev.hidden = next.hidden = strip.hidden = pages.length === 1;
+    row.append(caption, prev, next);
+    frame.append(current, row, strip);
+    reader.append(frame);
+    function move(at) {
+      index = (at + pages.length) % pages.length;
+      const page = pages[index];
+      current.title = t("放大图片", "Enlarge image");
+      current.setAttribute("aria-label", current.title + " · " + title(page));
+      current.replaceChildren(image(page, "full"));
+      caption.textContent = (index + 1) + " / " + pages.length + "   " + title(page);
+      if (body(page)) caption.append(paragraph(body(page)));
+      Array.from(strip.children).forEach((item, i) => item.setAttribute("aria-current", String(i === index)));
+      const active = strip.children[index];
+      strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+    }
+    move(index);
+  }
+  function renderBoard() {
+    reader.replaceChildren();
+    const board = data.boards.find(item => item.key === selected);
+    const header = element("div", "space-toolbar");
+    header.append(element("h3", "", board ? boardName(board) : t("全部图片", "All images")));
+    reader.append(header);
+    if (!board) {
+      reader.append(thumbnails(gallery, null));
+      return;
+    }
+    const pictures = board.pictures.slice();
+    const seen = new Set(pictures.map(page => page.image));
+    const extra = [...board.texts, ...board.art].filter(page => {
+      if (!page.image || seen.has(page.image)) return false;
+      seen.add(page.image);
+      return true;
+    });
+    if (pictures.length + extra.length) {
+      const toggle = button(withImages ? t("隐藏图片", "Hide images") : t("显示图片", "Show images"),
+        "ghost-button", () => { withImages = !withImages; renderBoard(); });
+      toggle.id = "spaceToggleImages";
+      header.append(toggle);
+    }
+    if (withImages && pictures.length) renderAlbum(pictures);
+    const sections = element("div", "space-text");
+    if (board.texts.length > 4) {
+      const jump = element("select");
+      jump.setAttribute("aria-label", t("跳转到章节", "Jump to section"));
+      jump.add(new Option(t("目录", "Contents") + " · " + board.texts.length, ""));
+      board.texts.forEach((page, at) => jump.add(new Option((at + 1) + " · " + title(page), at)));
+      jump.onchange = () => {
+        if (jump.value) reader.scrollTop += sections.children[Number(jump.value)].getBoundingClientRect().top -
+          reader.getBoundingClientRect().top - header.offsetHeight - 10;
+        jump.value = "";
+      };
+      header.insertBefore(jump, header.children[1] || null);
+    }
+    for (const page of board.texts) {
+      const section = element("section");
+      section.append(element("h4", "", title(page)), paragraph(body(page)));
+      sections.append(section);
+    }
+    reader.append(sections);
+    if (withImages && extra.length) {
+      reader.append(element("h4", "", t("相关配图", "Related artwork")), thumbnails(extra, null));
+    }
+    if (!withImages) {
+      for (const page of pictures) {
+        if (body(page) || !board.texts.length) reader.append(element("h4", "", title(page)), paragraph(body(page)));
+      }
+    }
+  }
+  function status() {
+    const out = byId("Status");
+    byId("Refresh").disabled = busy;
+    if (busy && !data) out.textContent = t("正在读取游戏场景…", "Reading game scene…");
+    else if (failed) out.textContent = data ? t("刷新失败，仍显示上次读取的内容。", "Refresh failed. Showing the previous snapshot.") :
+      t("未读到本机游戏场景。请检查项目路径，或切换到本地文档。", "Game scene unavailable. Check the project path or open Local documents.");
+    else if (data) {
+      const stamp = updated.toLocaleTimeString(document.documentElement.lang, { hour: "2-digit", minute: "2-digit" });
+      out.textContent = t(data.boards.length + " 块展板 · " + gallery.length + " 张图片 · 已同步 " + stamp,
+        data.boards.length + " displays · " + gallery.length + " images · Synced " + stamp);
+      if (data.skipped || data.missing) out.textContent += t(" · 无法读取 " + data.skipped + " 块展板、" + data.missing + " 张图片",
+        " · Unavailable displays " + data.skipped + ", images " + data.missing);
+    }
+  }
+  function renderSpace() {
+    byId("Game").textContent = t("游戏内容", "Game");
+    byId("Local").textContent = t("本地文档", "Local documents");
+    byId("Refresh").textContent = t("刷新", "Refresh");
+    byId("Close").textContent = t("关闭", "Close");
+    byId("Prev").setAttribute("aria-label", t("上一张", "Previous image"));
+    byId("Next").setAttribute("aria-label", t("下一张", "Next image"));
+    nav.setAttribute("aria-label", t("游戏展板", "Game displays"));
+    if (data) {
+      const all = new Map();
+      nav.replaceChildren();
+      function entry(key, label, count) {
+        const item = button(label, "dev-room-item", () => {
+          selected = key;
+          index = reader.scrollTop = 0;
+          for (const child of nav.children) child.setAttribute("aria-current", String(child === item));
+          renderBoard();
+        });
+        item.setAttribute("aria-current", String(selected === key));
+        if (count) item.append(element("small", "", String(count)));
+        nav.append(item);
+      }
+      for (const board of data.boards) {
+        const pages = [...board.pictures, ...board.texts, ...board.art];
+        for (const page of pages) {
+          if (page.image && page.image !== "missing" && !all.has(page.image)) all.set(page.image, page);
+        }
+        entry(board.key, boardName(board), board.pictures.length + board.texts.length);
+      }
+      for (const id of data.gallery) {
+        if (id !== "missing" && !all.has(id)) all.set(id, { image: id, fallback: t("场景配图", "Scene artwork") });
+      }
+      gallery = [...all.values()];
+      entry("gallery", t("全部图片", "All images"), gallery.length);
+      nav.prepend(nav.lastChild);
+      byId("Layout").hidden = false;
+      renderBoard();
+    }
+    status();
+  }
+  async function refresh(force = false) {
+    if (busy || modulePanel.hidden || scene.hidden || viewer.open || document.hidden) return;
+    if (!force && !failed && updated && Date.now() - updated < 5000) return;
+    busy = true;
+    status();
+    try {
+      const response = await fetch("/api/dev-room/game", { cache: "no-store" });
+      const next = await response.json();
+      if (!response.ok || !next.connected || !next.boards?.length) throw new Error("Scene unavailable");
+      failed = false;
+      updated = new Date();
+      if (next.revision !== data?.revision || force) {
+        data = next;
+        if (selected !== "gallery" && !data.boards.some(item => item.key === selected)) {
+          selected = data.boards[0].key;
+          index = 0;
+        }
+        renderSpace();
+      }
+    } catch { failed = true; }
+    finally { busy = false; status(); }
+  }
+  function chooseGame(game) {
+    scene.hidden = !game;
+    byId("Library").hidden = game;
+    byId("Game").setAttribute("aria-pressed", String(game));
+    byId("Local").setAttribute("aria-pressed", String(!game));
+    if (game) void refresh();
+  }
+  byId("Game").onclick = () => chooseGame(true);
+  byId("Local").onclick = () => chooseGame(false);
+  byId("Refresh").onclick = () => void refresh(true);
+  new MutationObserver(renderSpace).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+  new MutationObserver(() => void refresh()).observe(modulePanel, { attributes: true, attributeFilter: ["hidden"] });
+  document.addEventListener("visibilitychange", () => void refresh());
+  window.addEventListener("focus", () => void refresh());
+  window.setInterval(() => { if (document.hasFocus()) void refresh(); }, 60000);
+  renderSpace();
+  void refresh();
+})();
+
 // Dev Room keeps confirmed documents in the selected library and unfinished
 // edits in this window's existing local store. Reading never creates a file.
 (() => {
@@ -22668,8 +22959,8 @@ scheduleClockTick();
   const byId = id => document.getElementById(`devRoom${id}`);
   const ui = Object.fromEntries(["List", "Title", "SavedAt", "Read", "Editor", "TitleInput", "BodyInput", "BodyLabel", "Fields", "Agent", "AgentContent", "Edit", "Save", "Copy", "New", "Reload", "Status", "ViewImages", "ViewText", "ViewNote", "Sync", "SyncHeading", "StructureNote", "SyncPull", "SyncPush", "SyncReceipt", "SyncStatus", "SyncPreview", "SyncPreviewTitle", "SyncChanges", "SyncApply", "SyncDismiss"].map(id => [id, byId(id)]));
   const copy = {
-    zh: { badge: "文档", intro: "给 Dev 的文档，在这里查看和修改。", documents: "全部文档", newDocument: "＋ 新建", edit: "编辑", preview: "查看", save: "保存", titleLabel: "文档名称", bodyLabel: "正文", reload: "重新读取", placeholder: "在这里写下文档内容……", empty: "文档，从这里开始。", emptyBody: "这份总案先留空。点「编辑」写下内容，也可以新建其他文档。", loading: "正在读取文档……", ready: "保存在当前资料库 · Project Nexus / Dev Room", draft: "草稿已保留，点击保存后更新文档。", draftError: "草稿暂时无法保留，请先复制正文。", saved: "已保存到资料库。", saving: "正在保存……", conflict: "文档或资料库已改变，当前草稿已保留。可以保存为副本，保留两份内容。", failed: "文档暂时无法读取，请重试。", saveFailed: "保存失败，草稿已保留。", untitled: "未命名文档", overview: "总案", pending: "尚未填写", recovered: "已恢复未保存的草稿。", updated: "最后保存", dirty: " · 草稿" },
-    en: { badge: "Documents", intro: "Documents for Dev. Read and edit them here.", documents: "All documents", newDocument: "+ New", edit: "Edit", preview: "View", save: "Save", titleLabel: "Document name", bodyLabel: "Content", reload: "Reload", placeholder: "Write your document here…", empty: "Start your document here.", emptyBody: "The overview is blank for now. Choose Edit to write, or create another document.", loading: "Loading documents…", ready: "Saved in the selected library · Project Nexus / Dev Room", draft: "Draft kept. Choose Save to update the document.", draftError: "The draft could not be kept. Copy your text before leaving.", saved: "Saved to the document library.", saving: "Saving…", conflict: "The document or library changed. Your draft is kept. Save as a copy to keep both versions.", failed: "Documents could not be loaded. Please retry.", saveFailed: "Save failed. Your draft is kept.", untitled: "Untitled document", overview: "Overview", pending: "Not yet written", recovered: "Unsaved draft restored.", updated: "Last saved", dirty: " · Draft" }
+    zh: { badge: "文档", intro: "本地编辑不会改动游戏内容。", documents: "全部文档", newDocument: "＋ 新建", edit: "编辑", preview: "查看", save: "保存", titleLabel: "文档名称", bodyLabel: "正文", reload: "重新读取", placeholder: "在这里写下文档内容……", empty: "文档，从这里开始。", emptyBody: "这份总案先留空。点「编辑」写下内容，也可以新建其他文档。", loading: "正在读取文档……", ready: "保存在当前资料库", draft: "草稿已保留，点击保存后更新文档。", draftError: "草稿暂时无法保留，请先复制正文。", saved: "已保存到资料库。", saving: "正在保存……", conflict: "文档或资料库已改变，当前草稿已保留。可以保存为副本，保留两份内容。", failed: "文档暂时无法读取，请重试。", saveFailed: "保存失败，草稿已保留。", untitled: "未命名文档", overview: "总案", pending: "尚未填写", recovered: "已恢复未保存的草稿。", updated: "最后保存", dirty: " · 草稿" },
+    en: { badge: "Documents", intro: "Edits here stay in your local library.", documents: "All documents", newDocument: "+ New", edit: "Edit", preview: "View", save: "Save", titleLabel: "Document name", bodyLabel: "Content", reload: "Reload", placeholder: "Write your document here…", empty: "Start your document here.", emptyBody: "The overview is blank for now. Choose Edit to write, or create another document.", loading: "Loading documents…", ready: "Saved in the selected library", draft: "Draft kept. Choose Save to update the document.", draftError: "The draft could not be kept. Copy your text before leaving.", saved: "Saved to the document library.", saving: "Saving…", conflict: "The document or library changed. Your draft is kept. Save as a copy to keep both versions.", failed: "Documents could not be loaded. Please retry.", saveFailed: "Save failed. Your draft is kept.", untitled: "Untitled document", overview: "Overview", pending: "Not yet written", recovered: "Unsaved draft restored.", updated: "Last saved", dirty: " · Draft" }
   };
   const words = () => copy[document.documentElement.lang.startsWith("zh") ? "zh" : "en"];
   copy.zh.fieldError = "内容暂时不能保存，请保留当前页面并检查标题和正文。";
@@ -22936,6 +23227,7 @@ scheduleClockTick();
     try { view = window.CodexDevRoomEditor.present(bodyValue()); }
     catch { view = { body: text("这份文档暂时无法排版。可以展开代理资料查看原文。", "This document could not be formatted. Open Agent details to read the original."), technical: [], source: null }; }
     let body = view.body;
+    if (current?.id === "overview") body = body.replace(/^\s*# (?:Dev Room|开发文档室)\s*\n/, "");
     const title = body.match(/^\s*# ([^\r\n]+)\r?\n/);
     if (title?.[1] === ui.TitleInput.value) body = body.slice(title[0].length);
     if (managedNavigation()) {
@@ -23095,9 +23387,9 @@ scheduleClockTick();
     if (ui.ViewNote) ui.ViewNote.textContent = text("只改变浏览方式，保留图片和原文。", "Only changes how you browse. Images and text are kept.");
     if (ui.SyncHeading) ui.SyncHeading.textContent = text("与游戏同步", "Sync with the game");
     if (ui.StructureNote) ui.StructureNote.textContent = sourceConnectionEnabled ? text("在这里修改已有元素的内容；元素数量、顺序和布局在游戏里调整。", "Edit existing element content here. Change the element count, order and layout in the game.") : text("展示结构仍在调整，目前保留功能和已有本地资料。", "The display structure is still changing. Features and existing local records are kept.");
-    byId("Heading").textContent = text("开发文档室", "Dev Room");
+    byId("Heading").textContent = text("开发者空间", "Developer Space");
     panel.querySelector(".section-label").textContent = text("项目枢纽", "PROJECT NEXUS");
-    panel.querySelector(".dev-room-sidebar").setAttribute("aria-label", text("开发文档室文档", "Dev Room documents"));
+    panel.querySelector(".dev-room-sidebar").setAttribute("aria-label", text("本地文档", "Local documents"));
     panel.querySelector(".dev-room-document").setAttribute("aria-label", text("文档正文", "Document content"));
     for (const node of panel.querySelectorAll("[data-dev-room-text]")) node.textContent = words()[node.dataset.devRoomText];
     if (selectedLanguage() !== activeLanguage) {
@@ -23135,6 +23427,7 @@ scheduleClockTick();
     // stays available from the overview and other local documents.
     ui.New.hidden = imported() || gameDocument();
     if (ui.SyncPull) {
+      if (ui.Sync) ui.Sync.hidden = !sourceConnectionEnabled && !syncIntent && !syncRecordBlocked;
       ui.SyncPull.textContent = text("从游戏更新", "Update from the game");
       ui.SyncPush.textContent = text("同步当前文档到游戏", "Sync this document to the game");
       ui.SyncReceipt.textContent = text("查看同步结果", "Check sync result");

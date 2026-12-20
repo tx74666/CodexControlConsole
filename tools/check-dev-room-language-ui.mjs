@@ -100,7 +100,7 @@ async function test(name, run) { await run(); count++; console.log("PASS " + nam
 await test("one chosen language is requested for the overview, sidebar and actual document", async () => {
   const h = harness(); await h.open(); assert.equal(h.ui("Title").textContent, "战斗与人工智能"); assert.match(h.ui("Read").textContent, /战斗的共同规则/); assert.doesNotMatch(h.ui("Read").textContent, /Combat|Aim|rr-dev-room|Assets\//);
   assert.ok(h.calls.filter(call => call.url.startsWith("/api/dev-room/state?")).every(call => call.url.includes("language=zh")));
-  h.change("en"); await settle(); assert.equal(h.ui("Title").textContent, "Combat & AI"); assert.doesNotMatch(h.ui("Read").textContent, /[\u3400-\u9fff]/); assert.equal(h.ui("Heading").textContent, "Dev Room");
+  h.change("en"); await settle(); assert.equal(h.ui("Title").textContent, "Combat & AI"); assert.doesNotMatch(h.ui("Read").textContent, /[\u3400-\u9fff]/); assert.equal(h.ui("Heading").textContent, "Developer Space");
 });
 await test("rapid language changes reject a delayed body from the previous language", async () => {
   const h = harness(); await h.open(); const gate = deferred();

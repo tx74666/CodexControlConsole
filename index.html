@@ -51,7 +51,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=console-1.2.18">
+  <link rel="stylesheet" href="styles.css?v=console-1.2.19">
   <link rel="stylesheet" href="transfer-panel.css?v=console-transfer-1.0.93-20261011">
   <link rel="stylesheet" href="workflow-panel.css?v=1.2.2">
   <link rel="stylesheet" href="codex-work-panel.css?v=console-mobile-refresh-1.0.93-20261011">
@@ -575,10 +575,34 @@
         <div class="panel-head">
           <div>
             <div class="section-label">项目枢纽</div>
-            <h2 id="devRoomHeading">开发文档室</h2>
+            <h2 id="devRoomHeading">开发者空间</h2>
           </div>
-          <span class="workspace-pill" data-dev-room-text="badge">文档</span>
+          <div class="space-switch">
+            <button id="spaceGame" type="button" aria-pressed="true">游戏内容</button>
+            <button id="spaceLocal" type="button" aria-pressed="false">本地文档</button>
+          </div>
         </div>
+        <section id="spaceScene">
+          <div class="space-toolbar">
+            <span id="spaceStatus" class="dev-room-meta" role="status"></span>
+            <button type="button" id="spaceRefresh" class="ghost-button">刷新</button>
+          </div>
+          <div id="spaceLayout" hidden>
+            <nav id="spaceBoards"></nav>
+            <div id="spaceReader"></div>
+          </div>
+          <dialog id="spaceViewer">
+            <div id="spaceCanvas"><img id="spaceFull" alt=""></div>
+            <div class="space-toolbar">
+              <span id="spaceCaption"></span>
+              <button id="spaceZoom" type="button" class="ghost-button" aria-pressed="false">原始大小</button>
+              <button id="spacePrev" type="button" class="ghost-button">‹</button>
+              <button id="spaceNext" type="button" class="ghost-button">›</button>
+              <button id="spaceClose" type="button" class="ghost-button">关闭</button>
+            </div>
+          </dialog>
+        </section>
+        <div id="spaceLibrary" hidden>
         <p class="dev-room-intro" data-dev-room-text="intro">面向开发者的文档，在这里查看和修改。</p>
         <div class="dev-room-view-options" role="group" aria-label="文档浏览方式">
           <button id="devRoomViewImages" class="ghost-button" type="button" aria-pressed="true">图文</button>
@@ -586,7 +610,7 @@
           <span id="devRoomViewNote" class="dev-room-meta">只改变浏览方式，保留图片和说明。</span>
         </div>
         <div class="dev-room-layout">
-          <aside class="dev-room-sidebar" aria-label="Dev Room 文档">
+          <aside class="dev-room-sidebar" aria-label="本地文档">
             <div class="dev-room-list-head">
               <strong data-dev-room-text="documents">全部文档</strong>
               <button id="devRoomNew" class="ghost-button" type="button" data-dev-room-text="newDocument">＋ 新建</button>
@@ -641,6 +665,7 @@
             </div>
           </div>
         </details>
+        </div>
       </article>
       <article class="panel randomrealm-main-panel">
         <div class="panel-head">
@@ -1460,8 +1485,8 @@
 <script src="dev-room-editor.js?v=dev-room-readable-1"></script>
 
   <script src="lyrics-sentence-timeline.js?v=1.1.14"></script>
-  <script src="console-ai.js?v=1.2.18"></script>
-  <script src="app.js?v=console-1.2.18"></script>
+  <script src="console-ai.js?v=1.2.19"></script>
+  <script src="app.js?v=console-1.2.19"></script>
 <script src="phone-pairing.js?v=console-connect-1.0.27"></script>
 <script src="phone-offline-export.js?v=console-connect-1.0.27"></script>
 <script src="console-developer-update.js?v=console-developer-update-1.0.93-20261011"></script>
