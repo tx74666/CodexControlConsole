@@ -4,6 +4,11 @@
   if (!root) return;
   const copy = {
     estimate: ["本机估算", "Local estimate"], editBalance: ["校准余额", "Set balance"],
+    apiLeft: ["接口预计剩余", "Est. API balance"], ledger: ["用量与余额明细", "Usage and balance details"],
+    showUsd: ["点击显示美元余额", "Click to show US dollars"],
+    showPct: ["点击显示剩余百分比", "Click to show percentage remaining"],
+    setupFunds: ["校准", "Set balance"],
+    sendingHelp: ["发送与计费说明", "Sending & API costs"],
     start: ["校准余额", "Starting balance"], spent: ["本机已用", "Local spend"], left: ["预计剩余", "Est. remaining"],
     amount: ["平台当前余额（美元）", "Platform balance (USD)"], date: ["下次核对日期（可选）", "Review date (optional)"],
     apply: ["确认校准", "Confirm balance"], back: ["取消", "Cancel"],
@@ -148,51 +153,6 @@
         </div>
       </form>
     </dialog>
-    <div class="ai-dashboard">
-    <section class="panel ai-usage" aria-labelledby="aiPlan">
-      <div class="ai-row">
-        <div class="ai-plan-heading"><h2 id="aiPlan">ChatGPT</h2><span class="ai-chip" data-label="weekly"></span></div>
-        <div class="ai-plan-controls">
-          <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" data-label="plan"></a>
-          <button type="button" class="ghost-button" id="aiRefresh" data-label="refresh"></button>
-        </div>
-      </div>
-      <div class="ai-usage-stats" aria-live="polite">
-        <div><strong id="aiUsed">—</strong><span data-label="used"></span></div>
-        <div><strong id="aiRemaining">—</strong><span data-label="remaining"></span></div>
-        <div><strong id="aiReset">—</strong><span data-label="resetAt"></span></div>
-      </div>
-      <progress id="aiMeter" max="100" hidden></progress>
-      <div class="ai-row ai-note"><span data-label="source"></span><span id="aiCheck" role="status"></span></div>
-    </section>
-    <section class="panel ai-usage ai-funds" aria-labelledby="aiFundsTitle">
-      <div class="ai-row">
-        <div class="ai-plan-heading"><h2 id="aiFundsTitle" data-label="provider"></h2><span class="ai-chip" data-label="estimate"></span></div>
-        <div class="ai-plan-controls">
-          <a href="https://platform.openai.com/settings/organization/billing/credit-grants" target="_blank" rel="noopener noreferrer" data-label="billing"></a>
-          <button type="button" class="ghost-button" id="aiAdjust" aria-controls="aiEditor" aria-expanded="false" data-label="editBalance"></button>
-        </div>
-      </div>
-      <div class="ai-usage-stats" aria-live="polite">
-        <div><strong id="aiSpent">—</strong><span data-label="spent"></span></div>
-        <div><strong id="aiLeft">—</strong><span data-label="left"></span></div>
-        <div><strong id="aiStart">—</strong><span data-label="start"></span></div>
-      </div>
-      <progress id="aiSpendBar" max="100" hidden></progress>
-      <div class="ai-row ai-note"><span data-label="scope"></span><span id="aiReview"></span></div>
-      <div id="aiWarning" role="status" hidden></div>
-      <form id="aiEditor" novalidate hidden>
-        <p class="ai-note" data-label="balanceHelp"></p>
-        <div class="ai-options">
-          <label><span data-label="amount"></span><input id="aiAmount" type="text" inputmode="decimal" autocomplete="off" maxlength="9" placeholder="0.00" required></label>
-          <label><span data-label="date"></span><input id="aiDate" type="date"></label>
-        </div>
-        <div class="ai-row"><button type="button" id="aiBack" data-label="back"></button>
-          <button type="submit" class="ghost-button primary-action" id="aiApply" data-label="apply"></button></div>
-        <span role="alert" id="aiMoneyError"></span>
-      </form>
-    </section>
-    </div>
     <aside class="panel ai-sidebar">
       <div class="ai-row"><h2 data-label="threads"></h2>
         <button type="button" class="ghost-button primary-action" id="aiNew" data-label="newChat"></button></div>
@@ -238,7 +198,71 @@
     <div class="panel ai-chat" id="aiChat">
       <div class="ai-row ai-heading"><div><h2 id="aiTitle"></h2><div id="aiActive"></div></div>
         <div class="ai-row"><button type="button" id="aiRename" data-label="rename"></button>
-          <button type="button" id="aiDelete" data-label="remove"></button></div></div>
+          <button type="button" id="aiDelete" data-label="remove"></button></div>
+        <div id="aiBudget">
+          <button type="button" id="aiUnit" aria-describedby="aiBudgetTip">
+            <svg viewBox="0 0 28 28" width="25" height="25" aria-hidden="true">
+              <circle cx="14" cy="14" r="11.5" class="ai-track"/>
+              <circle cx="14" cy="14" r="11.5" pathLength="100" transform="rotate(-90 14 14)" id="aiRing"/>
+              <path d="M14 7.8 20.2 14 14 20.2 7.8 14Z" fill="currentColor"/>
+            </svg>
+            <span id="aiBudgetValue">—</span>
+            <span id="aiAlertDot" hidden aria-hidden="true"></span>
+          </button>
+          <button type="button" id="aiBreakdown" aria-controls="aiLedger" aria-expanded="false">
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div id="aiBudgetTip" role="tooltip">
+            <div class="ai-row"><span data-label="apiLeft"></span><strong id="aiBudgetSummary"></strong></div>
+            <div class="ai-note" id="aiUnitHint"></div>
+            <div id="aiTipWarning" hidden></div>
+          </div>
+          <section id="aiLedger" aria-labelledby="aiFundsTitle" hidden>
+            <div class="ai-row">
+              <h2 id="aiFundsTitle" data-label="provider"></h2>
+              <span class="ai-chip" data-label="estimate"></span>
+            </div>
+            <div class="ai-row ai-total"><span data-label="left"></span><strong id="aiLeft">—</strong></div>
+            <progress id="aiSpendBar" max="100" hidden></progress>
+            <div class="ai-row ai-stats">
+              <span><span data-label="spent"></span> <strong id="aiSpent">—</strong></span>
+              <span><span data-label="start"></span> <strong id="aiStart">—</strong></span>
+            </div>
+            <div class="ai-note"><div data-label="scope"></div><div id="aiReview"></div></div>
+            <div id="aiWarning" role="status" hidden></div>
+            <div class="ai-row">
+              <a href="https://platform.openai.com/settings/organization/billing/credit-grants" target="_blank" rel="noopener noreferrer" data-label="billing"></a>
+              <button type="button" class="ghost-button" id="aiAdjust" aria-controls="aiEditor" aria-expanded="false" data-label="editBalance"></button>
+            </div>
+            <form id="aiEditor" novalidate hidden>
+              <p class="ai-note" data-label="balanceHelp"></p>
+              <div class="ai-options">
+                <label><span data-label="amount"></span><input id="aiAmount" type="text" inputmode="decimal" autocomplete="off" maxlength="9" placeholder="0.00" required></label>
+                <label><span data-label="date"></span><input id="aiDate" type="date"></label>
+              </div>
+              <div class="ai-row"><button type="button" id="aiBack" data-label="back"></button>
+                <button type="submit" class="ghost-button primary-action" id="aiApply" data-label="apply"></button></div>
+              <span role="alert" id="aiMoneyError"></span>
+            </form>
+            <details id="aiSubscription">
+              <summary><span id="aiPlan">ChatGPT</span> · <span data-label="weekly"></span></summary>
+              <div class="ai-weekly">
+                <div class="ai-row ai-stats">
+                  <span><span data-label="used"></span> <strong id="aiUsed">—</strong></span>
+                  <span><span data-label="remaining"></span> <strong id="aiRemaining">—</strong></span>
+                </div>
+                <progress id="aiMeter" max="100" hidden></progress>
+                <div class="ai-row ai-stats"><span data-label="resetAt"></span><strong id="aiReset">—</strong></div>
+                <div class="ai-note"><div data-label="source"></div><div id="aiCheck" role="status"></div></div>
+                <div class="ai-row">
+                  <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" data-label="plan"></a>
+                  <button type="button" id="aiRefresh" data-label="refresh"></button>
+                </div>
+              </div>
+            </details>
+          </section>
+        </div>
+      </div>
       <div class="ai-body" id="aiBody">
         <div id="aiEmpty"><strong data-label="empty"></strong><span id="aiGuide"></span></div>
         <button id="aiOlder" type="button" data-label="older" hidden></button>
@@ -265,10 +289,16 @@
             <button type="button" class="ghost-button primary-action" id="aiSend"></button>
           </div>
         </div>
-        <div class="ai-row"><span class="ai-note" id="aiFileHint" role="status"></span><span class="ai-note" id="aiDraft" role="status"></span></div>
-        <div class="ai-note"><div data-label="history"></div><div id="aiToolInfo"></div><div id="aiImageInfo"></div></div>
+        <div class="ai-row ai-foot">
+          <span class="ai-note" id="aiFileHint" role="status"></span>
+          <span class="ai-note" id="aiDraft" role="status"></span>
+          <button type="button" id="aiHelp" aria-expanded="false" aria-controls="aiHelpText" data-label="sendingHelp"></button>
+        </div>
+        <div class="ai-note" id="aiReferenceHint" data-label="chat_reference" hidden></div>
+        <div class="ai-note" id="aiHelpText" hidden>
+          <div data-label="history"></div><div id="aiToolInfo"></div><div id="aiImageInfo"></div><div data-label="cost"></div>
+        </div>
       </div>
-      <p class="ai-note" data-label="cost"></p>
       <div class="ai-drop" data-label="drop" hidden id="aiDrop"></div>
     </div>`;
   const el = Object.fromEntries([...root.querySelectorAll("[id]")].map(node => [node.id.slice(2), node]));
@@ -335,6 +365,9 @@
   }
   let balance = null, readingBalance = false, editing = null, savingBalance = false, balanceError = false;
   let balanceTicket = 0;
+  const unitKey = "console.ai.balanceUnit";
+  let showDollars = false;
+  try { showDollars = localStorage.getItem(unitKey) === "usd"; } catch {}
   const dollars = value => "$" + value.toFixed(2);
   function costLabel(nano) {
     if (nano > 0 && nano < 1000) return "<$0.000001";
@@ -346,19 +379,36 @@
     const available = set && !past && !balanceError;
     const initial = set ? balance.startCents / 100 : 0;
     const spent = (balance?.spentNano || 0) / 1e9;
+    const remaining = Math.max(0, initial - spent);
+    const percent = available && initial > 0 ? 100 * (remaining / initial) : null;
+    const percentText = percent === null ? "—" : percent > 0 && percent < 0.1 ? "<0.1%"
+      : percent > 99.9 && percent < 100 && spent ? ">99.9%" : Number(percent.toFixed(1)) + "%";
+    const amount = available ? dollars(remaining) : "—";
     el.Start.textContent = set ? dollars(initial) : "—";
     el.Spent.textContent = balance && !balanceError ? costLabel(balance.spentNano) : "—";
-    el.Left.textContent = available ? dollars(Math.max(0, initial - spent)) : "—";
-    el.SpendBar.hidden = !available || !initial;
-    el.SpendBar.value = initial ? Math.min(100, 100 * spent / initial) : 0;
-    el.SpendBar.setAttribute("aria-label", t("provider") + " · " + t("spent"));
-    el.SpendBar.classList.toggle("near-limit", el.SpendBar.value >= 90);
+    el.Left.textContent = amount;
+    el.SpendBar.hidden = percent === null;
+    el.SpendBar.value = percent ?? 0;
+    el.SpendBar.setAttribute("aria-label", t("apiLeft"));
+    const low = available && (percent === null || percent <= 10);
+    el.SpendBar.classList.toggle("near-limit", low);
+    el.Ring.setAttribute("stroke-dasharray", (percent ?? 0) + " 100");
+    el.Budget.classList.toggle("near-limit", low);
+    const summary = percent === null ? amount : percentText + " · " + amount;
+    const hint = percent === null ? t("ledger") : t(showDollars ? "showPct" : "showUsd");
+    el.BudgetValue.textContent = !available ? (balance && !balanceError ? t("setupFunds") : "—")
+      : (showDollars || percent === null ? amount : percentText);
+    el.BudgetSummary.textContent = summary;
+    el.UnitHint.textContent = hint;
+    el.Unit.setAttribute("aria-label", t("apiLeft") + " " + summary + " · " + hint);
+    el.Breakdown.setAttribute("aria-label", t("ledger"));
+    el.Breakdown.title = t("ledger");
     const warnings = [];
     if (balanceError) warnings.push(t("syncFailed"));
     else if (past) warnings.push(t("due"));
     if (balance?.unpriced) warnings.push(balance.unpriced + " " + t("unpriced"));
-    el.Warning.textContent = warnings.join(" · ");
-    el.Warning.hidden = !warnings.length;
+    el.Warning.textContent = el.TipWarning.textContent = warnings.join(" · ");
+    el.AlertDot.hidden = el.Warning.hidden = el.TipWarning.hidden = !warnings.length;
     el.Review.textContent = !balance ? "" : !set ? t("unset") : balance.reviewOn
       ? t("review") + " " + balance.reviewOn : new Date(balance.since * 1000).toLocaleDateString(chinese() ? "zh-CN" : "en-US");
     el.Adjust.disabled = !config || Boolean(busy || savingBalance || readingBalance);
@@ -366,6 +416,44 @@
     el.Adjust.setAttribute("aria-expanded", String(!!editing));
     el.Editor.hidden = !editing;
   }
+  function setLedger(open) {
+    if (!open && savingBalance) return;
+    if (!open && editing) closeBalance();
+    el.Ledger.hidden = !open;
+    el.Breakdown.setAttribute("aria-expanded", String(open));
+    if (open) {
+      el.Ledger.scrollTop = 0;
+      if (!editing && !readingBalance) void loadBalance();
+    } else {
+      el.Subscription.open = false;
+    }
+  }
+  el.Unit.onclick = () => {
+    renderBalance();
+    if (el.SpendBar.hidden) return setLedger(true);
+    showDollars = !showDollars;
+    try { localStorage.setItem(unitKey, showDollars ? "usd" : "percent"); } catch {}
+    renderBalance();
+  };
+  el.Unit.onpointerenter = renderBalance;
+  el.Breakdown.onclick = () => setLedger(el.Ledger.hidden);
+  el.Help.onclick = () => {
+    el.HelpText.hidden = !el.HelpText.hidden;
+    el.Help.setAttribute("aria-expanded", String(!el.HelpText.hidden));
+  };
+  document.addEventListener("pointerdown", event => {
+    if (!el.Ledger.hidden && !editing && !el.Budget.contains(event.target)) setLedger(false);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || el.Ledger.hidden || root.hidden || event.isComposing) return;
+    setLedger(false);
+    el.Breakdown.focus({ preventScroll: true });
+  });
+  el.Subscription.ontoggle = () => {
+    if (!el.Subscription.open) return;
+    if (!checked || Date.now() - lastRead > 60000 || (weekly?.resetsAt && weekly.resetsAt * 1000 <= Date.now()))
+      void refreshUsage();
+  };
   async function post(action, payload, keepalive = false) {
     const response = await fetch("/api/workflow/ai/" + action, {
       method: "POST", mode: "same-origin", cache: "no-store", redirect: "error",
@@ -394,7 +482,7 @@
   el.Adjust.onclick = async () => {
     if (editing) return closeBalance();
     await loadBalance();
-    if (!balance || balanceError || busy || !config) return;
+    if (!balance || balanceError || busy || !config || el.Ledger.hidden) return;
     editing = { id: balance.id, version: balance.version, revision: config.revision };
     el.Amount.value = "";
     el.Date.value = balance.reviewOn && new Date(balance.reviewOn + "T00:00:00") > new Date() ? balance.reviewOn : "";
@@ -510,8 +598,10 @@
     const preferImage = sending === "image" || (!useImageTool() && compatible && looksLikeImage(el.Prompt.value.trim()));
     el.Image.classList.toggle("primary-action", preferImage);
     el.Send.classList.toggle("primary-action", !preferImage);
-    el.ImageInfo.textContent = !connected ? "" : !compatible ? t("chat_reference")
+    el.ReferenceHint.hidden = compatible;
+    el.ImageInfo.textContent = !connected || !compatible ? ""
       : config.imageModel + " · " + t(files.length ? "editScope" : "imageScope");
+    el.Image.setAttribute("aria-describedby", compatible ? "aiImageInfo" : "aiReferenceHint");
     el.Title.textContent = current?.title || current?.preview || t(current ? "untitled" : "chat");
     el.Active.textContent = current ? [current.model, t(current.effort || "auto"), current.limit + " " + t("tokens"),
       t("total") + " " + costSummary(current)].join(" · ") : t(connected ? "loading" : "disconnected");
@@ -1205,7 +1295,6 @@
     activate() {
       if (!readingBalance && !editing) void loadBalance();
       if (!started) { started = true; void request("status"); }
-      if (!checked || Date.now() - lastRead > 60000 || (weekly?.resetsAt && weekly.resetsAt * 1000 <= Date.now())) void refreshUsage();
     }
   };
   translate();

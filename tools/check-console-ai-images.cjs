@@ -14,6 +14,7 @@ async function run(browser) {
   const original = sample ? fs.readFileSync(sample, "utf8").replace(/\r\n/g, "\n").split("\n").slice(2).join("\n").trim()
     : 'Landscape\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 650"><circle cx="50" cy="50" r="40"/></svg>';
   let reply = original, png, fail = false;
+  let usageReads = 0, meter = { startCents: 14700, spentNano: 561689400, unpriced: 4, reviewOn: "2099-01-08" };
   const calls = [], errors = [];
   const bridge = spawn(process.env.CONSOLE_TEST_PYTHON || "python",
     ["-B", "-u", path.join(__dirname, "console-ai-test-provider.py")], { windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
@@ -38,7 +39,11 @@ async function run(browser) {
     if (url.origin !== origin) return route.abort();
     if (url.pathname.startsWith("/api/workflow/ai/")) {
       const action = url.pathname.split("/").pop();
-      if (action === "usage") return route.fulfill({ json: {} });
+      if (action === "usage") {
+        usageReads++;
+        return route.fulfill({ json: { weekly: { usedPercent: 1, checkedAt: Date.now() / 1000, plan: "pro" } } });
+      }
+      if (action === "balance" && meter) return route.fulfill({ json: meter });
       const { requests, ...response } = await ask(action, request.postDataJSON());
       calls.push(...requests);
       return route.fulfill(response);
@@ -74,12 +79,67 @@ async function run(browser) {
   ].join("\n"));
   await ready();
   await language(false);
+  const unit = page.locator("#aiUnit"), arrow = page.locator("#aiBreakdown"), ledger = page.locator("#aiLedger");
+  const value = () => page.locator("#aiBudgetValue").textContent();
+  assert.equal(usageReads, 0);
+  assert.equal(await page.locator(".ai-dashboard").count(), 0);
+  assert.equal(await ledger.isVisible(), false);
+  await page.waitForFunction(() => document.getElementById("aiBudgetValue").textContent === "99.6%");
+  const chatY = (await page.locator("#aiBody").boundingBox()).y;
+  await unit.hover();
+  await page.locator("#aiBudgetTip").waitFor();
+  assert.match(await page.locator("#aiBudgetSummary").textContent(), /99.6%.*146.44/);
+  assert.match(await page.locator("#aiTipWarning").textContent(), /4 unpriced/);
+  await unit.click();
+  assert.equal(await value(), "$146.44");
+  assert.equal(await ledger.isVisible(), false);
+  await page.reload();
+  await page.waitForFunction(() => window.ConsoleAI);
+  if (installed) await page.evaluate(() => window.ConsoleAI.activate());
+  await ready();
+  await language(false);
+  await page.waitForFunction(() => document.getElementById("aiBudgetValue").textContent === "$146.44");
+  await unit.press("Enter");
+  assert.equal(await value(), "99.6%");
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  await page.mouse.move(1, 1);
+  await unit.evaluate(button => button.blur());
+  const capture = async name => {
+    if (output) await page.locator("#consoleAiView").screenshot({
+      path: path.join(output, name + (installed ? "-installed.png" : "-source.png")) });
+  };
+  await capture("compact");
+  const help = page.locator("#aiHelp"), helpText = page.locator("#aiHelpText");
+  assert.equal(await helpText.isVisible(), false);
+  await help.click();
+  assert.match(await helpText.innerText(), /API project/);
+  await help.click();
+  await unit.hover();
+  await capture("hover");
+  await unit.click();
+  await arrow.click();
+  await ledger.waitFor();
+  assert.equal(usageReads, 0);
+  assert.equal(await page.locator("#aiSpent").textContent(), "$0.56");
+  assert.equal(await page.locator("#aiStart").textContent(), "$147.00");
+  assert.equal((await page.locator("#aiBody").boundingBox()).y, chatY);
+  await capture("ledger");
+  await page.locator("#aiSubscription summary").click();
+  await page.waitForFunction(() => document.getElementById("aiRemaining").textContent === "99%");
+  assert.equal(usageReads, 1);
+  assert.equal(await value(), "$146.44");
+  await page.keyboard.press("Escape");
+  assert.equal(await ledger.isVisible(), false);
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+  await unit.click();
+  await page.mouse.move(1, 1);
   await page.locator("#aiSettings summary").click();
   assert.doesNotMatch(await labels(), /\p{Script=Han}/u);
   assert.equal(await send.textContent(), "Send");
   assert.match(await labels(), /Project API key/);
   if (output) await page.locator("#consoleAiView").screenshot({ path: path.join(output, installed ? "english-installed.png" : "english.png") });
   await page.locator("#aiSettings summary").click();
+  await arrow.click();
   await page.locator("#aiAdjust").click();
   await page.locator("#aiAmount").fill("abc");
   await page.locator("#aiApply").click();
@@ -88,6 +148,35 @@ async function run(browser) {
   assert.match(await page.locator("#aiMoneyError").textContent(), /美元/);
   assert.equal(await page.locator("#aiAmount").inputValue(), "abc");
   await page.locator("#aiBack").click();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 820, height: 750 });
+  await arrow.click();
+  const area = await ledger.boundingBox();
+  assert.ok(area.x >= 0 && area.x + area.width <= 820);
+  await capture("narrow");
+  await input.click({ position: { x: 8, y: 65 } });
+  assert.equal(await ledger.isVisible(), false);
+  await page.setViewportSize({ width: 1440, height: 980 });
+  async function refreshMeter(next, expected) {
+    meter = next;
+    const refreshed = page.waitForResponse(r => r.url().endsWith("/ai/balance"));
+    await arrow.click();
+    await refreshed;
+    await page.waitForFunction(text => document.getElementById("aiBudgetValue").textContent === text, expected);
+    assert.ok(await ledger.isVisible());
+    await page.keyboard.press("Escape");
+  }
+  await refreshMeter({ startCents: 100, spentNano: 1500000000 }, "0%");
+  assert.equal(await page.locator("#aiBudget.near-limit").count(), 1);
+  await refreshMeter({ startCents: 0, spentNano: 0 }, "$0.00");
+  await refreshMeter({ startCents: 5000, spentNano: 12300, reviewOn: "2000-01-01" }, "校准");
+  assert.match(await page.locator("#aiWarning").textContent(), /已到核对日期/);
+  await refreshMeter({ startCents: null, spentNano: 0 }, "校准");
+  await unit.click();
+  assert.equal(await ledger.isVisible(), true);
+  await page.keyboard.press("Escape");
+  assert.equal(usageReads, 1);
+  meter = null;
   assert.match(await labels(), /项目密钥/);
   assert.match(await labels(), /词元/);
   assert.doesNotMatch(await labels(), /API key|tokens/i);
@@ -220,7 +309,8 @@ async function run(browser) {
   assert.equal(await chip.first().getAttribute("title"), "说明.txt · Preview file");
   assert.equal(await chip.last().getAttribute("aria-label"), "Remove file 说明.txt");
   assert.equal(await image.isDisabled(), true);
-  assert.match(await page.locator("#aiImageInfo").textContent(), /Choose Send/);
+  assert.match(await page.locator("#aiReferenceHint").innerText(), /Choose Send/);
+  assert.equal(await page.locator("#aiReferenceHint").isVisible(), true);
   assert.equal(await input.inputValue(), draft);
   await language(true);
   assert.equal(await chip.last().getAttribute("aria-label"), "移除附件 说明.txt");
@@ -329,7 +419,7 @@ async function run(browser) {
   assert.equal(await page.locator("#aiLog .ai-file").count(), 3);
   assert.equal(calls.length, 9);
   assert.deepEqual(errors, []);
-  console.log("PASS", installed ? "installed" : "source", "English, Chinese, dialogs, SVG, PNG, clipboard, downloads, thread isolation, drafts, models, upload, drag/drop, paste, preview, edits, code", sha);
+  console.log("PASS", installed ? "installed" : "source", "API balance, units, persistence, on-demand quota, English, Chinese, dialogs, SVG, PNG, clipboard, downloads, thread isolation, drafts, models, upload, drag/drop, paste, preview, edits, code", sha);
 }
 chromium.launch({ channel: "msedge", headless: true }).then(async browser => {
   try { await run(browser); } finally { await browser.close(); }
