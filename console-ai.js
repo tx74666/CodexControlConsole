@@ -109,7 +109,10 @@
     ai_image_invalid: ["未收到有效图片，请先核对 API 用量。没有自动重试。", "No valid image received. Check API usage. No automatic retry was made."],
     resetKey: ["替换密钥会重置余额估算并切换到对应的本机历史。继续吗？", "Replacing the key resets the balance estimate and switches to its local history. Continue?"],
     you: ["你", "You"], input: ["输入", "in"], output: ["输出", "out"],
-    sending: ["等待模型回复…", "Waiting for the model…"], saving: ["正在保存…", "Saving…"],
+    sending: ["正在发送…", "Sending…"], thinking: ["正在思考…", "Thinking…"],
+    nextDraft: ["可以先写下一条，回复完成后再发送…", "Draft your next message while the reply is in progress…"],
+    unanswered: ["未收到回复，可重新编辑上面的问题。", "No reply received. You can edit the message above."],
+    saving: ["正在保存…", "Saving…"],
     found: ["已获取模型", "Models found"], done: ["设置已保存", "Settings saved"],
     pending: ["请先保存或撤销修改。", "Save or discard changes before sending."],
     removed: ["已移除此电脑上的连接。", "Connection removed from this PC."],
@@ -154,6 +157,7 @@
     <dialog id="aiQuestion" aria-labelledby="aiQuestionTitle">
       <form method="dialog" novalidate>
         <h2 id="aiQuestionTitle"></h2>
+        <strong id="aiQuestionTarget" hidden></strong>
         <input id="aiChatName" maxlength="100" autocomplete="off" hidden>
         <div class="ai-row">
           <button id="aiDismiss" type="button" class="ghost-button" data-label="dismiss"></button>
@@ -161,6 +165,13 @@
         </div>
       </form>
     </dialog>
+    <div id="aiThreadMenu" popover="auto">
+      <button id="aiThreadRemove" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 5h14M7 5V2.5h6V5M5 5l1 12h8l1-12M8.5 8.5v5M11.5 8.5v5"/>
+        </svg><span data-label="remove"></span>
+      </button>
+    </div>
     <aside class="panel ai-sidebar">
       <div class="ai-row"><h2 data-label="threads"></h2>
         <button type="button" class="ghost-button primary-action" id="aiNew" data-label="newChat"></button></div>
@@ -317,9 +328,11 @@
     </div>`;
   const el = Object.fromEntries([...root.querySelectorAll("[id]")].map(node => [node.id.slice(2), node]));
   let config, busy = "", notice = "", error = false, ids = [], loaded = false, rejectedNames = "";
-  function ask(key, action = "accept", name = null) {
+  function ask(key, action = "accept", name = null, target = "") {
     if (el.Question.open) return Promise.resolve(false);
     message(el.QuestionTitle, key);
+    el.QuestionTarget.hidden = !target;
+    el.QuestionTarget.textContent = target;
     message(el.Accept, action);
     el.ChatName.hidden = name === null;
     el.ChatName.value = name || "";
@@ -528,7 +541,9 @@
   const options = () => current || config;
   const changed = () => Boolean(config && (el.Key.value || options().model !== el.Model.value ||
     options().limit !== Number(el.Limit.value) || options().effort !== el.Effort.value));
-  const waiting = () => pending.get(current?.id) || current?.busy;
+  const waiting = (chat = current) => pending.get(chat?.id)?.kind || chat?.busy;
+  const waitLabel = kind => kind === "web" ? "searching" : kind === "image" ? "generating" : "thinking";
+  const chatTitle = chat => chat.title || pending.get(chat.id)?.prompt.slice(0, 48) || chat.preview || t("untitled");
   let webChoice = null;
   function useWeb() {
     if (waiting()) return waiting() === "web";
@@ -558,7 +573,7 @@
     const filter = el.Filter.value.trim().toLowerCase();
     const rows = [];
     for (const chat of chats) {
-      const title = chat.title || chat.preview || t("untitled");
+      const title = chatTitle(chat);
       if (!title.toLowerCase().includes(filter)) continue;
       const button = document.createElement("button"), name = document.createElement("strong");
       button.type = "button";
@@ -567,15 +582,54 @@
       button.setAttribute("aria-current", String(current?.id === chat.id));
       button.title = title;
       name.textContent = title;
-      const details = document.createElement("span"), state = pending.get(chat.id) || chat.busy;
-      const status = state ? t(state === "web" ? "searching" : state === "image" ? "generating" : "sending") : chat.hasDraft ? t("draft") : "";
+      const details = document.createElement("span"), state = waiting(chat);
+      const status = state ? t(waitLabel(state)) : chat.hasDraft ? t("draft") : "";
       details.textContent = [status, chat.model, costSummary(chat)].filter(Boolean).join(" · ");
       button.append(name, details);
       button.onclick = () => { if (current?.id !== chat.id) navigate("open", { id: chat.id }); };
+      button.oncontextmenu = event => {
+        event.preventDefault();
+        openThreadMenu(chat, button, event);
+      };
+      button.onkeydown = event => {
+        if (event.key === "Delete" && !event.repeat) {
+          event.preventDefault();
+          removeChat(chat);
+        }
+      };
       rows.push(button);
     }
     el.Threads.replaceChildren(...rows);
     if (!rows.length) el.Threads.textContent = t(config?.connected ? "noChats" : "steps");
+  }
+  function canRemove(chat) {
+    return chat && !unavailable() && !changed() && !waiting(chat) && !recoveries.has(chat.id);
+  }
+  function openThreadMenu(chat, button, event) {
+    const menu = el.ThreadMenu, bounds = button.getBoundingClientRect();
+    el.ThreadRemove.disabled = !canRemove(chat);
+    el.ThreadRemove.onclick = () => { menu.hidePopover(); removeChat(chat); };
+    menu.showPopover();
+    const x = event.clientX || bounds.left + 12, y = event.clientY || bounds.bottom;
+    menu.style.left = Math.max(6, Math.min(x, innerWidth - menu.offsetWidth - 6)) + "px";
+    menu.style.top = Math.max(6, Math.min(y, innerHeight - menu.offsetHeight - 6)) + "px";
+    el.ThreadRemove.focus({ preventScroll: true });
+  }
+  async function removeChat(chat) {
+    if (!canRemove(chat)) return;
+    const { id, version } = chat;
+    if (!await ask("removeConfirm", "remove", null, chatTitle(chat))) return;
+    const target = chats.find(row => row.id === id);
+    if (!canRemove(target)) return;
+    if (id === current?.id) return navigate("delete");
+    // Deleting a background chat must not navigate away from the active draft.
+    busy = "delete"; render();
+    try {
+      await chatPost("delete", { id, version });
+      chats = chats.filter(row => row.id !== id);
+      renderChats();
+    } catch (e) { report(e); }
+    finally { busy = ""; render(); }
   }
   function showModels(selection) {
     const query = el.Search.value.trim().toLowerCase();
@@ -610,7 +664,9 @@
     el.New.disabled = locked || dirty || !connected;
     el.Delete.disabled = el.Rename.disabled = blocked || dirty;
     el.Older.disabled = locked;
-    el.Prompt.disabled = el.Attach.disabled = el.Templates.disabled = blocked;
+    el.Attach.disabled = el.Templates.disabled = blocked;
+    el.Prompt.disabled = !current || (locked && busy !== "refresh") || recoveries.has(current?.id);
+    el.Prompt.placeholder = t(sending ? "nextDraft" : "placeholder");
     const web = useWeb();
     el.Web.disabled = blocked || dirty;
     el.Web.setAttribute("aria-pressed", String(web));
@@ -635,17 +691,16 @@
     el.ImageInfo.textContent = !connected || !compatible ? ""
       : config.imageModel + " · " + t(files.length ? "editScope" : "imageScope");
     el.Image.setAttribute("aria-describedby", compatible ? "aiImageInfo" : "aiReferenceHint");
-    el.Title.textContent = current?.title || current?.preview || t(current ? "untitled" : "chat");
+    el.Title.textContent = current ? chatTitle(current) : t("chat");
     el.Active.textContent = current ? [current.model, t(current.effort || "auto"), current.limit + " " + t("tokens"),
       t("total") + " " + costSummary(current)].join(" · ") : t(connected ? "loading" : "disconnected");
     el.Guide.textContent = t(connected ? "ready" : "steps");
     el.Empty.hidden = el.Log.childElementCount > 0;
-    el.Draft.textContent = !current || sending || error || !(el.Prompt.value || files.length) ? "" : t(unflushed() ? "savingDraft" : "savedDraft");
+    el.Draft.textContent = !current || error || !(el.Prompt.value || files.length) ? "" : t(unflushed() ? "savingDraft" : "savedDraft");
     el.Reload.hidden = !error || !connected;
     el.Reload.textContent = t(notice === "draftFailed" ? "saveAgain" : "reload");
     el.Notice.classList.toggle("is-error", error);
-    el.Notice.textContent = notice ? t(notice) : sending ? t(sending === "web" ? "searching" : sending === "image" ? "generating" : "sending")
-      : dirty && connected ? t("pending") : "";
+    el.Notice.textContent = notice ? t(notice) : dirty && connected ? t("pending") : "";
     if (notice === "chat_file_type" && rejectedNames) el.Notice.append(" " + t("fileError") + " · " + rejectedNames);
     if (batch && notice === "attaching") el.Notice.textContent = t("uploadCount") + " " + (batch.index + 1) + " / " + batch.queue.length;
   }
@@ -935,10 +990,15 @@
   async function flushDraft() {
     clearTimeout(draftTimer);
     if (draftTask) await draftTask;
-    if (!unflushed() || waiting()) return;
-    const draft = el.Prompt.value;
+    if (!unflushed() || busy === "prepare" || busy === "refresh") return;
+    if (notice === "chat_changed" || notice === "ai_changed") throw new Error(notice);
+    const draft = el.Prompt.value, target = identity();
+    const request = pending.get(target.id);
+    // chat-send advances the version once when it accepts the request.
+    if (request) target.version = Math.max(target.version, request.base + 1);
     draftTask = (async () => {
-      const row = await chatPost("draft", { ...identity(), draft }, new Blob([JSON.stringify(draft)]).size < 62000);
+      const row = await chatPost("draft", { ...target, draft }, new Blob([JSON.stringify(draft)]).size < 62000);
+      if (current?.id !== row.id || current.version > row.version) return;
       savedDraft = draft;
       updateRow(row);
       if (notice === "draftFailed") { error = false; notice = ""; }
@@ -1128,11 +1188,25 @@
     }
   }
 
-  function drawTurn(turn, target = el.Log) {
+  function drawPrompt(turn, target = el.Log) {
     const user = document.createElement("div");
     if (turn.files.length) user.append(chips(turn.files, false));
     user.append(paragraph(turn.prompt));
     append("user", user, null, turn.prompt, target);
+  }
+  function drawOutgoing(turn, status) {
+    drawPrompt(turn);
+    const line = document.createElement("div");
+    line.className = status === "unanswered" ? "ai-unanswered" : "ai-thinking";
+    line.setAttribute("role", "status");
+    line.append(label("span", status));
+    el.Log.append(line);
+    el.Empty.hidden = true;
+    el.Body.scrollTop = el.Body.scrollHeight;
+    return line.firstChild;
+  }
+  function drawTurn(turn, target = el.Log) {
+    drawPrompt(turn, target);
     const result = turn.reply, id = current.id;
     if (turn.image || result.png) {
       const holder = document.createElement("div");
@@ -1170,26 +1244,32 @@
   }
   function scheduleRead() {
     clearTimeout(refreshTimer);
-    if (!current?.busy || pending.has(current.id)) return;
+    if (!current || pending.has(current.id) || (!current.busy && !el.Log.querySelector(".ai-thinking"))) return;
     const id = current.id;
     refreshTimer = setTimeout(() => {
       if (current?.id !== id) return;
-      if (unavailable() || changed()) scheduleRead();
-      else navigate("read", { id });
+      if (unavailable() || changed() || draftTask) scheduleRead();
+      else refreshReply(id);
     }, 2400);
   }
-  function show(view) {
+  function show(view, preserveInput = false) {
     clearChat();
     webChoice = null;
     current = view?.current;
     chats = view?.chats || [];
-    savedDraft = el.Prompt.value = view?.draft || "";
-    renderFiles(view?.files || []);
+    const outgoing = pending.get(current?.id);
+    const active = current?.busy || (outgoing && current.version <= outgoing.base);
+    savedDraft = active && !current.busy ? "" : view?.draft || "";
+    if (!preserveInput && el.Prompt.value !== savedDraft) el.Prompt.value = savedDraft;
+    renderFiles(active ? [] : view?.files || []);
     olderThan = view?.turns[0]?.seq;
     el.Older.hidden = !view?.older;
     for (const turn of view?.turns || []) drawTurn(turn);
     const recovery = recoveries.get(current?.id);
     if (recovery) drawTurn(recovery);
+    else if (active) drawOutgoing(outgoing || { prompt: view.outgoing || view.draft, files: view.files },
+      waitLabel(waiting()));
+    else if (view?.outgoing) drawOutgoing({ prompt: view.outgoing, files: [] }, "unanswered");
     notice = recovery ? "unsaved" : current?.error || "";
     if (notice && !Object.hasOwn(copy, notice)) notice = "uncertain";
     error = !!notice;
@@ -1198,6 +1278,53 @@
     render();
     el.Body.scrollTop = el.Body.scrollHeight;
     scheduleRead();
+  }
+  async function refreshReply(id, request, problem, result) {
+    busy = "refresh"; render();
+    try {
+      // A draft save can race provider completion. Read the committed version
+      // first and preserve newer keystrokes, including an in-progress IME edit.
+      if (draftTask) await draftTask.catch(() => {});
+      const view = await chatPost("read", { id });
+      const typed = unflushed();
+      const failed = view.current.error && !view.current.busy;
+      const conflict = typed && view.draft !== savedDraft && view.draft !== el.Prompt.value &&
+        !(failed && request && view.draft === request.prompt);
+      const rejected = request && problem && !view.current.busy && view.current.version === request.base;
+      if (rejected) {
+        if (typed) view.outgoing = request.prompt;
+        else el.Prompt.value = request.original;
+      } else if (typed && failed && !view.outgoing && view.draft) {
+        view.outgoing = view.draft;
+      }
+      show(view, typed || rejected);
+      if (problem && request?.kind === "web" && !typed && !view.outgoing) webChoice = true;
+      if (conflict) report(new Error("chat_changed"));
+      else if (problem) report(problem, "uncertain");
+      if (result?.recorded === false) report(new Error("lost"));
+    } catch (e) {
+      if (request) restoreRequest(request);
+      report(e, "uncertain");
+    } finally {
+      busy = ""; render();
+      if (unflushed() && !["chat_changed", "ai_changed", "uncertain"].includes(notice)) void saveDraft();
+    }
+  }
+  function restoreRequest(request) {
+    const line = el.Log.querySelector(".ai-thinking");
+    if (line) {
+      if (!el.Prompt.value) {
+        const user = line.previousElementSibling;
+        revoke(user); user.remove(); line.remove();
+        el.Prompt.value = request.original;
+      } else {
+        line.className = "ai-unanswered";
+        message(line.firstChild, "unanswered");
+      }
+    }
+    renderFiles(request.files);
+    webChoice = request.kind === "web";
+    renderChats();
   }
   async function navigate(action, extra = {}, discard = false) {
     if (unavailable()) return;
@@ -1234,36 +1361,38 @@
     if (kind === "send" && !el.Image.disabled && notice !== imageChoice && looksLikeImage(prompt)) {
       notice = imageChoice; error = false; render(); return;
     }
-    busy = "prepare"; error = false; notice = ""; render();
-    try { await flushDraft(); }
-    catch (e) { busy = ""; report(e, "draftFailed"); return; }
-    const target = identity(), id = target.id, originals = files;
-    pending.set(id, kind);
-    busy = ""; renderChats(); render();
+    // Paint immediately. The send transaction itself saves the prompt; only
+    // an already-running draft write needs to finish before we can dispatch.
+    clearTimeout(draftTimer);
+    const id = current.id, request = { kind, prompt, original: el.Prompt.value, files, base: current.version };
+    pending.set(id, request);
+    el.Prompt.value = ""; renderFiles([]);
+    busy = "prepare"; error = false; notice = "";
+    const status = drawOutgoing(request, "sending");
+    renderChats(); render();
+    try { if (draftTask) await draftTask; }
+    catch (e) {
+      pending.delete(id); busy = ""; restoreRequest(request); report(e, "draftFailed"); return;
+    }
+    request.base = current.version;
+    savedDraft = ""; busy = "";
+    message(status, waitLabel(kind));
+    render();
+    el.Prompt.focus({ preventScroll: true });
     let problem, result;
     try {
-      result = await chatPost("send", { ...target, kind, prompt });
-      if (result.unsaved) recoveries.set(id, { prompt, files: originals, reply: result.reply });
+      result = await chatPost("send", { ...identity(), kind, prompt });
+      if (result.unsaved) recoveries.set(id, { prompt, files: request.files, reply: result.reply });
     } catch (e) { problem = e; }
     finally { pending.delete(id); }
     if (result?.current) updateRow(result.current);
     if (current?.id === id && ["chat_changed", "ai_changed"].includes(problem?.message)) {
-      renderChats(); report(problem); return;
+      restoreRequest(request); report(problem); return;
     }
     // A different chat may have been opened, with its own draft, while the
     // provider was responding. Only ever refresh the originating conversation.
     if (current?.id === id && !busy) {
-      busy = "refresh"; render();
-      try {
-        show(await chatPost("read", { id }));
-        if (problem && kind === "web") webChoice = true;
-        if (problem) report(problem, "uncertain");
-        if (result?.recorded === false) report(new Error("lost"));
-      } catch (e) { report(e, "uncertain"); }
-      finally {
-        busy = ""; render();
-        if (!root.hidden) el.Prompt.focus({ preventScroll: true });
-      }
+      await refreshReply(id, request, problem, result);
     } else {
       renderChats(); render();
       scheduleRead();
@@ -1322,10 +1451,7 @@
     if (notice === "ai_changed" || !current) request("status");
     else navigate("open", { id: notice === "chat_changed" ? "" : current.id }, true);
   };
-  el.Delete.onclick = async () => {
-    const id = current.id;
-    if (await ask("removeConfirm", "remove") && id === current?.id) navigate("delete");
-  };
+  el.Delete.onclick = () => removeChat(current);
   el.Rename.onclick = async () => {
     const id = current.id, title = await ask("nameChat", "rename", current.title || current.preview || "");
     if (title && id === current?.id) navigate("rename", { title });

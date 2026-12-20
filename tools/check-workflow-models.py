@@ -401,8 +401,16 @@ class AdapterChecks(unittest.TestCase):
             late = pool.submit(chat, "send", custom, kind="send", prompt="private question")
             self.assertTrue(started.wait(5))
             try:
-                pending = chat("read", id=custom["id"])["current"]
+                view = chat("read", id=custom["id"])
+                pending = view["current"]
                 self.assertEqual(pending["busy"], "send")
+                self.assertEqual(view["outgoing"], "private question")
+                self.assertEqual(view["draft"], "")
+                draft = chat("draft", pending, draft="private next draft")
+                self.assertEqual(draft["busy"], "send")
+                self.error("chat_changed", lambda: chat("draft", pending, draft="stale next draft"))
+                self.error("chat_changed", lambda: chat("delete", draft))
+                self.error("chat_changed", lambda: chat("send", draft, kind="send", prompt="duplicate"))
                 self.error("chat_changed", lambda: chat("delete", pending))
                 self.error("chat_changed", lambda: chat("send", custom, kind="send", prompt="duplicate"))
                 other = chat("new")["current"]
@@ -411,6 +419,11 @@ class AdapterChecks(unittest.TestCase):
             finally:
                 resume.set()
             done = late.result()["current"]
+            view = chat("read", id=custom["id"])
+            self.assertEqual(view["outgoing"], "")
+            self.assertEqual(view["draft"], "private next draft")
+            self.assertEqual([item["prompt"] for item in view["turns"]], ["private question"])
+            self.assertNotIn("private next draft", str(send.call_args))
             self.assertEqual(send.call_count, 1)
             self.assertEqual(json.loads(send.call_args.args[3])["reasoning"], {"effort": "low"})
             self.assertEqual(done["spentNano"], 325000)
@@ -450,7 +463,8 @@ class AdapterChecks(unittest.TestCase):
         self.assertEqual(view["draft"], "keep on failure")
         self.assertEqual(view["current"]["unpriced"], 2)
         archive = (self.directory / "workflow.sqlite3").read_bytes()
-        for secret in [b"My private chat", b"private question", b"private answer", b"keep on failure", buf.getvalue()]:
+        for secret in [b"My private chat", b"private question", b"private next draft",
+                       b"private answer", b"keep on failure", buf.getvalue()]:
             self.assertNotIn(secret, archive)
         with patch.object(adapter, "_request", return_value=models):
             for key in (TOKEN + "-second", TOKEN):

@@ -13,7 +13,7 @@ async function run(browser) {
   const sample = process.env.CONSOLE_TEST_REPLY;
   const original = sample ? fs.readFileSync(sample, "utf8").replace(/\r\n/g, "\n").split("\n").slice(2).join("\n").trim()
     : 'Landscape\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 650"><circle cx="50" cy="50" r="40"/></svg>';
-  let reply = original, png, fail = false;
+  let reply = original, png, fail = false, hold = false, resume;
   let usageReads = 0, meter = { startCents: 14700, spentNano: 561689400, unpriced: 4, reviewOn: "2099-01-08" };
   const calls = [], errors = [];
   const bridge = spawn(process.env.CONSOLE_TEST_PYTHON || "python",
@@ -23,7 +23,7 @@ async function run(browser) {
   createInterface({ input: bridge.stdout }).on("line", line => pending.shift()(JSON.parse(line)));
   const ask = (action, body) => new Promise(resolve => {
     pending.push(resolve);
-    bridge.stdin.write(JSON.stringify({ action, body, reply, fail }) + "\n");
+    bridge.stdin.write(JSON.stringify({ action, body, reply, fail, hold: hold && action === "chat-send" }) + "\n");
   });
   const page = await browser.newPage({ viewport: { width: 1440, height: 980 } });
   page.setDefaultTimeout(8000);
@@ -46,6 +46,12 @@ async function run(browser) {
       if (action === "balance" && meter) return route.fulfill({ json: meter });
       const { requests, ...response } = await ask(action, request.postDataJSON());
       calls.push(...requests);
+      if (response.held) {
+        await new Promise(resolve => { resume = resolve; });
+        const { requests: extra, ...final } = await ask("resume");
+        calls.push(...extra);
+        return route.fulfill(final).catch(e => { if (!/closed|cancel|invalid|No resource/i.test(e.message)) throw e; });
+      }
       return route.fulfill(response);
     }
     if (request.method() !== "GET" || url.pathname.startsWith("/api/")) return route.abort();
@@ -63,7 +69,8 @@ async function run(browser) {
   if (installed) await page.evaluate(() => window.ConsoleAI.activate());
   const input = page.locator("#aiPrompt"), send = page.locator("#aiSend"), image = page.locator("#aiImage");
   const last = page.locator("#aiLog article.assistant").last();
-  const ready = () => page.waitForFunction(() => !document.getElementById("aiPrompt").disabled);
+  const ready = () => page.waitForFunction(() => !document.getElementById("aiPrompt").disabled &&
+    !document.getElementById("aiAttach").disabled && !document.querySelector("#aiLog .ai-thinking"));
   async function language(zh) {
     if (await page.evaluate(() => document.documentElement.lang.startsWith("zh")) === zh) return;
     if (installed) await page.locator("#languageToggle").click();
@@ -401,11 +408,48 @@ async function run(browser) {
   assert.match(await page.locator("#aiWebHint").innerText(), /移除附件/);
   await web.click();
   reply = "All three";
+  hold = true;
   await send.click();
+  const thinking = page.locator("#aiLog .ai-thinking");
+  await thinking.waitFor();
+  assert.equal(await input.inputValue(), "");
+  assert.equal(await input.isEnabled(), true);
+  assert.equal(await page.locator("#aiFiles .ai-file").count(), 0);
+  assert.equal(await page.locator("#aiLog .user .ai-file").count(), 3);
+  assert.match(await page.locator("#aiLog .user").innerText(), /请对比这三张图/);
+  assert.match(await thinking.innerText(), /正在思考/);
+  await capture("thinking");
+  const active = page.locator("#aiThreads [aria-current=true]");
+  await active.click({ button: "right" });
+  assert.equal(await page.locator("#aiThreadRemove").isDisabled(), true);
+  await page.keyboard.press("Escape");
+  const next = "好的，按刚才讨论的方案画出来吧。";
+  await input.fill(next);
+  await input.press("Control+Enter");
+  assert.equal(await send.isDisabled(), true);
+  await page.waitForFunction(() => document.getElementById("aiDraft").textContent === "草稿已保存");
+  await page.locator("#aiThreads button").filter({ hasText: "SVG" }).click();
+  await ready();
+  assert.equal(await thinking.count(), 0);
+  await page.locator("#aiThreads button").filter({ hasText: "请对比这三张图" }).click();
+  await thinking.waitFor();
+  assert.equal(await page.locator("#aiLog .user").count(), 1);
+  assert.equal(await input.inputValue(), next);
+  assert.equal(calls.length, 8);
+  await page.reload();
+  await page.waitForFunction(() => window.ConsoleAI);
+  if (installed) await page.evaluate(() => window.ConsoleAI.activate());
+  await thinking.waitFor();
+  await language(true);
+  assert.equal(await input.inputValue(), next);
+  assert.equal(await page.locator("#aiLog .user").count(), 1);
+  assert.equal(await page.locator("#aiLog .user .ai-file").count(), 3);
+  hold = false; resume();
   await ready();
   assert.equal(calls[7].payload.input[0].content.filter(p => p.type === "input_image").length, 3);
   assert.equal(await last.locator("p").textContent(), reply);
-  await input.fill("好的，按刚才讨论的方案画出来吧。");
+  assert.equal(await input.inputValue(), next);
+  assert.equal(await page.locator("#aiLog .user").count(), 1);
   reply = "fixture-image";
   await input.press("Control+Enter");
   await ready();
@@ -463,8 +507,61 @@ async function run(browser) {
   assert.equal(await web.getAttribute("aria-pressed"), "false");
   await input.fill("");
   assert.equal(calls.length, 10);
+  const other = page.locator("#aiThreads button").filter({ hasText: "SVG" });
+  const threadRemove = page.locator("#aiThreadRemove");
+  await input.fill("Keep this draft");
+  await other.click({ button: "right" });
+  assert.equal(await threadRemove.innerText(), "Delete chat");
+  await capture("thread-menu");
+  await threadRemove.click();
+  assert.match(await page.locator("#aiQuestionTarget").innerText(), /SVG/);
+  await page.locator("#aiDismiss").click();
+  await page.locator("#aiQuestion").waitFor({ state: "hidden" });
+  assert.equal(await other.count(), 1);
+  await language(true);
+  await other.click({ button: "right" });
+  assert.equal(await threadRemove.innerText(), "删除对话");
+  await threadRemove.click();
+  await page.locator("#aiAccept").click();
+  await other.waitFor({ state: "detached" });
+  await ready();
+  assert.equal(await input.inputValue(), "Keep this draft");
+  assert.equal(await links.count(), 2);
+  await language(false);
+  hold = true; fail = true; resume = null;
+  await input.fill("Create a picture");
+  await image.click();
+  await thinking.waitFor();
+  assert.match(await thinking.innerText(), /creating your picture/);
+  await input.fill("My next draft");
+  await page.waitForFunction(() => document.getElementById("aiDraft").textContent === "Draft saved");
+  hold = false; resume();
+  await ready();
+  assert.equal(await input.inputValue(), "My next draft");
+  assert.match(await page.locator("#aiLog .user").last().innerText(), /Create a picture/);
+  assert.equal(await page.locator("#aiNotice.is-error").count(), 1);
+  assert.equal(calls.length, 11);
+  fail = false;
+  hold = true; resume = null; reply = "A successful reply";
+  await send.click();
+  await thinking.waitFor();
+  for (let i = 0; !resume && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(typeof resume, "function");
+  await input.fill("Draft typed just before the reply");
+  hold = false; resume();
+  await ready();
+  assert.equal(await input.inputValue(), "Draft typed just before the reply");
+  assert.match(await last.innerText(), /A successful reply/);
+  assert.equal(calls.length, 12);
+  await active.click({ button: "right" });
+  await threadRemove.click();
+  await page.locator("#aiAccept").click();
+  await page.waitForFunction(() => !document.getElementById("aiLog").childElementCount);
+  await ready();
+  assert.equal(await input.inputValue(), "");
+  assert.equal(await page.locator("#aiThreads button").count(), 1);
   assert.deepEqual(errors, []);
-  console.log("PASS", installed ? "installed" : "source", "API balance, units, persistence, on-demand quota, English, Chinese, dialogs, SVG, PNG, clipboard, downloads, thread isolation, drafts, models, upload, drag/drop, paste, preview, edits, code, web search, citations", sha);
+  console.log("PASS", installed ? "installed" : "source", "API balance, units, persistence, on-demand quota, English, Chinese, dialogs, SVG, PNG, clipboard, downloads, thread isolation, drafts, models, upload, drag/drop, paste, preview, edits, code, web search, citations, right-click deletion, immediate send, draft during reply, reload", sha);
 }
 chromium.launch({ channel: "msedge", headless: true }).then(async browser => {
   try { await run(browser); } finally { await browser.close(); }

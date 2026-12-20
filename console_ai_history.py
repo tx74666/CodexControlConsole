@@ -71,6 +71,9 @@ def _database(adapter, write):
             id TEXT PRIMARY KEY, chat TEXT NOT NULL, seq INTEGER NOT NULL,
             name BLOB NOT NULL, size INTEGER NOT NULL, content BLOB NOT NULL)""")
         db.execute("CREATE INDEX IF NOT EXISTS api_file_order ON api_chat_files(chat,seq)")
+        # Keep the submitted prompt separate from the next, unsent draft.
+        db.execute("""CREATE TABLE IF NOT EXISTS api_chat_outgoing (
+            chat TEXT PRIMARY KEY, base INTEGER NOT NULL, prompt BLOB NOT NULL)""")
         yield db
 
 
@@ -119,9 +122,15 @@ def _view(db, owner, running, chat_id, public, *, create=False, activate=True):
     row = _get(db, owner, chat_id)
     if activate:
         db.execute("UPDATE api_chats SET opened=? WHERE id=?", (now, chat_id))
+    outgoing = db.execute("SELECT prompt FROM api_chat_outgoing WHERE chat=?", (chat_id,)).fetchone()
+    prompt = _open(outgoing["prompt"]) if outgoing else ""
+    draft = _open(row["draft"])
+    # An interrupted process cannot resume a paid request. Recover its text.
+    if prompt and chat_id not in running and not draft:
+        draft, prompt = prompt, ""
     chats = db.execute("SELECT * FROM api_chats WHERE owner=? ORDER BY updated DESC,opened DESC", (owner,))
     return {"chats": [_summary(item, running) for item in chats],
-            "current": _summary(row, running), "draft": _open(row["draft"]),
+            "current": _summary(row, running), "draft": draft, "outgoing": prompt,
             "files": files.items(db, chat_id), **_page(db, chat_id)}
 
 
@@ -173,9 +182,10 @@ def _prepare(db, owner, public, action, body, running, validate):
         if not image or not image["png"]:
             _conflict()
         return {"png": base64.b64encode(_dpapi(image["png"], decrypt=True)).decode("ascii")}
-    if chat_id in running:
+    if chat_id in running and action != "chat-draft":
         _conflict()
     if action == "chat-delete":
+        db.execute("DELETE FROM api_chat_outgoing WHERE chat=?", (chat_id,))
         db.execute("DELETE FROM api_chat_files WHERE chat=?", (chat_id,))
         db.execute("DELETE FROM api_chat_turns WHERE chat=?", (chat_id,))
         db.execute("DELETE FROM api_chats WHERE id=?", (chat_id,))
@@ -189,7 +199,11 @@ def _prepare(db, owner, public, action, body, running, validate):
             _conflict()
     elif action == "chat-draft":
         draft = _text(body["draft"], 24000)
-        db.execute("UPDATE api_chats SET draft=?,last_error='',pending='' WHERE id=?", (_seal(draft), chat_id))
+        if chat_id in running:
+            db.execute("UPDATE api_chats SET draft=? WHERE id=?", (_seal(draft), chat_id))
+        else:
+            db.execute("DELETE FROM api_chat_outgoing WHERE chat=?", (chat_id,))
+            db.execute("UPDATE api_chats SET draft=?,last_error='',pending='' WHERE id=?", (_seal(draft), chat_id))
     elif action == "chat-rename":
         title = _text(body["title"], 100, empty=False).strip()
         db.execute("UPDATE api_chats SET title=? WHERE id=?", (_seal(title), chat_id))
@@ -215,8 +229,10 @@ def _prepare(db, owner, public, action, body, running, validate):
         else:
             payload = _context(db, chat_id, prompt)
         title = row["title"] or _seal(" ".join(prompt.split())[:48])
-        db.execute("""UPDATE api_chats SET draft=?,title=?,pending=?,last_error='',
-                      updated=?,version=version+1 WHERE id=?""", (_seal(prompt), title, kind, now, chat_id))
+        db.execute("INSERT OR REPLACE INTO api_chat_outgoing(chat,base,prompt) VALUES(?,?,?)",
+                   (chat_id, row["version"], _seal(prompt)))
+        db.execute("""UPDATE api_chats SET draft=X'',title=?,pending=?,last_error='',
+                      updated=?,version=version+1 WHERE id=?""", (title, kind, now, chat_id))
         return options, payload
     db.execute("UPDATE api_chats SET updated=?,version=version+1 WHERE id=?", (now, chat_id))
     summary = _summary(_get(db, owner, chat_id), running)
@@ -234,16 +250,27 @@ def _finish(adapter, owner, body, reply, receipt, failure):
             png = _dpapi(base64.b64decode(record.pop("png"), validate=True))
         payload = _seal(json.dumps({"prompt": body["prompt"].strip(), "reply": record}, ensure_ascii=False))
     with adapter._lock, _database(adapter, True) as db:
-        row = _get(db, owner, chat_id, body["version"] + 1)
+        row = _get(db, owner, chat_id)
+        outgoing = db.execute("SELECT prompt FROM api_chat_outgoing WHERE chat=? AND base=?",
+                              (chat_id, body["version"])).fetchone()
+        if not outgoing or row["pending"] != body["kind"]:
+            _conflict()
         now = time.time_ns() // 1000000
         if reply:
             seq = db.execute("INSERT INTO api_chat_turns(chat,created,payload,png) VALUES(?,?,?,?)",
                              (chat_id, now, payload, png)).lastrowid
             db.execute("UPDATE api_chat_files SET seq=? WHERE chat=? AND seq=0", (seq, chat_id))
+        # Only draft saves can advance the version during a call. A failed
+        # prompt must never overwrite text already entered for the next turn.
+        draft = row["draft"]
+        if reply or not draft:
+            db.execute("DELETE FROM api_chat_outgoing WHERE chat=?", (chat_id,))
+            if not reply:
+                draft = outgoing["prompt"]
         cost = receipt.get("cost")
         db.execute("""UPDATE api_chats SET version=version+1,updated=?,pending='',last_error=?,
                       draft=?,spent=spent+?,unpriced=unpriced+? WHERE id=?""",
-                   (now, failure, b"" if reply else row["draft"], cost or 0,
+                   (now, failure, draft, cost or 0,
                     int("cost" in receipt and cost is None), chat_id))
         return _summary(_get(db, owner, chat_id), set())
 

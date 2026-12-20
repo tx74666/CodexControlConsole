@@ -25,6 +25,15 @@ def run(directory):
             return {"data": [{"id": "gpt-6.3-astra"}, {"id": "gpt-5.4-mini"}]}
         payload = json.loads(body)
         sent.append({"route": route, "payload": payload})
+        if request.get("hold"):
+            # While a synthetic provider is thinking, service draft writes
+            # and chat navigation against the very same in-flight request.
+            emit({"held": True})
+            for line in sys.stdin:
+                other = json.loads(line)
+                if other["action"] == "resume":
+                    break
+                respond(other)
         if request.get("fail"):
             raise WorkflowModelError("ai_image_invalid", "fixture", 502)
         if route in ("images/generations", "images/edits"):
@@ -54,19 +63,25 @@ def run(directory):
         return {"output": [{"type": "message", "content": [{"type": "output_text", "text": request["reply"]}]}],
                 "usage": {"input_tokens": 100, "output_tokens": 200}}
 
+    def emit(response):
+        print(json.dumps({"requests": sent, **response}), flush=True)
+        sent.clear()
+
+    def respond(message):
+        try:
+            result = desktop_ai(adapter, message["action"], message["body"])
+            response = {"status": 200, "json": result}
+        except WorkflowModelError as exc:
+            response = {"status": exc.status, "json": {"code": exc.code}}
+        emit(response)
+
     with patch.object(adapter, "_request", side_effect=provider):
         key = {"revision": "", "key": "isolated-fixture-only"}
         desktop_ai(adapter, "catalog", key)
         desktop_ai(adapter, "save", {**key, "model": "gpt-6.3-astra", "effort": "", "limit": 4096})
         for line in sys.stdin:
             request = json.loads(line)
-            sent.clear()
-            try:
-                result = desktop_ai(adapter, request["action"], request["body"])
-                response = {"status": 200, "json": result}
-            except WorkflowModelError as exc:
-                response = {"status": exc.status, "json": {"code": exc.code}}
-            print(json.dumps({"requests": sent, **response}), flush=True)
+            respond(request)
 
 
 if __name__ == "__main__":
