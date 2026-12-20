@@ -9301,6 +9301,11 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView .ai-actions { flex-wrap: wrap; }
 #consoleAiView .ai-actions > .ai-row { flex-wrap: wrap; }
 #consoleAiView .ai-actions > .ai-row:last-child { margin-inline-start: auto; }
+#consoleAiView #aiWeb { display: inline-flex; align-items: center; gap: 6px; }
+#consoleAiView #aiWeb[aria-pressed=true] { color: var(--status-success); background: color-mix(in srgb, var(--green) 12%, var(--panel)); border-color: var(--line-strong); }
+#consoleAiView #aiWebHint { color: var(--status-success); }
+#consoleAiView .ai-citation { display: inline-block; max-width: 100%; margin-inline: 4px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-bg); font-weight: 600; overflow-wrap: anywhere; }
+#consoleAiView [data-label=noSources] { display: block; color: var(--status-warning); font-size: 12px; margin-top: 8px; }
 #consoleAiView #aiToolLabel:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; cursor: pointer; }
 #consoleAiView #aiTool { width: 15px; height: 15px; min-height: 0; margin: 0; padding: 0; accent-color: var(--green); cursor: pointer; }
 #aiFiles:not(:empty) ~ .ai-row #aiFileHint { color: var(--status-success); }

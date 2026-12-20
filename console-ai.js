@@ -9,6 +9,14 @@
     showPct: ["点击显示剩余百分比", "Click to show percentage remaining"],
     setupFunds: ["校准", "Set balance"],
     sendingHelp: ["发送与计费说明", "Sending & API costs"],
+    web: ["联网搜索", "Web search"], searchSend: ["搜索", "Search"],
+    searching: ["正在搜索公开网页…", "Searching the web…"],
+    searched: ["已联网搜索", "Searched the web"],
+    webScope: ["仅本次联网，仅使用输入框里的文字。搜索服务可能收到查询内容，按用量计费。", "This search uses only the current message. Search providers may receive queries. Usage charges apply."],
+    noSources: ["搜索已完成，接口未提供可点击的来源。", "Search completed without linked sources."],
+    ai_web_incomplete: ["未确认联网搜索完成。请先核对用量，未自动重发。", "Web search was not confirmed. Check usage before retrying. No automatic retry."],
+    ai_web_unsupported: ["当前模型或项目不支持此搜索请求。可更换模型或关闭联网搜索。", "This model or project could not run the search. Change models or turn off web search."],
+    ai_web_files: ["联网搜索只用当前文字。请移除附件，或关闭联网搜索后分析附件。", "Web search is text only. Remove files or turn off web search to analyze them."],
     start: ["校准余额", "Starting balance"], spent: ["本机已用", "Local spend"], left: ["预计剩余", "Est. remaining"],
     amount: ["平台当前余额（美元）", "Platform balance (USD)"], date: ["下次核对日期（可选）", "Review date (optional)"],
     apply: ["确认校准", "Confirm balance"], back: ["取消", "Cancel"],
@@ -48,7 +56,7 @@
     imagesReady: ["张图片已添加", "images attached"], imageReady: ["张图片已添加", "image attached"],
     readImages: ["点「发送」可一起分析", "Choose Send to analyze together"],
     uploadCount: ["正在保存第", "Saving file"],
-    imageTool: ["允许对话生图", "Allow image generation"],
+    imageTool: ["按需生图", "Images on request"],
     autoScope: ["「发送」可根据对话生图，每次最多一张。启用工具会增加输入用量，图片另计费。", "Send can generate one image on request. Enabling the tool adds input tokens. Image charges apply."],
     fileHint: ["可拖放文件或粘贴截图 · 最多 8 个，单个 12 MB，合计 20 MB", "Drop files or paste screenshots · 8 files, 12 MB each, 20 MB total"],
     chat_file_limit: ["最多 8 个附件，单个不超过 12 MB，合计不超过 20 MB。", "Up to 8 files, 12 MB each and 20 MB total."],
@@ -277,6 +285,11 @@
         <div class="ai-row ai-actions">
           <div class="ai-row">
             <button type="button" class="ghost-button" id="aiAttach"><span aria-hidden="true">＋ </span><span data-label="attach"></span></button>
+            <button type="button" class="ghost-button" id="aiWeb" aria-pressed="false" aria-describedby="aiWebHint">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4">
+                <circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.5" ry="8"/><path d="M2 10h16"/>
+              </svg><span data-label="web"></span>
+            </button>
             <select id="aiTemplates">
               <option value="" data-label="template"></option><option value="summarize" data-label="summarize"></option>
               <option value="compare" data-label="compare"></option><option value="analyze" data-label="analyze"></option>
@@ -294,6 +307,7 @@
           <span class="ai-note" id="aiDraft" role="status"></span>
           <button type="button" id="aiHelp" aria-expanded="false" aria-controls="aiHelpText" data-label="sendingHelp"></button>
         </div>
+        <div class="ai-note" id="aiWebHint" hidden></div>
         <div class="ai-note" id="aiReferenceHint" data-label="chat_reference" hidden></div>
         <div class="ai-note" id="aiHelpText" hidden>
           <div data-label="history"></div><div id="aiToolInfo"></div><div id="aiImageInfo"></div><div data-label="cost"></div>
@@ -515,6 +529,20 @@
   const changed = () => Boolean(config && (el.Key.value || options().model !== el.Model.value ||
     options().limit !== Number(el.Limit.value) || options().effort !== el.Effort.value));
   const waiting = () => pending.get(current?.id) || current?.busy;
+  let webChoice = null;
+  function useWeb() {
+    if (waiting()) return waiting() === "web";
+    if (webChoice !== null) return webChoice;
+    const prompt = el.Prompt.value.trim();
+    return /^(?:(?:请|請|帮我|幫我|麻烦|麻煩|你)\s*){0,4}(?:联网|聯網|上网|上網|在网上|在網上|網路|网络)\s*(?:查|搜)/.test(prompt) ||
+      /^(?:please\s+)?(?:search (?:the web|online|the internet)|look up online|web search)\b/i.test(prompt);
+  }
+  el.Web.onclick = () => {
+    webChoice = !useWeb();
+    if (["chooseImage", "chooseEdit", "ai_web_unsupported"].includes(notice)) { notice = ""; error = false; }
+    render();
+    el.Prompt.focus({ preventScroll: true });
+  };
   const useImageTool = () => current?.imageTool && el.Tool.checked;
   try { el.Tool.checked = localStorage.getItem("console.ai.imageTool") !== "off"; } catch {}
   el.Tool.onchange = () => {
@@ -540,7 +568,7 @@
       button.title = title;
       name.textContent = title;
       const details = document.createElement("span"), state = pending.get(chat.id) || chat.busy;
-      const status = state ? t(state === "image" ? "generating" : "sending") : chat.hasDraft ? t("draft") : "";
+      const status = state ? t(state === "web" ? "searching" : state === "image" ? "generating" : "sending") : chat.hasDraft ? t("draft") : "";
       details.textContent = [status, chat.model, costSummary(chat)].filter(Boolean).join(" · ");
       button.append(name, details);
       button.onclick = () => { if (current?.id !== chat.id) navigate("open", { id: chat.id }); };
@@ -583,22 +611,27 @@
     el.Delete.disabled = el.Rename.disabled = blocked || dirty;
     el.Older.disabled = locked;
     el.Prompt.disabled = el.Attach.disabled = el.Templates.disabled = blocked;
-    el.ToolLabel.hidden = !current?.imageTool;
+    const web = useWeb();
+    el.Web.disabled = blocked || dirty;
+    el.Web.setAttribute("aria-pressed", String(web));
+    el.WebHint.hidden = !web;
+    el.WebHint.textContent = t(files.length ? "ai_web_files" : "webScope");
+    el.ToolLabel.hidden = web || !current?.imageTool;
     el.Tool.disabled = blocked || dirty;
-    el.ToolInfo.textContent = useImageTool() ? t("autoScope") : "";
+    el.ToolInfo.textContent = !web && useImageTool() ? t("autoScope") : "";
     const pictures = files.filter(f => f.mime.startsWith("image/")).length;
     el.FileHint.textContent = pictures
       ? pictures + " " + t(pictures === 1 ? "imageReady" : "imagesReady") + " · " + t("readImages")
       : t("fileHint");
-    el.Send.disabled = blocked || dirty || !(el.Prompt.value.trim() || files.length);
+    el.Send.disabled = blocked || dirty || (web && !!files.length) || !(el.Prompt.value.trim() || files.length);
     const compatible = files.every(file => ["image/jpeg", "image/png", "image/webp"].includes(file.mime));
-    el.Image.disabled = blocked || dirty || !compatible || !el.Prompt.value.trim();
+    el.Image.disabled = web || blocked || dirty || !compatible || !el.Prompt.value.trim();
     el.Image.textContent = t(files.length ? "editImage" : "image");
-    el.Send.textContent = t(notice === "chooseImage" || notice === "chooseEdit" ? "textOnly" : "send");
-    const preferImage = sending === "image" || (!useImageTool() && compatible && looksLikeImage(el.Prompt.value.trim()));
+    el.Send.textContent = t(web ? "searchSend" : notice === "chooseImage" || notice === "chooseEdit" ? "textOnly" : "send");
+    const preferImage = !web && (sending === "image" || (!useImageTool() && compatible && looksLikeImage(el.Prompt.value.trim())));
     el.Image.classList.toggle("primary-action", preferImage);
     el.Send.classList.toggle("primary-action", !preferImage);
-    el.ReferenceHint.hidden = compatible;
+    el.ReferenceHint.hidden = compatible || web;
     el.ImageInfo.textContent = !connected || !compatible ? ""
       : config.imageModel + " · " + t(files.length ? "editScope" : "imageScope");
     el.Image.setAttribute("aria-describedby", compatible ? "aiImageInfo" : "aiReferenceHint");
@@ -611,7 +644,7 @@
     el.Reload.hidden = !error || !connected;
     el.Reload.textContent = t(notice === "draftFailed" ? "saveAgain" : "reload");
     el.Notice.classList.toggle("is-error", error);
-    el.Notice.textContent = notice ? t(notice) : sending ? t(sending === "image" ? "generating" : "sending")
+    el.Notice.textContent = notice ? t(notice) : sending ? t(sending === "web" ? "searching" : sending === "image" ? "generating" : "sending")
       : dirty && connected ? t("pending") : "";
     if (notice === "chat_file_type" && rejectedNames) el.Notice.append(" " + t("fileError") + " · " + rejectedNames);
     if (batch && notice === "attaching") el.Notice.textContent = t("uploadCount") + " " + (batch.index + 1) + " / " + batch.queue.length;
@@ -799,6 +832,41 @@
     flushCode();
     return body;
   }
+  function webReply(result) {
+    // API offsets count Unicode code points rather than JS UTF-16 code units.
+    const text = Array.from(result.text.replace(/\u0001/g, " "));
+    const sources = [], chunks = [];
+    let cursor = 0;
+    const notes = [...result.citations].sort((a, b) => a.end - b.end);
+    for (const { start, end, url, title } of notes) {
+      let link;
+      try { link = new URL(url); } catch { continue; }
+      if (!["http:", "https:"].includes(link.protocol) || link.username || link.password) continue;
+      const span = text.slice(start, end).join("").trim();
+      // Replace a citation marker only. An annotation may cover the actual claim.
+      const marker = /^(?:\uE200cite[^\uE201]*\uE201|\[\d+\]|\(?\[[^\]\n]*\]\(https?:\/\/[^\n]+\)\)?)$/u.test(span);
+      chunks.push(text.slice(cursor, Math.max(cursor, marker ? start : end)).join(""));
+      cursor = Math.max(cursor, end);
+      const anchor = document.createElement("a");
+      anchor.href = link.href;
+      anchor.className = "ai-citation";
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+      anchor.textContent = (sources.length + 1) + " · " + link.hostname.replace(/^www\./, "");
+      anchor.title = title || link.href;
+      chunks.push("\u0001" + sources.length + "\u0001");
+      sources.push(anchor);
+    }
+    chunks.push(text.slice(cursor).join(""));
+    const body = formatReply(chunks.join(""));
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) if (walker.currentNode.data.includes("\u0001")) nodes.push(walker.currentNode);
+    for (const node of nodes) node.replaceWith(...node.data.split(/\u0001(\d+)\u0001/).map(
+      (part, index) => index % 2 ? sources[Number(part)] : part));
+    if (!sources.length) body.append(label("span", "noSources"));
+    return body;
+  }
   function append(role, body, result, original, target = el.Log) {
     const item = document.createElement("article"), head = document.createElement("div");
     item.className = "ai-message " + role;
@@ -814,6 +882,7 @@
     else {
       const { input_tokens: input, output_tokens: output } = result.usage;
       meta.textContent = [result.model, result.imageModel].filter(Boolean).join(" · ");
+      if (result.searched) meta.append(" · ", label("span", "searched"));
       if (Number.isInteger(input) && Number.isInteger(output)) {
         const counter = name => Object.assign(document.createElement("span"), { textContent: t(name) });
         const left = counter("input"), right = counter("output");
@@ -1085,9 +1154,10 @@
         if (holder.closest("article") === el.Log.lastChild) el.Body.scrollTop = el.Body.scrollHeight;
       });
     } else {
-      const body = formatReply(result.text);
-      append("assistant", body, result, result.text, target);
-      if (result.text.includes("<svg")) lazy(body, async () => {
+      const body = result.searched ? webReply(result) : formatReply(result.text);
+      const links = result.searched ? [...new Set(result.citations.map(c => c.url))] : [];
+      append("assistant", body, result, [result.text, ...links].join("\n"), target);
+      if (!result.searched && result.text.includes("<svg")) lazy(body, async () => {
         const preview = await previewSvg(result.text).catch(() => null);
         if (!preview) return;
         if (!body.isConnected) { revoke(preview); return; }
@@ -1110,6 +1180,7 @@
   }
   function show(view) {
     clearChat();
+    webChoice = null;
     current = view?.current;
     chats = view?.chats || [];
     savedDraft = el.Prompt.value = view?.draft || "";
@@ -1157,7 +1228,8 @@
   async function send(kind) {
     if (el.Send.disabled || (kind === "image" && el.Image.disabled)) return;
     const prompt = el.Prompt.value.trim() || t("describe");
-    if (kind === "send" && useImageTool()) kind = "auto";
+    if (kind === "send" && useWeb()) kind = "web";
+    else if (kind === "send" && useImageTool()) kind = "auto";
     const imageChoice = files.length ? "chooseEdit" : "chooseImage";
     if (kind === "send" && !el.Image.disabled && notice !== imageChoice && looksLikeImage(prompt)) {
       notice = imageChoice; error = false; render(); return;
@@ -1184,6 +1256,7 @@
       busy = "refresh"; render();
       try {
         show(await chatPost("read", { id }));
+        if (problem && kind === "web") webChoice = true;
         if (problem) report(problem, "uncertain");
         if (result?.recorded === false) report(new Error("lost"));
       } catch (e) { report(e, "uncertain"); }

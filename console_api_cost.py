@@ -77,10 +77,20 @@ def estimate_nano(result, requested):
         image_cost = _image_estimate(IMAGE_MODEL, tools.get("image_gen") if isinstance(tools, dict) else None)
         if image_cost is None:
             return None
+    # Search content is billed as input. The service meters tool calls separately.
+    # https://developers.openai.com/api/docs/pricing (standard web search)
+    search_cost = 0
+    if isinstance(output_items, list) and any(
+            isinstance(item, dict) and item.get("type") == "web_search_call" for item in output_items):
+        web = tools.get("web_search") if isinstance(tools, dict) else None
+        calls = web.get("num_requests") if isinstance(web, dict) else None
+        if type(calls) is not int or not 0 < calls <= 100 or model.startswith(("gpt-4o-mini", "gpt-4.1-mini")):
+            return None
+        search_cost = 10_000_000 * calls
     # Cache reads and the two write lifetimes do not overlap. Reasoning is
     # already in output_tokens. See /api/docs/guides/prompt-caching.
     ordinary, cached, generated = rates
-    return image_cost + (tokens - hits - total) * ordinary + hits * cached + output * generated + (
+    return search_cost + image_cost + (tokens - hits - total) * ordinary + hits * cached + output * generated + (
         (short * 5 + long * 10) * ordinary // 4)
 
 

@@ -622,6 +622,55 @@ class AdapterChecks(unittest.TestCase):
             self.error("ai_image_invalid", lambda: change("send", kind="auto", prompt="invalid"))
             self.assertEqual(send.call_count, 2)
 
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_web_search_is_explicit_isolated_and_cited(self):
+        from unittest.mock import patch
+        from console_ai import desktop_ai
+        from console_api_cost import estimate_nano
+        adapter = WorkflowModels(self.directory)
+        model = "gpt-6.3-astra"
+        with patch.object(adapter, "_request", return_value={"data": [{"id": model}]}) as send:
+            setup = {"key": TOKEN, "revision": ""}
+            desktop_ai(adapter, "catalog", setup)
+            state = desktop_ai(adapter, "save", {**setup, "model": model, "limit": 4096, "effort": ""})
+            def chat(action, **args):
+                return desktop_ai(adapter, "chat-" + action, {"revision": state["revision"], **args})
+            def change(action, **args):
+                return chat(action, id=row["id"], version=row["version"], **args)
+            row = chat("new")["current"]
+            row = change("attach", name="private.txt", data=base64.b64encode(b"not for search").decode())["current"]
+            send.reset_mock()
+            self.error("ai_web_files", lambda: change("send", kind="web", prompt="web"))
+            send.assert_not_called()
+            message = {"type": "output_text", "text": "private answer"}
+            send.return_value = {"output": [{"type": "message", "content": [message]}]}
+            row = change("send", kind="send", prompt="private prompt")["current"]
+            self.assertNotIn("tools", json.loads(send.call_args.args[3]))
+            urls = ["https://github.com/owner/repo", "javascript:bad", "https://user@invalid.test",
+                    "https://invalid.test/" + TOKEN, "file:///c:/hidden", "data:text/html,unsafe"]
+            notes = [{"type": "url_citation", "url": url, "title": TOKEN, "start_index": 0, "end_index": 3}
+                     for url in urls]
+            web = {"output": [{"type": "web_search_call", "status": "completed"},
+                              {"type": "message", "content": [{"type": "output_text", "text": "Head"},
+                               {"type": "output_text", "text": "Web", "annotations": notes}]}],
+                   "usage": {"input_tokens": 100, "output_tokens": 50},
+                   "tool_usage": {"web_search": {"num_requests": 2}}}
+            send.return_value = web
+            row = change("send", kind="web", prompt="public info")["current"]
+            req = json.loads(send.call_args.args[3])
+            self.assertEqual(req["input"], [{"role": "user", "content": "public info"}])
+            self.assertEqual(req["tools"], [{"type": "web_search"}])
+            self.assertEqual(req["max_tool_calls"], 3)
+            self.assertEqual(row["spentNano"], 22800000)
+            self.assertIsNone(estimate_nano({**web, "tool_usage": {}}, model))
+            reply = chat("read", id=row["id"])["turns"][-1]["reply"]
+            self.assertTrue(reply["searched"])
+            self.assertEqual(reply["citations"], [{"start": 5, "end": 8, "url": urls[0], "title": ""}])
+            web["output"][0]["status"] = "failed"
+            self.error("ai_web_incomplete", lambda: change("send", kind="web", prompt="retain"))
+            self.assertEqual(chat("read", id=row["id"])["draft"], "retain")
+            self.assertEqual(send.call_count, 3)
+
     def test_desktop_api_safe_failure_categories(self):
         from unittest.mock import patch
         from urllib.error import HTTPError

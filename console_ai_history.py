@@ -199,13 +199,21 @@ def _prepare(db, owner, public, action, body, running, validate):
     elif action == "chat-send":
         kind = body["kind"]
         options = json.loads(row["options"])
-        if kind not in ("send", "auto", "image"):
+        if kind not in ("send", "auto", "image", "web"):
             _error("invalid_input", "消息类型无效。")
         if kind == "auto" and not _supports_images(options["model"]):
             _error("ai_tool_unsupported", "当前对话模型不支持对话生图。")
         prompt = _text(body["prompt"], 24000, empty=False).strip()
-        payload = _context(db, chat_id, prompt) if kind != "image" else {
-            "prompt": prompt, "images": files.parts(db, chat_id, files.items(db, chat_id), editing=True)}
+        if kind == "web":
+            # Never expose a previous prompt, reply or attachment to web search.
+            # Reject current files instead of marking unsent files as submitted.
+            if files.items(db, chat_id):
+                _error("ai_web_files", "联网搜索仅使用本次输入的文字。")
+            payload = {"messages": [{"role": "user", "content": prompt}]}
+        elif kind == "image":
+            payload = {"prompt": prompt, "images": files.parts(db, chat_id, files.items(db, chat_id), editing=True)}
+        else:
+            payload = _context(db, chat_id, prompt)
         title = row["title"] or _seal(" ".join(prompt.split())[:48])
         db.execute("""UPDATE api_chats SET draft=?,title=?,pending=?,last_error='',
                       updated=?,version=version+1 WHERE id=?""", (_seal(prompt), title, kind, now, chat_id))

@@ -31,6 +31,20 @@ def run(directory):
             return {"data": [{"b64_json": png}], "usage": {"input_tokens": 12, "output_tokens": 100,
                     "input_tokens_details": {"text_tokens": 12, "image_tokens": 0}}}
         assert route == "responses"
+        if payload.get("tools") == [{"type": "web_search"}]:
+            first = "🧭 **公开仓库**的版本记录可查看发布页。"
+            marker = "([GitHub](https://github.com/tx74666/CodexControlConsole/releases))"
+            text = first + marker + "\n也可查看代码。"
+            notes = [{"type": "url_citation", "start_index": len(first), "end_index": len(first+marker),
+                      "url": "https://github.com/tx74666/CodexControlConsole/releases", "title": "Releases"},
+                     {"type": "url_citation", "start_index": len(first+marker)+1, "end_index": len(text),
+                      "url": "https://github.com/tx74666/CodexControlConsole", "title": "Repository"},
+                     {"type": "url_citation", "url": "javascript:alert(1)", "title": "unsafe"}]
+            return {"output": [{"type": "web_search_call", "status": "completed"},
+                               {"type": "message", "content": [{"type": "output_text", "text": text,
+                                                                "annotations": notes}]}],
+                    "usage": {"input_tokens": 100, "output_tokens": 50},
+                    "tool_usage": {"web_search": {"num_requests": 1}}}
         if request["reply"] == "fixture-image" and payload.get("tools"):
             return {"output": [{"type": "image_generation_call", "status": "completed", "result": png},
                                {"type": "message", "content": [{"type": "output_text", "text": "A new image"}]}],
