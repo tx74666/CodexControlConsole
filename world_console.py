@@ -62,6 +62,7 @@ from document_library import DocumentLibraryService, current_memory
 from dev_room import DevRoomService, DevRoomConflict, MAX_REQUEST_BYTES as MAX_DEV_ROOM_REQUEST_BYTES
 from dev_room_sync import DevRoomSyncService, DevRoomSyncConflict
 from dev_room_http import dev_room_get, dev_room_post
+from lobby_journal import journal as lobby_journal, JournalConflict
 from developer_space import DeveloperSpace
 from resource_library import ResourceLibraryService, ResourceLibraryError, ResourceLibraryConflict
 from resource_preview import ResourcePreviewError
@@ -577,6 +578,7 @@ WORKFLOW_SERVICE.codex_work = CodexWorkController(SUBSCRIPTION_BROKER, WORKFLOW_
     version=APP_VERSION, executable=find_codex_work_cli())
 IMAGE_MANAGER_NOTION = ImageManagerNotion(IMAGE_MANAGER, CACHE_DIR / "image-manager-notion-private",
     executable=find_codex_work_cli())
+WORKFLOW_MODELS.desktop_notion_executable = IMAGE_MANAGER_NOTION.executable
 
 
 def refresh_discovered_images(payload):
@@ -928,6 +930,8 @@ CONSOLE_REPOSITORY_CATALOG = RepositoryCatalogCache(
 )
 if CONSOLE_REPOSITORY_PUBLISH.allowed:
     WORKFLOW_MODELS.desktop_repository_list = lambda: CONSOLE_REPOSITORY_PUBLISH._settings()["repositories"]
+    WORKFLOW_MODELS.desktop_github_executable = IMAGE_MANAGER_NOTION.executable
+    WORKFLOW_MODELS.desktop_console_version = APP_VERSION
 WORLD_UPDATE = WorldUpdateService(
     APP_DIR,
     USER_DATA_DIR,
@@ -1771,6 +1775,26 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             return False
         return True
 
+    def handle_journal(self, action, query):
+        if not self.require_local_request() or not self.require_trusted_post_context():
+            return
+        try:
+            if query:
+                raise ValueError("手记地址无效。")
+            data = None if action == "load" else self.read_json_body(max_bytes=3 * 1024 * 1024)
+            self.send_json(lobby_journal(USER_DATA_DIR / "journal" / "drafts.json", action, data))
+        except RequestBodyError as error:
+            self.send_json({"error": str(error)}, status=error.status)
+        except JournalConflict as error:
+            self.send_json({"error": str(error)}, status=409)
+        except (json.JSONDecodeError, UnicodeError, KeyError, TypeError):
+            self.send_json({"error": "手记数据格式无效，请检查原文件。"}, status=400)
+        except ValueError as error:
+            self.send_json({"error": str(error)}, status=400)
+        except (OSError, subprocess.SubprocessError):
+            message = "请核对 GitHub 公开手记及本机授权，发布结果尚未确认。" if action == "publish" else "手记读写失败。"
+            self.send_json({"error": message}, status=503)
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         if self._private_phone_path():
@@ -1817,6 +1841,8 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             except (OSError, RuntimeError):
                 self.send_json({"error": "暂时无法读取仓库操作，请核对原请求。"}, status=503)
             return
+        if parsed.path == "/api/randomrealm/journal":
+            return self.handle_journal("load", parsed.query)
         if parsed.path == "/api/randomrealm/music-order-sync":
             if not self.require_local_request() or not self.require_trusted_post_context():
                 return
@@ -2403,6 +2429,8 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             except (OSError, RuntimeError):
                 self.send_json({"error": "请求回执暂时不明确，请读取同一次请求，勿重复提交。"}, status=503)
             return
+        if parsed.path in ("/api/randomrealm/journal/save", "/api/randomrealm/journal/publish"):
+            return self.handle_journal(parsed.path.rsplit("/", 1)[1], parsed.query)
         if parsed.path == "/api/randomrealm/music-order-sync":
             if not self.require_local_request():
                 return
@@ -2534,6 +2562,9 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
                 elif action == "upload":
                     with read_transfer_request(self.headers, self.rfile, allowed_fields={"requestId", "recordId"}) as (fields, files):
                         self.send_json(WORKFLOW_SERVICE.upload(fields, files))
+                elif action == "plan/capture":
+                    with read_transfer_request(self.headers, self.rfile) as (fields, files):
+                        self.send_json(WORKFLOW_SERVICE.capture_plan(fields, files))
                 elif action == "mobile/dialogue/upload":
                     with read_transfer_request(self.headers, self.rfile, allowed_fields={"requestId", "recordId", "text"}) as (fields, files):
                         self.send_json(workflow_upload_dialogue(WORKFLOW_SERVICE, fields, files))

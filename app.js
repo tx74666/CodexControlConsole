@@ -81,7 +81,7 @@ function startDesktopConsoleControlPolicy() {
 startDesktopConsoleControlPolicy();
 
 const consoleWindowHeartbeatMs = 30000;
-const consoleUiVersion = "1.2.21";
+const consoleUiVersion = "1.2.38";
 let consoleWindowHeartbeatTimer = 0;
 let consoleWindowSessionClosed = false;
 let consoleVersionReloadPending = false;
@@ -103,8 +103,13 @@ function refreshForNewConsoleVersion(version) {
   const next = version.split(".").map(Number);
   const difference = next.findIndex((part, index) => part !== current[index]);
   if (difference < 0 || next[difference] < current[difference]) return;
+  // Another panel may keep this window on the previous build indefinitely.
+  // Provide a fresh Plan entry without discarding drafts or interrupting audio.
+  const planUrl = "/workspace.html?consoleView=work&workView=plan&edition=" + encodeURIComponent(consoleEdition);
+  desktopPlanInbox?.offerLatest(planUrl);
   if (desktopCodexWorkPanel?.hasDraft() || desktopCodexWorkPanel && !desktopCodexWorkPanel.canReload() || desktopTransferPanel?.hasDraft() || desktopWorkflowPanel?.hasDraft() || desktopIncubatorPanel?.hasDraft() || desktopConversationsPanel && !desktopConversationsPanel.canReload()
       || window.ConsoleAI?.hasDraft()
+      || desktopPlanInbox?.hasDraft()
       || window.ConsoleRepositoryPublish?.hasDraft()
       || window.ConsoleRepositoryPublish && !window.ConsoleRepositoryPublish.canReload()
       || window.ConsoleLyricsTimeline?.hasDraft()
@@ -112,6 +117,10 @@ function refreshForNewConsoleVersion(version) {
       || steamworkImageHasDraft()) return;
   if (!saveWorkspaceTodoDraft()) return;
   consoleVersionReloadPending = true;
+  if (activeModuleId === "workspace" && activeConsoleView === "work" && activeWorkView === "plan") {
+    window.location.replace(planUrl);
+    return;
+  }
   window.location.reload();
 }
 
@@ -399,6 +408,7 @@ const i18n = {
     consoleChecklist: "执行清单",
     consoleHistory: "工作记录与电脑执行",
     consoleWorkTab: "工作区",
+    consolePlan: "计划",
     consoleTransferTab: "互传",
     consoleDocumentTab: "资料与设备",
     consoleCommonTab: "工具",
@@ -1303,6 +1313,7 @@ const i18n = {
     consoleChecklist: "Checklist",
     consoleHistory: "Work records and local execution",
     consoleWorkTab: "Workspace",
+    consolePlan: "Plan",
     consoleTransferTab: "Transfer",
     consoleDocumentTab: "Documents & Devices",
     consoleCommonTab: "Tools",
@@ -2560,6 +2571,7 @@ let desktopTransferPanel = null;
 let desktopWorkflowPanel = null;
 let desktopCodexWorkPanel = null;
 let desktopIncubatorPanel = null;
+let desktopPlanInbox = null;
 let desktopConversationsPanel = null;
 let activeWorkView = normalizeConsoleWorkView(new URLSearchParams(window.location.search).get("workView"));
 const documentLibrary = {
@@ -2900,7 +2912,7 @@ function initialModuleId() {
   ensureEditionModuleLayout();
   const pageName = currentPageName();
   const unavailable = new Set([...allArchivedModuleIds(), ...deletedModuleIds()]);
-  if (pageName === "index.html" && requestedConsoleView === "work" && ["workflow", "agents"].includes(activeWorkView) && !unavailable.has("workspace")) return "workspace";
+  if (pageName === "index.html" && requestedConsoleView === "work" && ["workflow", "agents", "plan"].includes(activeWorkView) && !unavailable.has("workspace")) return "workspace";
   if (isModuleId(requestedResumeModule) && !unavailable.has(requestedResumeModule)
       && moduleById(requestedResumeModule).href === pageName) return requestedResumeModule;
   if (pageName === "index.html") {
@@ -3350,7 +3362,7 @@ function appendDocumentImage(parent, label, target) {
 }
 
 function normalizeConsoleWorkView(value) {
-  return ["ideas", "conversations", "workflow", "agents"].includes(value) ? value : "ideas";
+  return ["ideas", "plan", "conversations", "workflow", "agents"].includes(value) ? value : "ideas";
 }
 
 function setConsoleWorkView(value) {
@@ -3359,6 +3371,8 @@ function setConsoleWorkView(value) {
   activeWorkView = next;
   const ideas = document.getElementById("desktopWorkIdeas"), conversations = document.getElementById("desktopConversationsPanel"), workflow = document.getElementById("desktopWorkflowDetails");
   if (ideas) ideas.hidden = activeWorkView !== "ideas";
+  const plan = document.getElementById("desktopPlanInbox");
+  if (plan) plan.hidden = next !== "plan";
   if (conversations) conversations.hidden = activeWorkView !== "conversations";
   const agents = document.getElementById("desktopCodexWorkPanel"); if (agents) agents.hidden = activeWorkView !== "agents";
   if (workflow) { workflow.hidden = activeWorkView !== "workflow"; if (activeWorkView === "workflow") workflow.open = true; }
@@ -3368,6 +3382,8 @@ function setConsoleWorkView(value) {
 }
 
 function syncConsoleTransferActivity() {
+  const planSelected = activeModuleId === "workspace" && activeConsoleView === "work" && activeWorkView === "plan";
+  desktopPlanInbox?.setActive(runtimeActivityReady && !document.hidden && planSelected, planSelected);
   desktopTransferPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "transfer");
   desktopIncubatorPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && activeWorkView === "ideas");
   desktopConversationsPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && activeWorkView === "conversations");
@@ -3393,6 +3409,12 @@ function bindConsoleTransfer() {
       const host = document.getElementById("desktopWorkflowDetails"), panel = document.getElementById("desktopWorkflowPanel"); if (host && panel) host.append(panel); return true;
     },
     onTaskStateChange: syncConsoleTransferActivity
+  }) || null;
+  desktopPlanInbox = window.ConsolePlan?.create(document.getElementById("desktopPlanInbox"), idea => {
+    if (!desktopIncubatorPanel || !setConsoleWorkView("ideas")) return false;
+    if (desktopIncubatorPanel.selectIdea(idea.id, idea)) return true;
+    setConsoleWorkView("plan");
+    return false;
   }) || null;
   desktopConversationsPanel = window.CodexConversationsPanel?.create(document.getElementById("desktopConversationsPanel"), {
     onTarget: async thread => { setConsoleWorkView("ideas"); await desktopIncubatorPanel?.useTarget(thread); }
@@ -19923,7 +19945,7 @@ function shouldIgnoreMusicPlaybackKeydown(event) {
   if (target.closest?.("[contenteditable='true']")) return true;
   if (target.closest?.("input, textarea, select")) return true;
   if (target.closest?.(".lyrics-timing-editor")) return false;
-  if (target.closest?.("button, a, [role='button'], [role='link']")) return true;
+  if (target.closest?.("button, summary, a, [role='button'], [role='link']")) return true;
   return false;
 }
 
@@ -20492,7 +20514,9 @@ function receiveSteamworkImageMessage(event) {
   const value = event.data;
   if (!frame?.contentWindow || event.source !== frame.contentWindow || event.origin !== window.location.origin
       || !value || typeof value !== "object" || Array.isArray(value) || value.channel !== "console-image-embed-v1") return;
-  if (value.type === "size") {
+  if (value.type === "open-graphical-assets") {
+    openSteamworksWebLink(`https://partner.steamgames.com/admin/game/edit/${steamworksAppId}?activetab=tab_graphicalassets`, "steamworkTargetGraphicalAssets");
+  } else if (value.type === "size") {
     if (!Number.isFinite(value.height) || value.height < 1 || value.height > 2000000) return;
     frame.style.height = `${Math.ceil(value.height) + 2}px`;
     frame.dataset.ready = "true";
@@ -22659,7 +22683,7 @@ syncRuntimeActivity({ resume: true });
 scheduleProductUpdateStatusCheck();
 scheduleClockTick();
 
-// The game reader is independent of the editable library, including its image preference.
+// Developer Space reads the saved game scene. Keep the library's preferences and drafts separate.
 (() => {
   const byId = name => document.getElementById("space" + name);
   const scene = byId("Scene");
@@ -22669,11 +22693,20 @@ scheduleClockTick();
   const zh = () => document.documentElement.lang.startsWith("zh");
   const t = (cn, en) => zh() ? cn : en;
   const boardNames = {
-    Welcome: "欢迎", Plan: "计划", "Ask Randy": "问问 Randy", Worktable: "工作台", Quests: "任务",
+    Welcome: "欢迎", Plan: "计划", "Ask Randy": "问问 Randy", Worktable: "创建任务", Quests: "加入任务",
     "Randy / Right Now": "Randy 近况", "Members Overview": "成员概览", Guidelines: "准则",
-    Setup: "准备工作", Progress: "进度", "Resident Evil": "生化危机", Guide: "指南", "Member Details": "成员详情"
+    Setup: "准备工作", Progress: "进度", "Resident Evil": "生化危机", Guide: "任务列表", "Member Details": "成员详情"
   };
-  const boardName = board => (zh() && boardNames[board.name]) || board.name;
+  // RR Hub order. The scene supplies the content, but its object order is unrelated
+  // to the four sections. Keep newly added displays reachable under Extras.
+  const boardGroups = [
+    ["介绍", "Introduction", ["Welcome", "Progress", "Plan", "Guidelines"]],
+    ["任务", "Quests", ["Setup", "Worktable", "Quests", "Guide"]],
+    ["成员区", "Member Area", ["Members Overview", "Member Details"]],
+    ["其他", "Extras", ["Ask Randy", "Randy / Right Now", "Resident Evil"]]
+  ];
+  const questNames = { Worktable: "Create Quest", Quests: "Join Quest", Guide: "Quest List" };
+  const boardName = board => (zh() ? boardNames : questNames)[board.name] || board.name;
   const title = page => (zh() && page.titleZh) || page.title || page.fallback || "";
   const body = page => (zh() && page.bodyZh) || page.body || "";
   const unavailable = () => t("图片暂时不可用，请刷新。", "Image unavailable. Try refreshing.");
@@ -22706,7 +22739,9 @@ scheduleClockTick();
     }
     return result;
   }
-  let data, selected, index = 0, withImages = true, gallery = [], busy = false, failed = false, updated;
+  const viewKey = "codex-console-developer-space-view-v1";
+  let data, selected, index = 0, withImages = true, gallery = [], inGallery = false, busy = false, failed = false, updated;
+  try { withImages = localStorage.getItem(viewKey) !== "text"; } catch { /* Use the default view. */ }
   let slides = [], slide = 0;
   const url = (page, size) => "/api/dev-room/game-image?id=" + encodeURIComponent(page.image) + "&size=" + size;
   function image(page, size) {
@@ -22803,9 +22838,10 @@ scheduleClockTick();
     }
     move(index);
   }
+  const textPictures = board => board.pictures.filter(page => body(page) || !board.texts.length);
   function renderBoard() {
     reader.replaceChildren();
-    const board = data.boards.find(item => item.key === selected);
+    const board = inGallery ? null : data.boards.find(item => item.key === selected);
     const header = element("div", "space-toolbar");
     header.append(element("h3", "", board ? boardName(board) : t("全部图片", "All images")));
     reader.append(header);
@@ -22820,12 +22856,6 @@ scheduleClockTick();
       seen.add(page.image);
       return true;
     });
-    if (pictures.length + extra.length) {
-      const toggle = button(withImages ? t("隐藏图片", "Hide images") : t("显示图片", "Show images"),
-        "ghost-button", () => { withImages = !withImages; renderBoard(); });
-      toggle.id = "spaceToggleImages";
-      header.append(toggle);
-    }
     if (withImages && pictures.length) renderAlbum(pictures);
     const sections = element("div", "space-text");
     if (board.texts.length > 4) {
@@ -22838,7 +22868,7 @@ scheduleClockTick();
           reader.getBoundingClientRect().top - header.offsetHeight - 10;
         jump.value = "";
       };
-      header.insertBefore(jump, header.children[1] || null);
+      header.append(jump);
     }
     for (const page of board.texts) {
       const section = element("section");
@@ -22850,8 +22880,8 @@ scheduleClockTick();
       reader.append(element("h4", "", t("相关配图", "Related artwork")), thumbnails(extra, null));
     }
     if (!withImages) {
-      for (const page of pictures) {
-        if (body(page) || !board.texts.length) reader.append(element("h4", "", title(page)), paragraph(body(page)));
+      for (const page of textPictures(board)) {
+        reader.append(element("h4", "", title(page)), paragraph(body(page)));
       }
     }
   }
@@ -22860,7 +22890,7 @@ scheduleClockTick();
     byId("Refresh").disabled = busy;
     if (busy && !data) out.textContent = t("正在读取游戏场景…", "Reading game scene…");
     else if (failed) out.textContent = data ? t("刷新失败，仍显示上次读取的内容。", "Refresh failed. Showing the previous snapshot.") :
-      t("未读到本机游戏场景。请检查项目路径，或切换到本地文档。", "Game scene unavailable. Check the project path or open Local documents.");
+      t("未读到本机游戏场景。请检查项目路径后刷新。", "Game scene unavailable. Check the project path and refresh.");
     else if (data) {
       const stamp = updated.toLocaleTimeString(document.documentElement.lang, { hour: "2-digit", minute: "2-digit" });
       out.textContent = t(data.boards.length + " 块展板 · " + gallery.length + " 张图片 · 已同步 " + stamp,
@@ -22869,9 +22899,57 @@ scheduleClockTick();
         " · Unavailable displays " + data.skipped + ", images " + data.missing);
     }
   }
+  function renderDirectory() {
+    const previous = new Map(Array.from(nav.querySelectorAll("details"), group => [group.dataset.section, group.open]));
+    const scroll = nav.scrollTop;
+    nav.replaceChildren();
+    function entry(key, label, count) {
+      const isGallery = key === null;
+      const item = button(label, "dev-room-item", () => {
+        inGallery = isGallery;
+        if (!isGallery && selected !== key) { selected = key; index = 0; }
+        reader.scrollTop = 0;
+        nav.querySelector('[aria-current="true"]')?.setAttribute("aria-current", "false");
+        item.setAttribute("aria-current", "true");
+        renderBoard();
+      });
+      if (isGallery) item.id = "spaceGallery";
+      item.setAttribute("aria-current", String(isGallery ? inGallery : !inGallery && selected === key));
+      if (count) item.append(element("small", "", String(count)));
+      return item;
+    }
+    if (withImages && gallery.length) nav.append(entry(null, t("全部图片", "All images"), gallery.length));
+    else inGallery = false;
+    const groups = boardGroups.map(([cn, en, names]) => ({ cn, en, names, boards: [] }));
+    for (const board of data.boards) {
+      const group = groups.find(item => item.names.includes(board.name)) || groups.at(-1);
+      group.boards.push(board);
+    }
+    for (const { cn, en, names, boards } of groups) {
+      if (!boards.length) continue;
+      const order = board => names.includes(board.name) ? names.indexOf(board.name) : names.length;
+      boards.sort((a, b) => order(a) - order(b));
+      const group = element("details", "space-group");
+      group.dataset.section = en;
+      group.open = previous.get(en) ?? boards.some(board => board.key === selected);
+      const list = element("div", "space-children");
+      for (const board of boards) {
+        const count = (withImages ? board.pictures : textPictures(board)).length + board.texts.length;
+        list.append(entry(board.key, boardName(board), count));
+      }
+      group.append(element("summary", "", t(cn, en)), list);
+      nav.append(group);
+    }
+    nav.scrollTop = scroll;
+  }
   function renderSpace() {
-    byId("Game").textContent = t("游戏内容", "Game");
-    byId("Local").textContent = t("本地文档", "Local documents");
+    document.getElementById("devRoomHeading").textContent = t("开发者空间", "Developer Space");
+    scene.closest(".dev-room-panel").querySelector(".section-label").textContent = t("项目枢纽", "PROJECT NEXUS");
+    byId("View").setAttribute("aria-label", t("展板浏览方式", "Display view"));
+    byId("Images").textContent = t("图文", "With images");
+    byId("Text").textContent = t("无图片", "Without images");
+    byId("Images").setAttribute("aria-pressed", String(withImages));
+    byId("Text").setAttribute("aria-pressed", String(!withImages));
     byId("Refresh").textContent = t("刷新", "Refresh");
     byId("Close").textContent = t("关闭", "Close");
     byId("Prev").setAttribute("aria-label", t("上一张", "Previous image"));
@@ -22879,31 +22957,17 @@ scheduleClockTick();
     nav.setAttribute("aria-label", t("游戏展板", "Game displays"));
     if (data) {
       const all = new Map();
-      nav.replaceChildren();
-      function entry(key, label, count) {
-        const item = button(label, "dev-room-item", () => {
-          selected = key;
-          index = reader.scrollTop = 0;
-          for (const child of nav.children) child.setAttribute("aria-current", String(child === item));
-          renderBoard();
-        });
-        item.setAttribute("aria-current", String(selected === key));
-        if (count) item.append(element("small", "", String(count)));
-        nav.append(item);
-      }
       for (const board of data.boards) {
         const pages = [...board.pictures, ...board.texts, ...board.art];
         for (const page of pages) {
           if (page.image && page.image !== "missing" && !all.has(page.image)) all.set(page.image, page);
         }
-        entry(board.key, boardName(board), board.pictures.length + board.texts.length);
       }
       for (const id of data.gallery) {
         if (id !== "missing" && !all.has(id)) all.set(id, { image: id, fallback: t("场景配图", "Scene artwork") });
       }
       gallery = [...all.values()];
-      entry("gallery", t("全部图片", "All images"), gallery.length);
-      nav.prepend(nav.lastChild);
+      renderDirectory();
       byId("Layout").hidden = false;
       renderBoard();
     }
@@ -22922,7 +22986,7 @@ scheduleClockTick();
       updated = new Date();
       if (next.revision !== data?.revision || force) {
         data = next;
-        if (selected !== "gallery" && !data.boards.some(item => item.key === selected)) {
+        if (!data.boards.some(item => item.key === selected)) {
           selected = data.boards[0].key;
           index = 0;
         }
@@ -22931,15 +22995,15 @@ scheduleClockTick();
     } catch { failed = true; }
     finally { busy = false; status(); }
   }
-  function chooseGame(game) {
-    scene.hidden = !game;
-    byId("Library").hidden = game;
-    byId("Game").setAttribute("aria-pressed", String(game));
-    byId("Local").setAttribute("aria-pressed", String(!game));
-    if (game) void refresh();
+  function chooseView(images) {
+    if (images === withImages) return;
+    withImages = images;
+    try { localStorage.setItem(viewKey, images ? "images" : "text"); } catch { /* Keep this window's choice. */ }
+    reader.scrollTop = 0;
+    renderSpace();
   }
-  byId("Game").onclick = () => chooseGame(true);
-  byId("Local").onclick = () => chooseGame(false);
+  byId("Images").onclick = () => chooseView(true);
+  byId("Text").onclick = () => chooseView(false);
   byId("Refresh").onclick = () => void refresh(true);
   new MutationObserver(renderSpace).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
   new MutationObserver(() => void refresh()).observe(modulePanel, { attributes: true, attributeFilter: ["hidden"] });
@@ -22954,7 +23018,7 @@ scheduleClockTick();
 // edits in this window's existing local store. Reading never creates a file.
 (() => {
   const panel = document.getElementById("devRoomPanel");
-  if (!panel) return;
+  if (!panel || !document.getElementById("devRoomList")) return;
   const modulePanel = panel.closest("[data-module-panel]");
   const byId = id => document.getElementById(`devRoom${id}`);
   const ui = Object.fromEntries(["List", "Title", "SavedAt", "Read", "Editor", "TitleInput", "BodyInput", "BodyLabel", "Fields", "Agent", "AgentContent", "Edit", "Save", "Copy", "New", "Reload", "Status", "ViewImages", "ViewText", "ViewNote", "Sync", "SyncHeading", "StructureNote", "SyncPull", "SyncPush", "SyncReceipt", "SyncStatus", "SyncPreview", "SyncPreviewTitle", "SyncChanges", "SyncApply", "SyncDismiss"].map(id => [id, byId(id)]));

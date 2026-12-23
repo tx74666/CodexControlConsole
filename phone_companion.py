@@ -59,6 +59,8 @@ ASSETS = {
     "/mobile.css": "mobile.css", "/mobile.js": "mobile.js",
     "/mobile-dialogue.js": "mobile-dialogue.js", "/mobile-dialogue.css": "mobile-dialogue.css",
     "/mobile-handoff.js": "mobile-handoff.js",
+    "/plan-inbox.js": "plan-inbox.js", "/console-ai-voice.js": "console-ai-voice.js",
+    "/mobile-api.js": "mobile-api.js",
     "/transfer-panel.js": "transfer-panel.js", "/transfer-panel.css": "transfer-panel.css",
     "/workflow-panel.js": "workflow-panel.js", "/workflow-panel.css": "workflow-panel.css",
     "/codex-work-panel.js": "codex-work-panel.js", "/codex-work-panel.css": "codex-work-panel.css",
@@ -468,7 +470,22 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                 if companion.workflow_service is None:
                     raise PhoneRequestError("电脑端工作组件尚未更新。", 503)
                 action = parsed.path.removeprefix("/api/phone/workflow/")
-                if action == "upload":
+                if action == "plan/capture":
+                    with read_transfer_request(self.headers, self.rfile) as (fields, files):
+                        result = companion.workflow_service.capture_plan(fields, files, authorize=authorize)
+                elif action in {"assistant/status", "assistant/dictate", "assistant/chat-open",
+                                "assistant/chat-new", "assistant/chat-send", "assistant/chat-png"}:
+                    from console_ai import desktop_ai
+                    adapter = companion.workflow_service.models
+                    if adapter is None:
+                        raise PhoneRequestError("电脑端 API 不可用。", 503)
+                    op = action.split("/")[1]
+                    body = self._body(maximum=16 * 1024 * 1024 + 4096 if op == "dictate" else 128 * 1024)
+                    session = authorize()
+                    identity = "device:" + session["deviceId"] if session.get("deviceId") else "session:" + token
+                    scope = hashlib.sha256(identity.encode()).digest()
+                    result = desktop_ai(adapter, op, body, phone_scope=scope)
+                elif action == "upload":
                     with read_transfer_request(self.headers, self.rfile, allowed_fields={"requestId", "recordId"}) as (fields, files):
                         authorize()
                         result = companion.workflow_service.upload(fields, files, prefix="/api/phone/workflow", authorize=authorize)

@@ -415,7 +415,7 @@ class AdapterChecks(unittest.TestCase):
                 self.error("chat_changed", lambda: chat("delete", pending))
                 self.error("chat_changed", lambda: chat("send", custom, kind="send", prompt="duplicate"))
                 other = chat("new")["current"]
-                self.assertEqual(other["model"], "gpt-5.4-mini")
+                self.assertEqual((other["model"], other["effort"], other["limit"]), ("gpt-5.4", "low", 8192))
                 other = chat("draft", other, draft="private unsent draft")
             finally:
                 resume.set()
@@ -494,6 +494,232 @@ class AdapterChecks(unittest.TestCase):
         self.assertEqual(restored["current"]["spentNano"], view["current"]["spentNano"])
         self.assertEqual(chat("png", id=done["id"], seq=seq)["png"], png)
         self.error("chat_changed", lambda: chat("restore", entry, activate=True))
+        latest, = chat("delete", restored["current"])["archive"]
+        self.error("chat_changed", lambda: chat("purge", items=[{"id": entry["id"], "version": entry["version"]}]))
+        self.assertEqual(chat("purge", items=[{"id": latest["id"], "version": latest["version"]}])["archive"], [])
+        import console_ai_history as history_store
+        with history_store._database(adapter, False) as db:
+            for table in ("api_chat_turns", "api_chat_outgoing", "api_chat_archive"):
+                self.assertIsNone(db.execute(f"SELECT 1 FROM {table} WHERE chat=?", (latest["id"],)).fetchone())
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_stop_is_per_turn_and_late_response_cannot_commit(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from unittest.mock import patch
+        from console_ai import desktop_ai
+        adapter = WorkflowModels(self.directory)
+        setup = {"key": TOKEN, "revision": ""}
+        with patch.object(adapter, "_request", return_value={"data": [{"id": "gpt-5.4"}]}):
+            desktop_ai(adapter, "catalog", setup)
+            state = desktop_ai(adapter, "save", dict(**setup, model="gpt-5.4", effort="", limit=4096))
+        def chat(action, **args):
+            return desktop_ai(adapter, "chat-" + action, {"revision": state["revision"], **args})
+        row = chat("new")["current"]
+        cid = row["id"]
+        started, release = threading.Event(), threading.Event()
+        following, finish = threading.Event(), threading.Event()
+        def provider(*args, control, **kwargs):
+            if control.base == row["version"]:
+                started.set()
+                self.assertTrue(release.wait(10))
+                self.assertTrue(control.cancelled.is_set())
+                text = "discard me"
+            else:
+                following.set()
+                self.assertTrue(finish.wait(10))
+                self.assertFalse(control.cancelled.is_set())
+                self.assertNotIn("stopped prompt", str(args[3]))
+                text = "fresh"
+            return {"output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}],
+                    "usage": {"input_tokens": 5, "output_tokens": 10}}
+        with patch.object(adapter, "_request", side_effect=provider), ThreadPoolExecutor(2) as pool:
+            first = pool.submit(chat, "send", id=cid, version=row["version"], kind="auto", prompt="stopped prompt")
+            try:
+                self.assertTrue(started.wait(5))
+                base = chat("progress", id=cid)["activeBase"]
+                self.assertEqual(base, row["version"])
+                draft = chat("draft", id=cid, version=base+1, draft="next draft")
+                self.error("chat_changed", lambda: chat("stop", id=cid, base=draft["version"]))
+                chat("stop", id=cid, base=base)
+                view = chat("read", id=cid)
+                self.assertEqual(view["draft"], "next draft")
+                self.assertFalse(view["current"]["busy"])
+                self.assertTrue(view["turns"][0]["reply"]["stopped"])
+                self.assertEqual(view["turns"][0]["prompt"], "stopped prompt")
+                next_base = view["current"]["version"]
+                second = pool.submit(chat, "send", id=cid, version=next_base, kind="send", prompt="next draft")
+                self.assertTrue(following.wait(5))
+                self.error("chat_changed", lambda: chat("stop", id=cid, base=base))
+                release.set()
+                self.assertTrue(first.result(5)["stopped"])
+                self.assertEqual(chat("progress", id=cid)["activeBase"], next_base)
+            finally:
+                release.set()
+                finish.set()
+            second.result(5)
+        view = chat("read", id=cid)
+        self.assertEqual([turn["reply"]["text"] for turn in view["turns"]], ["", "fresh"])
+        self.assertIsNone(chat("progress", id=cid)["activeBase"])
+
+    def test_chat_stop_interrupts_socket_before_response_headers(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import socket
+        from unittest.mock import patch
+        from workflow_models import ChatRequest
+        adapter = WorkflowModels(self.directory)
+        job = ChatRequest(0)
+        client, peer = socket.socketpair()
+        def connect(connection):
+            connection.sock = client
+        with client, peer, patch("http.client.HTTPSConnection.connect", connect), \
+                patch("urllib.request.getproxies", return_value={}), ThreadPoolExecutor(1) as pool:
+            future = pool.submit(adapter._request, {"endpoint": "https://api.openai.com/v1"},
+                                 TOKEN, "responses", b"{}", desktop_ai=True, control=job)
+            try:
+                peer.settimeout(5)
+                self.assertIn(b"POST /v1/responses", peer.recv(8192))
+                job.stop()
+                with self.assertRaises(WorkflowModelError):
+                    future.result(timeout=3)
+            finally:
+                peer.close()
+
+    def test_chat_stream_requires_one_terminal_response(self):
+        from unittest.mock import patch
+        from workflow_models import ChatRequest
+        adapter = WorkflowModels(self.directory)
+        with patch("urllib.request.build_opener") as build:
+            send = build.return_value.open
+            def receive(data):
+                response = io.BytesIO(data)
+                response.headers = {"Content-Type": "text/event-stream; charset=utf-8"}
+                send.return_value = response
+                return adapter._request({"endpoint": "https://api.openai.com/v1"}, TOKEN,
+                                        "responses", b'{"stream":true}', desktop_ai=True,
+                                        control=ChatRequest(0), output_limit=16384)
+            delta = b'data: {"type":"response.output_text.delta","delta":"partial"}\n\n'
+            self.error("ai_stream_interrupted", lambda: receive(delta + b"data: [DONE]\n\n"))
+            self.error("provider_http_error", lambda: receive(b'data: {"type":"response.failed"}\n\n'))
+            self.error("invalid_provider_response", lambda: receive(b'data: {"type":"response.completed"}\n\n'))
+            partial = {"status":"incomplete", "incomplete_details":{"reason":"max_output_tokens"}}
+            event = json.dumps({"type":"response.incomplete", "response":partial}).encode()
+            self.assertEqual(receive(delta + b"data: " + event + b"\n\n"), partial)
+            self.assertEqual(send.call_count, 4)
+            self.assertEqual(send.call_args.kwargs["timeout"], 900)
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_private_knowledge_scoped_to_key_and_current_message(self):
+        from unittest.mock import patch
+        from console_ai import desktop_ai
+        from console_ai_knowledge import select
+        adapter = WorkflowModels(self.directory)
+
+        def connect(key, revision):
+            args = dict(key=key, revision=revision)
+            with patch.object(adapter, "_request", return_value={"data": [{"id": "gpt-5.4-mini"}]}):
+                desktop_ai(adapter, "catalog", args)
+                return desktop_ai(adapter, "save", {**args, "model": "gpt-5.4-mini", "effort": "", "limit": 4096})
+
+        state = connect(TOKEN, "")
+
+        def call(action, **args):
+            return desktop_ai(adapter, "chat-" + action, {"revision": state["revision"], **args})
+
+        blank = call("knowledge")
+        self.assertEqual(blank, dict(enabled=False, version=0, profile="", topics=[]))
+        data = dict(enabled=True, version=0, profile="fixture-global", topics=[
+            {"keywords": "Orchard，RR", "text": "fixture-orchard"},
+            {"keywords": "Orion、星座", "text": "fixture-orion"}])
+        self.error("ai_knowledge_secret", lambda: call("knowledge-save", **{**data, "profile": "sk-" + "a" * 24}))
+        self.error("ai_knowledge_keywords", lambda: call("knowledge-save", **{**data, "topics": [
+            {"keywords": "，", "text": "bad"}]}))
+        with patch.object(adapter, "_request") as provider:
+            call("knowledge-save", **data)
+            self.error("ai_knowledge_changed", lambda: call("knowledge-save", **data))
+            provider.assert_not_called()
+        self.assertEqual(call("knowledge"), {**data, "version": 1})
+        self.assertNotIn(b"fixture-global", (self.directory / "workflow.sqlite3").read_bytes())
+        self.assertEqual(select(data, "我的星座"), ["fixture-global", "fixture-orion"])
+        self.assertEqual(select(data, "这次不用知识库，RR"), [])
+        data_many = {"profile": "", "topics": [{"keywords": w, "text": w} for w in ("x", "yy", "zzz", "abcd")]}
+        self.assertEqual(select(data_many, "x yy zzz abcd"), ["abcd", "zzz", "yy"])
+        answer = {"output": [{"type": "message", "content": [{"type": "output_text", "text": "OK"}]}],
+                  "usage": {"input_tokens": 20, "output_tokens": 2}}
+        adapter = WorkflowModels(self.directory)
+        row = call("new")["current"]
+
+        def send(prompt, kind="send"):
+            nonlocal row
+            response = answer
+            if kind == "web":
+                response = {**answer, "output": [{"type": "web_search_call", "status": "completed"}, *answer["output"]]}
+            with patch.object(adapter, "_request", return_value=response) as provider:
+                call("send", id=row["id"], version=row["version"], kind=kind, prompt=prompt)
+            view = call("read", id=row["id"])
+            row = view["current"]
+            self.assertNotIn("fixture-", str(view))
+            return json.loads(provider.call_args.args[3])
+
+        request = send("我的rr项目", "auto")
+        self.assertNotIn("fixture-", request["instructions"])
+        self.assertIn("fixture-orchard", str(request))
+        self.assertNotIn("fixture-orion", str(request))
+        self.assertEqual(call("read", id=row["id"])["turns"][-1]["reply"]["knowledgeCount"], 2)
+        request = send("error")
+        self.assertIn("fixture-global", str(request))
+        self.assertNotIn("fixture-orchard", str(request))
+        row = call("new")["current"]
+        self.assertIn("fixture-orion", str(send("ORION")))
+        self.assertNotIn("fixture-", str(send("RR", "web")))
+        self.assertNotIn("fixture-", str(send("Skip my knowledge base. Orion")))
+        call("knowledge-save", **{**data, "version": 1, "enabled": False})
+        self.assertNotIn("fixture-", str(send("RR")))
+        state = connect(TOKEN + "-second", state["revision"])
+        self.assertEqual(call("knowledge"), blank)
+        state = connect(TOKEN, state["revision"])
+        self.assertEqual(call("knowledge"), {**data, "enabled": False, "version": 2})
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_new_chats_remember_last_explicit_settings(self):
+        from unittest.mock import patch
+        import console_ai_history as history
+        from console_ai import desktop_ai
+        adapter = WorkflowModels(self.directory)
+        original = dict(model="gpt-5.4-mini", effort="high", limit=8192)
+        chosen = dict(model="gpt-6.3-astra", effort="max", limit=128000)
+
+        def connect(key, revision):
+            setup = dict(key=key, revision=revision)
+            models = {"data": [{"id": item["model"]} for item in (original, chosen)]}
+            with patch.object(adapter, "_request", return_value=models):
+                desktop_ai(adapter, "catalog", setup)
+                return desktop_ai(adapter, "save", {**setup, **original})["revision"]
+
+        def chat(action, **kwargs):
+            return desktop_ai(adapter, "chat-" + action, dict(revision=revision, **kwargs))
+
+        def check(row, expected):
+            self.assertEqual({k: row[k] for k in expected}, expected)
+
+        revision = connect(TOKEN, "")
+        old = chat("open", id="")["current"]
+        old = chat("draft", id=old["id"], version=old["version"], draft="keep me")
+        changed = chat("new")["current"]
+        selected = chat("model", id=changed["id"], version=changed["version"], **chosen)
+        # Simulate an upgrade with existing threads but no saved preference.
+        with history._database(adapter, True) as db:
+            db.execute("DROP TABLE api_chat_defaults")
+        adapter = WorkflowModels(self.directory)
+        self.assertEqual(chat("open", id=old["id"])["draft"], "keep me")
+        check(chat("new")["current"], chosen)
+        quick = dict(chosen, effort="xhigh")
+        chat("model", id=selected["id"], version=selected["version"], **quick)
+        self.error("chat_changed", lambda: chat("model", id=selected["id"], version=selected["version"], **chosen))
+        check(chat("open", id=old["id"])["current"], original)
+        adapter = WorkflowModels(self.directory)
+        check(chat("new")["current"], quick)
+        revision = connect(TOKEN + "-other", revision)
+        check(chat("new")["current"], original)
 
     @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
     def test_chat_archive_is_per_owner_bounded_and_expires(self):
@@ -518,14 +744,28 @@ class AdapterChecks(unittest.TestCase):
             entries.append(chat("delete", row)["archive"][0])
         self.assertEqual(chat("archive")["archive"], entries[:0:-1])
         self.error("chat_changed", lambda: chat("restore", entries[0], activate=False))
+        def ref(row):
+            return {"id": row["id"], "version": row["version"]}
+        first = ref(entries[1])
+        for invalid in ([], [first, first], [first, ref(active)], [first, ref(entries[0])],
+                        [first, {**first, "version": True}], [None]):
+            self.error("chat_changed", lambda: chat("purge", items=invalid))
+        self.assertEqual(chat("archive")["archive"], entries[:0:-1])
         state = connect(TOKEN + "-other", state["revision"])
         self.assertEqual(chat("archive")["archive"], [])
+        self.error("chat_changed", lambda: chat("purge", items=[first]))
         self.error("chat_changed", lambda: chat("restore", entries[-1], activate=True))
         state = connect(TOKEN, state["revision"])
+        self.assertEqual(chat("purge", items=[first, ref(entries[2])])["archive"], entries[:2:-1])
         with patch.object(history, "_ARCHIVE_BYTES", 1):
             self.assertEqual(chat("archive")["archive"], [entries[-1]])
         row = chat("attach", chat("new")["current"], name="test.txt", data=base64.b64encode(b"content").decode())
         archived = chat("delete", row["current"])["archive"][0]
+        extra = chat("attach", chat("new")["current"], name="purge.txt", data=base64.b64encode(b"file").decode())
+        target = chat("delete", extra["current"])["archive"][0]
+        self.assertEqual(chat("purge", items=[ref(target)])["archive"][0], archived)
+        with history._database(adapter, False) as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM api_chat_files WHERE chat=?", (target["id"],)).fetchone())
         with patch.object(time, "time_ns", return_value=archived["expires"] * 1000000):
             self.assertEqual(chat("archive")["archive"], [])
         with history._database(adapter, False) as db:
@@ -634,7 +874,7 @@ class AdapterChecks(unittest.TestCase):
                 send.return_value = io.BytesIO(json.dumps({"data": [bad]}).encode())
                 self.error("ai_image_invalid", generate)
             send.side_effect = TimeoutError()
-            self.error("ai_timeout", generate)
+            self.error("ai_read_timeout", generate)
             self.assertEqual(send.call_count, 6)
         meter = desktop_ai(adapter, "balance", {})
         self.assertEqual((meter["spentNano"], meter["unpriced"], meter["requests"]), (6050000, 4, 5))
@@ -704,6 +944,51 @@ class AdapterChecks(unittest.TestCase):
         self.assertFalse(call("chat-new")["turns"])
 
     @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_model_output_limits_long_text_and_partial_reply(self):
+        from unittest.mock import patch
+        from console_ai import desktop_ai
+        adapter = WorkflowModels(self.directory)
+        model = "gpt-6.3-astra-2026-12-01"
+        models = [model, "gpt-4.1", "gpt-4o", "gpt-unknown", "o3"]
+        setup = {"key": TOKEN, "revision": ""}
+        with patch.object(adapter, "_request", return_value={"data": [{"id": m} for m in models]}):
+            desktop_ai(adapter, "catalog", setup)
+            state = desktop_ai(adapter, "save", {**setup, "model": model, "effort": "max", "limit": 128000})
+        self.assertEqual(state["outputLimits"]["gpt-6.3-astra"][-3:], (32768, 65536, 128000))
+        self.assertEqual(state["outputLimits"]["o3"][-1], 100000)
+        row = desktop_ai(adapter, "chat-new", {"revision": state["revision"]})["current"]
+
+        def change(action, **fields):
+            return desktop_ai(adapter, "chat-" + action, dict(revision=state["revision"], id=row["id"],
+                                                               version=row["version"], **fields))
+        for name, limit in ((model, 131072), (model, 128000.0), ("gpt-4.1", 65536), ("gpt-4o", 32768),
+                            ("gpt-unknown", 128000), ("o3", 128000)):
+            self.error("ai_parameters", lambda: change("model", model=name, limit=limit, effort=""))
+        row = change("model", model="gpt-4.1", limit=32768, effort="")
+        row = change("model", model=model, limit=128000, effort="max")
+        long_text = "Opening " + "续" * 360000 + " ending"
+        result = {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"},
+                  "output": [{"type": "message", "content": [{"type": "output_text", "text": long_text}]}],
+                  "usage": {"input_tokens": 4, "output_tokens": 128000}}
+        with patch("urllib.request.build_opener") as build:
+            send = build.return_value.open
+            send.return_value = io.BytesIO(json.dumps(result, ensure_ascii=False).encode())
+            row = change("send", kind="send", prompt="write a long document")["current"]
+            self.assertEqual(send.call_count, 1)
+            self.assertEqual(json.loads(send.call_args.args[0].data)["max_output_tokens"], 128000)
+            self.assertGreater(send.call_args.kwargs["timeout"], 240)
+            reply = desktop_ai(adapter, "chat-read", {"revision": state["revision"], "id": row["id"]})["turns"][-1]["reply"]
+            self.assertEqual(reply["text"], long_text)
+            self.assertTrue(reply["outputCapped"])
+            send.return_value = io.BytesIO(json.dumps({**result, "output": []}).encode())
+            self.error("ai_output_cap", lambda: change("send", kind="send", prompt="continue"))
+            previous = json.loads(send.call_args.args[0].data)["input"][1]["content"]
+            self.assertTrue(previous.startswith("Opening ") and previous.endswith(" ending"))
+            self.assertIn("Middle omitted", previous)
+            self.assertLessEqual(len(previous.encode()), 128 * 1024)
+            self.assertEqual(send.call_count, 2)
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
     def test_chat_image_tool_with_multiple_images_and_no_text(self):
         from unittest.mock import patch
         from PIL import Image
@@ -737,8 +1022,10 @@ class AdapterChecks(unittest.TestCase):
             send.return_value = io.BytesIO(json.dumps(data).encode())
             row = change("send", kind="auto", prompt="现在画出来")["current"]
             self.assertEqual(send.call_count, 1)
-            self.assertEqual(send.call_args.kwargs["timeout"], 240)
+            self.assertGreaterEqual(send.call_args.kwargs["timeout"], 900)
+            self.assertEqual(send.call_args.args[0].get_header("Accept"), "text/event-stream")
             req = json.loads(send.call_args.args[0].data)
+            self.assertTrue(req["stream"])
             self.assertEqual(req["reasoning"], {"effort": "xhigh"})
             self.assertEqual(req["max_tool_calls"], 1)
             self.assertFalse(req["store"])
@@ -751,8 +1038,24 @@ class AdapterChecks(unittest.TestCase):
             self.assertEqual(chat("png", id=row["id"], seq=turn["seq"])["png"], inputs[0])
             row = change("model", model="gpt-6.3-astra", effort="max", limit=16384)
             self.error("ai_parameters", lambda: change("model", model="gpt-6.3-astra", effort="unknown", limit=16384))
-            send.return_value = io.BytesIO(json.dumps(data).encode())
+            send.side_effect = TimeoutError()
+            self.error("ai_read_timeout", lambda: change("send", kind="auto", prompt="只改右边的边缘"))
+            self.assertEqual(send.call_count, 2)
+            failed = chat("read", id=row["id"])
+            row = failed["current"]
+            self.assertEqual(row["error"], "ai_read_timeout")
+            self.assertEqual(failed["draft"], "只改右边的边缘")
+            self.assertFalse(row["busy"])
+            self.assertEqual(len(failed["turns"]), 1)
+            send.side_effect = None
+            terminal = json.dumps({"type":"response.completed","response":data}).encode()
+            send.return_value = io.BytesIO(b': heartbeat\r\n\r\ndata: {"type":"response.in_progress"}\r\n\r\n'
+                                           b'event: response.completed\r\ndata: ' + terminal + b'\r\n\r\n')
+            send.return_value.headers = {"Content-Type":"text/event-stream"}
             row = change("send", kind="auto", prompt="只改右边的边缘")["current"]
+            self.assertEqual(send.call_args.kwargs["timeout"], 900)
+            self.assertFalse(row["error"])
+            self.assertEqual(len(chat("read", id=row["id"])["turns"]), 2)
             follow = json.loads(send.call_args.args[0].data)
             self.assertEqual(follow["reasoning"], {"effort": "max"})
             self.assertEqual(follow["max_output_tokens"], 16384)
@@ -768,7 +1071,7 @@ class AdapterChecks(unittest.TestCase):
             send.return_value = io.BytesIO(json.dumps({"output": [{"type": "image_generation_call",
                                                                    "result": "not-png"}]}).encode())
             self.error("ai_image_invalid", lambda: change("send", kind="auto", prompt="invalid"))
-            self.assertEqual(send.call_count, 3)
+            self.assertEqual(send.call_count, 4)  # Includes the explicit timeout test.
             limited = json.loads(send.call_args.args[0].data)["input"]
             self.assertEqual([m["content"] for m in limited[:4:2]], ["现在画出来", "只改右边的边缘"])
             self.assertIn("omitted", limited[3]["content"])
@@ -857,6 +1160,145 @@ class AdapterChecks(unittest.TestCase):
         self.assertNotIn("secret", str(result))
         self.assertNotIn("private subject", str(result))
 
+    def test_project_version_sources_and_scope(self):
+        from unittest.mock import patch
+        import console_ai_repositories as repos
+        from console_app_session import AppSessionError
+        root = Path(self.directory).resolve() / "RandomRealm2"
+        root.mkdir()
+        row = {"path": str(root), "id": "rr", "repositoryUrl": "https://github.com/demo/Random-Realm"}
+        def git(directory, *args):
+            return {"rev-parse": str(directory) if args[1] == "--show-toplevel" else "a" * 40,
+                    "symbolic-ref": "daily", "remote": "git@github.com:demo/RandomRealm2.git",
+                    "log": "a" * 40 + "\0" + "2.1.20"}[args[0]]
+        def ask(prompt, previous="", **kwargs):
+            return repos.lookup(lambda: [row], prompt, previous, git=git, github_executable="fixture", **kwargs)
+        with patch.object(repos, "read_versions", return_value={
+                "branch": "daily", "commits": [("2.2.0", "b" * 40)], "releases": [], "tags": ["v2.2.01"]}) as read:
+            result = ask("你还知道我要说什么吧？你能看到我的 Random Realm 项目吗？\n我刚最近推出一个 2.2.0，不知道你能看到吗？")
+            read.assert_called_once_with("fixture", "demo/RandomRealm2")
+            self.assertEqual(result["repoCommit"], "b" * 40)
+            self.assertIn("未找到匹配的版本标签", result["text"])
+            self.assertIn("2.1.20", result["text"])
+            self.assertIn("repoCommit", ask("那2.2.0呢？", previous_game=True))
+            self.assertIn("repoCommit", ask("What about v2.2.0?", "rr"))
+            self.assertIn("repoCommit", ask("RR 最新版本"))
+            self.assertIn("No matching version commit", ask("Has RR 2.2.1 been released?")["text"])
+            self.assertIn("repoCommit", ask("RR 2.2.0"))
+            read.reset_mock()
+            self.assertIsNone(ask("What about DifferentApp 2.2.0?", "rr"))
+            self.assertIsNone(ask("帮我画一张 RR 2.2.0 海报"))
+            self.assertIn("2.1.20", ask("RR 本地版本")["text"])
+            self.assertNotIn("github", ask("不要查 GitHub，RR 版本？"))
+            self.assertNotIn("github", ask("RR 版本？", local_only=True))
+            self.assertNotIn("github", ask("other/RandomRealm2 版本？"))
+            row["repositoryUrl"] = "https://github.com/other/Random-Realm"
+            self.assertIn("地址与登记不符", ask("RR 版本")["text"])
+            read.assert_not_called()
+            row["repositoryUrl"] = "https://github.com/demo/RandomRealm2"
+            read.side_effect = AppSessionError("connector_missing", TOKEN)
+            offline = ask("RR version?")
+            self.assertIn("Latest local version commit", offline["text"])
+            self.assertNotIn(TOKEN, str(offline))
+
+    def test_version_reader_filters_untrusted_metadata(self):
+        from unittest.mock import patch
+        import console_ai_github as github
+        name = "demo/RandomRealm2"
+        with patch.object(github, "Reader") as session:
+            read = session.return_value.__enter__.return_value.read
+            read.side_effect = [
+                {"repository_full_name": name, "default_branch": "release/next"},
+                {"content": json.dumps([{"sha": "b"*40, "commit": {"message": "2.2.0\n" + TOKEN}},
+                                        {"sha": "a"*40, "commit": {"message": "Discuss 2.3.0"}}])},
+                {"content": json.dumps([{"tag_name": "v2.2.0", "draft": False, "prerelease": False,
+                                         "published_at": "2026-12-23", "body": TOKEN}, {"draft": True}])},
+                {"content": json.dumps([{"ref": "refs/tags/2.2.0"}, {"ref": "refs/tags/" + TOKEN}])}]
+            data = github.read_versions("fixture", name)
+            self.assertEqual(data, {"branch": "release/next", "commits": [("2.2.0", "b"*40)],
+                                    "tags": ["2.2.0"], "releases": ["v2.2.0"]})
+            self.assertIn("sha=release%2Fnext", read.call_args_list[1].kwargs["url"])
+            read.side_effect = [{"repository_full_name": name, "default_branch": "daily"},
+                                {"content": "[]"}, ValueError(), {"content": "[]"}]
+            self.assertNotIn("releases", github.read_versions("fixture", name))
+
+    def test_console_github_lookup_scope_and_followups(self):
+        from unittest.mock import patch
+        import console_ai_repositories as repos
+        from console_app_session import AppSessionError
+        root = Path(self.directory).resolve() / "ControlConsole"
+        root.mkdir()
+        name = "demo/CodexControlConsole"
+        row = {"id": "console", "path": str(root), "repositoryUrl": "https://github.com/" + name}
+        def git(directory, *args):
+            return {"rev-parse": str(directory) if args[1] == "--show-toplevel" else "b" * 40,
+                    "remote": "git@github.com:" + name + ".git", "symbolic-ref": "dev",
+                    "log": "b" * 40 + "\x001.0.0"}[args[0]]
+        def ask(prompt, previous="", **kwargs):
+            return repos.lookup(lambda: [row], prompt, previous, git=git, github_executable="fixture",
+                                running="1.2.27", **kwargs)
+        question = "我有一个 Codex GitHub 文件，Codex Console 的 GitHub 文件你看不到吗？"
+        with patch.object(repos, "read_github", return_value=("trunk", '{"version":"1.2.21"}')) as read:
+            local = ask("我想问一下，你能看到我的 Codex Console 吗？")
+            self.assertIn(name, local["text"])
+            self.assertIn("1.2.27", local["text"])
+            self.assertIn("实时窗口", local["text"])
+            self.assertIsNone(ask("帮我修改 Codex Console 的 GitHub 文件"))
+            self.assertIsNone(ask("Can you draw a Codex Console image?"))
+            self.assertIsNone(ask("Read README.md"))
+            self.assertNotIn("repoFile", ask(question, local_only=True))
+            read.assert_not_called()
+            reply = ask(question)
+            read.assert_called_once_with("fixture", name, "app-manifest.json")
+            self.assertTrue(reply["localRepo"] and reply["github"])
+            self.assertIn("1.2.21", reply["text"])
+            self.assertIn("1.2.27", reply["text"])
+            for q, expected in (("那 GitHub 上的文件呢？", "app-manifest.json"), ("那 README 呢？", "README.md"),
+                                ("Read the GitHub README.md.", "README.md"),
+                                ("查看 GitHub 上的 README.md", "README.md"), ("Read docs/Guide.md", "docs/Guide.md")):
+                result = ask(q, reply["repoId"])
+                self.assertEqual(result["repoFile"]["path"], expected)
+                self.assertEqual(result["repoFile"]["ref"], "trunk")
+            read.reset_mock()
+            self.assertIsNone(ask("Read SomeOtherProject README.md", reply["repoId"]))
+            for path in ("../outside.md", ".env", "creds/secrets.json", "C:\\tmp\\doc.txt",
+                         "file.bin", "a.md b.md", "other/CodexControlConsole README.md"):
+                self.assertNotIn("repoFile", ask("Read Codex Console GitHub " + path))
+            row["repositoryUrl"] = "https://github.com/other/CodexControlConsole"
+            self.assertNotIn("github", ask(question))
+            row["enabled"] = False
+            self.assertNotIn(name, str(ask(question)))
+            read.assert_not_called()
+            row.update(repositoryUrl="https://github.com/" + name, enabled=True)
+            read.side_effect = AppSessionError("connector_missing", TOKEN)
+            failure = ask(question)
+            self.assertNotIn(TOKEN, str(failure))
+            self.assertNotIn("github", failure)
+            self.assertIn("GitHub 连接", failure["text"])
+
+    def test_github_default_branch_verified_and_file_bounded(self):
+        from unittest.mock import patch
+        import console_ai_github as github
+        name = "demo/CodexControlConsole"
+        project = {"repository_full_name": name, "default_branch": "release/next"}
+        reader = github.Reader("unused", self.directory)
+        with self.assertRaises(ValueError):
+            reader.read("github.create_issue")
+        with patch.object(github, "Reader") as session:
+            read = session.return_value.__enter__.return_value.read
+            read.side_effect = [project, {"content": "Hello\n" * 125, "encoding": "utf-8"}]
+            branch, text = github.read_github("fixture", name, "README.md")
+            self.assertEqual(branch, "release/next")
+            self.assertEqual(text, "Hello\n" * 100)
+            read.assert_called_with("github.fetch_file", repository_full_name=name, ref=branch, path="README.md",
+                                    start_line=1, end_line=100)
+            read.side_effect = [{**project, "repository_full_name": "other/project"}]
+            with self.assertRaises(ValueError):
+                github.read_github("fixture", name, "README.md")
+            read.side_effect = [project, {"content": "x", "encoding": "base64"}]
+            with self.assertRaises(ValueError):
+                github.read_github("fixture", name, "README.md")
+
     def test_desktop_api_safe_failure_categories(self):
         from unittest.mock import patch
         from urllib.error import HTTPError
@@ -867,13 +1309,14 @@ class AdapterChecks(unittest.TestCase):
         with patch("urllib.request.build_opener") as build:
             send = build.return_value.open
             for status, code, expected in [(400, "invalid_image", "ai_picture_input"), (413, "", "ai_payload"),
-                                            (429, "insufficient_quota", "ai_quota"), (504, "", "ai_timeout")]:
+                                            (429, "insufficient_quota", "ai_quota"), (504, "", "ai_gateway_timeout"),
+                                            (408, "", "ai_request_timeout")]:
                 data = json.dumps({"error": {"message": TOKEN, "code": code}}).encode()
                 send.side_effect = HTTPError("https://api.openai.com/v1/responses", status, TOKEN, {}, io.BytesIO(data))
                 self.error(expected, dispatch)
             send.side_effect = IncompleteRead(TOKEN.encode())
             self.error("provider_unreachable", dispatch)
-            self.assertEqual(send.call_count, 5)
+            self.assertEqual(send.call_count, 6)
 
     def test_ai_catalog_get_no_redirect_and_no_error_body_leak(self):
         from unittest.mock import patch

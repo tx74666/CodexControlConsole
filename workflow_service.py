@@ -13,6 +13,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from urllib.parse import parse_qs, urlencode
@@ -650,6 +651,53 @@ class WorkflowService(CodexWorkMixin, MobileHandoffMixin, MobileDialogueMixin, G
 
     def incubator_create(self, body, prefix="/api/workflow", authorize=None):
         return self._incubator_mutation("create", body, authorize)
+
+    def capture_plan(self, fields, files, *, authorize=None):
+        """One local idea, its original images and a task record. No dispatch."""
+        if set(fields) != {"requestId", "text"}:
+            raise WorkflowError("计划内容无效。")
+        if authorize:
+            authorize()
+        text = _text(fields["text"].replace("\r\n", "\n").replace("\r", "\n"))
+        if not text.strip() and not files:
+            raise WorkflowError("请输入文字或选择图片。")
+        created = []
+        with tempfile.TemporaryDirectory(prefix="plan-", dir=self.jobs_dir) as folder:
+            images = self._mobile_prepare_images(files, Path(folder)) if files else []
+            nonce = {"requestId": fields["requestId"], "text": text, "images": [
+                {key: image[key] for key in ("name", "mimeType", "size", "sha256")} for image in images]}
+            try:
+                with self._db() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    receipt = self._receipt(db, "plan_capture", nonce)
+                    if not receipt:
+                        idea = self._mobile_create_idea(db, text)
+                        identifier = idea["id"]
+                        title = idea["title"] if text.strip() else images[0]["name"][:160]
+                        if title != idea["title"]:
+                            db.execute("UPDATE ideas SET title=? WHERE id=?", (title, identifier))
+                        record = self._mobile_new_record(db, title)
+                        self._set_setting(db, "task-record:" + identifier, record)
+                        ids = [self._mobile_install_image(db, record, image, created) for image in images]
+                        self._message(db, record, "user", text, ids)
+                        context = {"selectedText": "", "referenceIds": [], "attachmentIds": ids}
+                        db.execute("UPDATE records SET primary_attachment_id=?,context=? WHERE id=?",
+                                   (ids[0] if ids else None, _json(context), record))
+                        self._mobile_add_provenance(db, identifier, {"kind": "plan_capture",
+                            "sourceRecordId": record, "attachmentIds": ids})
+                        meta = self._mobile_metadata(db, identifier)
+                        self._set_setting(db, "mobile-idea:" + identifier, {**meta, "attachmentIds": ids})
+                        receipt = {"ideaId": identifier}
+                        self._receipt(db, "plan_capture", nonce, receipt)
+                        self._revision(db, True)
+                    result = self._mobile_idea(db, self._idea(db, receipt["ideaId"]))
+                    if authorize:
+                        authorize()
+            except BaseException:
+                for path in created:
+                    path.unlink(missing_ok=True)
+                raise
+        return {"idea": result, "requestId": fields["requestId"]}
 
     def incubator_update(self, body, prefix="/api/workflow", authorize=None):
         return self._incubator_mutation("update", body, authorize)

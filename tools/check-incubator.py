@@ -43,6 +43,48 @@ class IncubatorChecks(unittest.TestCase):
     def create(self, **fields):
         return self.service.incubator_create(request(**fields))["idea"]
 
+    def test_plan_capture_round_trip_is_one_local_task(self):
+        uploads = []
+        for i in range(4):
+            path = self.root / f"sample{i}.png"
+            Image.new("RGB", (12, 12), (i * 50, 7, 9)).save(path)
+            uploads.append(IncomingFile(path, 0, path.stat().st_size, path.name, "image/png"))
+        for text, images in [("First\r\nLine 2", []), ("", uploads[:1]), ("Plan 中文", uploads)]:
+            fields = request(text=text)
+            first = self.service.capture_plan(fields, images)
+            self.assertEqual(self.service.capture_plan(fields, images), first)
+            self.error(lambda: self.service.capture_plan({**fields, "text": "changed"}, images), 409)
+            idea = first["idea"]
+            self.assertEqual(idea["body"], text.replace("\r\n", "\n"))
+            self.assertEqual(idea["title"], text.splitlines()[0] if text else "sample0.png")
+            self.assertEqual(idea["targetKind"], "none")
+            self.assertEqual(idea["imageCount"], len(images))
+            self.assertEqual(idea["provenance"][0]["kind"], "plan_capture")
+            detail = self.service.detail(idea["workflowRecordId"])
+            self.assertEqual(detail["messages"][0]["attachmentIds"], idea["attachmentIds"])
+            for original, saved in zip(images, idea["attachmentIds"]):
+                self.assertEqual(original.spool.read_bytes(), self.service.attachment("id=" + saved)["path"].read_bytes())
+        reopened = WorkflowService(self.data)
+        self.assertEqual(len(workflow_get(reopened, "mobile/ideas", "", desktop=True)["ideas"]), 3)
+        self.assertEqual(len(reopened.incubator_list()["ideas"]), 3)
+        self.assertFalse(reopened.incubator_list()["dispatches"])
+        self.assertFalse(self.snapshot()["jobs"])
+
+    def test_plan_capture_fails_atomically(self):
+        self.error(lambda: self.service.capture_plan(request(text="  "), []))
+        self.error(lambda: self.service.capture_plan(request(text="x" * 20001), []))
+        self.error(lambda: self.service.capture_plan(request(text="abc", targetKind="codex"), []))
+        path = self.root / "test.png"
+        Image.new("RGB", (30, 40)).save(path)
+        file = IncomingFile(path, 0, path.stat().st_size, path.name, "image/png")
+        self.error(lambda: self.service.capture_plan(request(text=""), [file] * 5))
+        with patch.object(self.service, "_message", side_effect=OSError("simulated full disk")):
+            with self.assertRaises(OSError):
+                self.service.capture_plan(request(text="abc"), [file])
+        self.assertFalse(self.service.incubator_list()["ideas"])
+        self.assertFalse(any(self.snapshot().values()))
+        self.assertFalse(list(self.service.attachments_dir.iterdir()))
+
     def update(self, idea, **fields):
         return self.service.incubator_update(request(id=idea["id"], expectedRevision=idea["revision"], **fields))["idea"]
 

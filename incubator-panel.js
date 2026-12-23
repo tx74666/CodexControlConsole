@@ -205,9 +205,12 @@
       if (state.private || state.busy || !closeTask()) return;
       remember(); const id = `local-${uuid()}`; state.drafts[id] = { id, ...content(), base: null }; state.selectedId = id; state.conflict = null; const stored = persist(); loadEditor(); renderList(); title.focus(); if (stored) say(offline ? "新想法草稿先保留在此页，点击“保存到此手机”。不会发布。" : "新想法先保存在本地。点击“保存想法”同步到电脑，不会发布。");
     }
-    function choose(id) {
+    function choose(id, savedIdea) {
       if (state.private || state.busy || state.taskOpening) return false;
       if (id !== state.selectedId && !closeTask()) return false;
+      // A just-captured desktop idea may precede the list refresh. Never
+      // replace an existing editor draft when opening it from Plan.
+      if (!phone && savedIdea?.id === id && !serverIdea(id)) state.ideas.unshift(savedIdea);
       remember(); const idea = serverIdea(id); if (!state.drafts[id] && idea) state.drafts[id] = { ...content(idea), id, base: idea };
       if (!state.drafts[id]) return false; state.selectedId = id; state.conflict = null; persist(); loadEditor(); renderList(); say("编辑草稿会保留在本地；保存不会发布。"); void openTaskWorkspace(); return true;
     }

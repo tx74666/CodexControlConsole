@@ -1,5 +1,5 @@
-// OpenAI API Chat audio, scoped to the originating desktop conversation.
-window.consoleChatVoice = function ({ root, el, chinese, render, begin, flushDraft, onInput, loadBalance, errorText }) {
+// Shared desktop dictation. Only Chat supplies live call controls and conversation storage.
+window.consoleChatVoice = function ({ root, el, chinese, render, begin, flushDraft, saveDraft, onInput, loadBalance, errorText, wording, onTranscript }) {
   const labels = {
     dictate: ["听写到输入框", "Dictate to composer"], call: ["开始实时语音对话", "Start live voice"],
     allow: ["等待麦克风授权", "Waiting for microphone permission"],
@@ -7,7 +7,12 @@ window.consoleChatVoice = function ({ root, el, chinese, render, begin, flushDra
     recording: ["正在听写", "Recording"], transcribing: ["正在转文字…", "Transcribing…"],
     thinking: ["正在思考", "Thinking"], speaking: ["正在回答", "Speaking"],
     mute: ["静音", "Mute"], resume: ["取消静音", "Unmute"], muted: ["已静音", "Muted"],
-    end: ["挂断", "End"], finish: ["完成", "Done"], cancel: ["取消", "Cancel"],
+    end: ["挂断", "End"], finish: ["停止并转为草稿", "Stop and keep as draft"], cancel: ["取消听写", "Cancel dictation"],
+    submit: ["转写并发送", "Transcribe and send"],
+    retry: ["重新转写到草稿", "Retry as draft"],
+    discard: ["丢弃录音", "Discard recording"],
+    retained: ["录音暂存在此窗口，切换对话或开始新录音会清除。", "Audio stays in this window until you switch chats or start recording again."],
+    background: ["最小化后麦克风会继续工作。", "The microphone stays on when minimized."],
     saving: ["正在保存", "Saving"], image: ["正在生成图片…", "Generating image…"],
     repo: ["正在查询本地仓库…", "Checking local repository…"],
     audio: ["此浏览器无法使用麦克风，请在本机浏览器打开。", "Microphone unavailable. Open Console in a browser on this PC."],
@@ -23,42 +28,49 @@ window.consoleChatVoice = function ({ root, el, chinese, render, begin, flushDra
     failed: ["语音请求失败，请检查网络和 API 权限。", "Voice request failed. Check your connection and API permissions."],
     tooLong: ["输入框已满，以下是未插入的文字", "Composer full. Text not inserted"],
     unsaved: ["未保存此轮对话，请复制下方文字。", "This turn was not saved. Copy the text below."],
+    ...wording,
   };
   const t = key => labels[key]?.[chinese() ? 0 : 1] || errorText(key) || labels.failed[chinese() ? 0 : 1];
-  let active = null, problem = "", recovery = "", chatId;
+  let active = null, problem = "", recovery = "", chatId, retryClip = null;
   const alive = s => s === active && !s.ending;
   const send = (s, event) => {
     if (alive(s) && s.dc?.readyState === "open") s.dc.send(JSON.stringify(event));
   };
-  try {
-    const name = localStorage.getItem("console.ai.voice");
-    if (Array.from(el.VoiceName.options).some(o => o.value === name)) el.VoiceName.value = name;
-  } catch {}
-  el.VoiceName.onchange = () => { try { localStorage.setItem("console.ai.voice", el.VoiceName.value); } catch {} };
+  if (el.VoiceName) {
+    try {
+      const name = localStorage.getItem("console.ai.voice");
+      if (Array.from(el.VoiceName.options).some(o => o.value === name)) el.VoiceName.value = name;
+    } catch {}
+    el.VoiceName.onchange = () => { try { localStorage.setItem("console.ai.voice", el.VoiceName.value); } catch {} };
+  }
   function state(s, key) {
     if (s !== active) return;
     s.state = key;
     el.VoiceState.textContent = t(s.muted && key === "listening" ? "muted" : key);
     el.VoiceStop.disabled = s.ending || (!s.live && key !== "recording");
-    el.Mute.disabled = !s.stream || s.ending;
+    el.VoiceSend.disabled = s.live || el.VoiceStop.disabled;
+    el.VoicePanel.dataset.state = key;
+    if (el.Mute) el.Mute.disabled = !s.stream || s.ending;
   }
   function draw(s) {
     const ctx = el.Wave.getContext("2d"), samples = new Uint8Array(128);
     const born = performance.now();
     let last = 0;
     function paint(now) {
-      if (!alive(s)) return;
+      if (!alive(s) || s.state === "transcribing") return;
       s.frame = requestAnimationFrame(paint);
       if (now - last < 42) return;
       last = now;
       const secs = Math.floor((now - born) / 1000);
       el.VoiceTime.textContent = Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0");
       s.analyser.getByteTimeDomainData(samples);
-      ctx.clearRect(0, 0, 150, 52);
+      const width = Math.max(80, el.Wave.clientWidth * 2);
+      if (el.Wave.width !== width) el.Wave.width = width;
+      ctx.clearRect(0, 0, width, 52);
       ctx.fillStyle = getComputedStyle(el.Wave).color;
-      for (let k = 0; k < 19; k++) {
-        const h = Math.min(48, 5 + Math.abs(samples[k * 6] - 128) * 1.6);
-        ctx.beginPath(); ctx.roundRect(8 * k, 26 - h / 2, 5, h, 2.5); ctx.fill();
+      for (let x = 0; x < width; x += 9) {
+        const h = Math.min(48, 5 + Math.abs(samples[Math.floor(x * samples.length / width)] - 128) * 1.6);
+        ctx.beginPath(); ctx.roundRect(x, 26 - h / 2, 4, h, 2); ctx.fill();
       }
     }
     s.frame = requestAnimationFrame(paint);
@@ -93,10 +105,11 @@ window.consoleChatVoice = function ({ root, el, chinese, render, begin, flushDra
       }
     }
     await s.writes;
-    el.VoiceHeard.textContent = el.VoiceSaid.textContent = "";
+    if (s.live) el.VoiceHeard.textContent = el.VoiceSaid.textContent = "";
     active = null;
     render();
-    if (insert) {
+    if (insert && s.valid()) {
+      if (onTranscript) return onTranscript(insert, s.cursor, s.sendNow);
       const field = el.Prompt;
       if (field.value.length + insert.length > field.maxLength) {
         problem = "tooLong"; recovery = insert; render();
@@ -104,10 +117,36 @@ window.consoleChatVoice = function ({ root, el, chinese, render, begin, flushDra
         const pos = s.cursor ?? field.value.length;
         field.setRangeText(insert, pos, pos, "end");
         onInput();
-        if (!root.hidden) field.focus();
+        // Hidden windows throttle timers. Commit dictation immediately and
+        // only send on an explicit arrow click in the original conversation.
+        if (!s.sendNow || !s.submit()) {
+          void saveDraft();
+          if (!root.hidden && !document.hidden && document.hasFocus()) field.focus();
+        }
       }
     }
-    if (s.billed) void loadBalance();
+    if (s.billed) void loadBalance?.();
+  }
+  async function transcribe(s, clip) {
+    state(s, "transcribing");
+    try {
+      const audio = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("voice_format"));
+        reader.onload = () => resolve(reader.result.split(",")[1]);
+        reader.readAsDataURL(clip);
+      });
+      if (!alive(s)) return;
+      if (!s.valid()) return stop(s);
+      s.billed = true;
+      const result = await s.post("dictate", { audio, mime: clip.type.split(";")[0] });
+      if (!result.text?.trim()) throw new Error("voice_empty");
+      if (alive(s)) await stop(s, result.text);
+    } catch (e) {
+      if (!alive(s)) return;
+      if (s.valid() && !["voice_empty", "voice_format"].includes(e.message)) retryClip = clip;
+      fail(s, e.message);
+    }
   }
   function record(s) {
     const mime = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"]
@@ -119,28 +158,25 @@ window.consoleChatVoice = function ({ root, el, chinese, render, begin, flushDra
     recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
     recorder.onstop = async () => {
       if (!alive(s)) return;
-      state(s, "transcribing");
-      clearTimeout(s.timeout);
-      s.stream.getTracks().forEach(track => track.stop());
-      try {
-        const blob = new Blob(chunks, { type: mime });
-        if (blob.size < 64) throw new Error("voice_empty");
-        if (blob.size > 12 * 1024 * 1024) throw new Error("voice_format");
-        const audio = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onerror = () => reject(new Error("voice_format"));
-          reader.onload = () => resolve(reader.result.split(",")[1]);
-          reader.readAsDataURL(blob);
-        });
-        if (!alive(s)) return;
-        s.billed = true;
-        const result = await s.post("dictate", { audio, mime: mime.split(";")[0] });
-        if (alive(s)) await stop(s, result.text);
-      } catch (e) { fail(s, e.message); }
+      release(s);
+      s.stream = s.ctx = null;
+      const blob = new Blob(chunks, { type: mime });
+      chunks.length = 0;
+      if (blob.size < 64) return fail(s, "voice_empty");
+      if (blob.size > 12 * 1024 * 1024) return fail(s, "voice_format");
+      if (s.retainOnly) {
+        retryClip = blob;
+        return stop(s);
+      }
+      await transcribe(s, blob);
     };
     recorder.start(1000);
     state(s, "recording");
-    s.timeout = setTimeout(() => { if (alive(s) && recorder.state === "recording") recorder.stop(); }, 10 * 60000);
+    s.timeout = setTimeout(() => {
+      if (!alive(s) || recorder.state !== "recording") return;
+      if (s.manualOnly) s.retainOnly = true;
+      recorder.stop();
+    }, 10 * 60000);
   }
   function turnFor(s, id) {
     let turn = s.items.get(id);
@@ -327,14 +363,21 @@ window.consoleChatVoice = function ({ root, el, chinese, render, begin, flushDra
       sdp: offer.sdp, images: s.images });
     if (alive(s)) await pc.setRemoteDescription({ type: "answer", sdp: result.sdp });
   }
-  async function start(live) {
-    if (active || root.hidden) return;
+  async function start(live, clip = null) {
+    if (active || root.hidden || document.hidden) return;
     problem = recovery = "";
-    const s = active = { ...begin(), live, cursor: el.Prompt.selectionEnd || el.Prompt.value.length,
-      items: new Map(), responses: new Map(), turns: [], queue: [], writes: Promise.resolve(), state: "allow" };
-    el.VoiceSaid.textContent = el.VoiceHeard.textContent = el.VoiceTime.textContent = "";
+    retryClip = null;
+    const s = active = { ...begin(), live, cursor: el.Prompt.selectionEnd ?? el.Prompt.value.length,
+      items: new Map(), responses: new Map(), turns: [], queue: [], writes: Promise.resolve(), state: clip ? "transcribing" : "allow" };
+    if (live) el.VoiceSaid.textContent = el.VoiceHeard.textContent = "";
+    el.VoiceTime.textContent = "";
     render();
     try {
+      if (s.prepare) {
+        await s.prepare();
+        if (!alive(s)) return;
+      }
+      if (clip) return transcribe(s, clip);
       if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext ||
           (live && !window.RTCPeerConnection)) throw new Error("audio");
       s.ctx = new AudioContext();
@@ -344,61 +387,119 @@ window.consoleChatVoice = function ({ root, el, chinese, render, begin, flushDra
       });
       if (!alive(s)) { stream.getTracks().forEach(track => track.stop()); return; }
       s.stream = stream;
-      stream.getAudioTracks()[0].onended = () => { if (alive(s)) fail(s, "device"); };
+      stream.getAudioTracks()[0].onended = () => {
+        if (!alive(s) || s.state === "transcribing") return;
+        if (s.recorder?.state === "recording") {
+          problem = "device";
+          s.retainOnly = true;
+          finishRecording(false);
+        } else fail(s, "device");
+      };
       s.analyser = s.ctx.createAnalyser();
       s.analyser.fftSize = 256;
       s.ctx.createMediaStreamSource(stream).connect(s.analyser);
       draw(s);
-      await flushDraft();
+      if (flushDraft) await flushDraft();
       if (!alive(s)) return;
       if (live) await connect(s);
       else record(s);
     } catch (e) {
+      if (alive(s) && clip) retryClip = clip;
       if (alive(s)) fail(s, e.name === "NotAllowedError" ? "permission" :
         ["NotFoundError", "NotReadableError"].includes(e.name) ? "device" : e.message);
     }
   }
   el.Dictate.onclick = () => void start(false);
-  el.VoiceCall.onclick = () => void start(true);
+  if (el.VoiceCall) el.VoiceCall.onclick = () => void start(true);
+  function finishRecording(sendNow) {
+    if (!active || active.live || active.ending || active.recorder?.state !== "recording") return;
+    active.sendNow = sendNow;
+    state(active, "transcribing");
+    active.recorder.stop();
+  }
+  el.VoiceSend.onclick = () => finishRecording(true);
   el.VoiceStop.onclick = () => {
-    if (!active) return;
-    if (active.live) void stop(active);
-    else if (active.recorder?.state === "recording") active.recorder.stop();
+    if (active?.live) void stop(active);
+    else finishRecording(false);
   };
   el.VoiceCancel.onclick = () => { if (active) void stop(active); };
-  el.Mute.onclick = () => {
+  if (el.Mute) el.Mute.onclick = () => {
     if (!active?.stream) return;
     active.muted = !active.muted;
     active.stream.getAudioTracks()[0].enabled = !active.muted && active.dc?.readyState === "open";
     render();
   };
-  function leave() { if (active) void stop(active); }
-  window.addEventListener("pagehide", leave);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) leave(); });
+  // Minimizing the window is not a hang-up. Leaving the module releases
+  // the microphone, but never discards a clip or a transcription in flight.
+  window.addEventListener("pagehide", () => {
+    retryClip = null;
+    if (active) void stop(active);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && active?.ctx?.state === "suspended") active.ctx.resume().catch(() => {});
+  });
+  function leave() {
+    if (!active || active.ending) return;
+    if (active.state === "transcribing") { active.sendNow = false; return; }
+    if (active.recorder?.state === "recording") {
+      active.retainOnly = true;
+      finishRecording(false);
+    } else void stop(active);
+  }
   new MutationObserver(() => { if (root.hidden) leave(); }).observe(root, { attributes: true, attributeFilter: ["hidden"] });
   return {
+    leave,
+    keepClip(clip) {
+      if (active) return;
+      retryClip = clip; problem = recovery = ""; render();
+    },
+    clear() {
+      retryClip = null; problem = recovery = "";
+      if (active) void stop(active);
+    },
     get active() { return Boolean(active); },
+    get hasDraft() { return Boolean(active || retryClip || recovery); },
     render(blocked, files, id) {
       if (id !== chatId) {
         chatId = id;
         problem = recovery = "";
+        retryClip = null;
       }
-      el.Dictate.title = t("dictate");
-      el.VoiceCall.title = t(files ? "files" : "call");
+      el.Dictate.title = t("dictate") + " · " + t("background");
       el.Dictate.setAttribute("aria-label", t("dictate"));
-      el.VoiceCall.setAttribute("aria-label", t("call"));
-      el.Dictate.disabled = blocked;
-      el.VoiceCall.disabled = blocked || Boolean(files);
-      el.VoiceName.disabled = Boolean(active);
+      el.Dictate.disabled = blocked || (!el.VoiceCall && !!retryClip);
+      if (el.VoiceCall) {
+        el.VoiceCall.title = files ? t("files") : t("call") + " · " + t("background");
+        el.VoiceCall.setAttribute("aria-label", t("call"));
+        el.VoiceCall.disabled = blocked || Boolean(files);
+        el.VoiceName.disabled = Boolean(active);
+      }
       el.VoiceError.textContent = problem ? t(problem) + (recovery ? "\n" + recovery : "") : "";
+      if (retryClip && !active) {
+        const retry = document.createElement("button"), discard = document.createElement("button");
+        retry.type = discard.type = "button";
+        retry.textContent = t("retry");
+        retry.disabled = blocked;
+        retry.onclick = () => { if (retryClip) void start(false, retryClip); };
+        discard.textContent = t("discard");
+        discard.onclick = () => { retryClip = null; problem = ""; render(); };
+        el.VoiceError.append(problem ? "\n" : "", t("retained"), " ", retry, " ", discard);
+      }
       el.WriteBox.hidden = Boolean(active);
       el.VoicePanel.hidden = !active;
       if (!active) return;
-      el.Mute.hidden = !active.live;
-      el.Mute.textContent = t(active.muted ? "resume" : "mute");
-      el.Mute.setAttribute("aria-pressed", String(!!active.muted));
-      el.VoiceStop.textContent = t(active.live ? "end" : "finish");
-      el.VoiceCancel.textContent = t("cancel");
+      if (el.Mute) {
+        el.Mute.hidden = !active.live;
+        el.Mute.textContent = t(active.muted ? "resume" : "mute");
+        el.Mute.setAttribute("aria-pressed", String(!!active.muted));
+      }
+      el.VoicePanel.classList.toggle("dictating", !active.live);
+      if (el.VoiceCall) el.VoiceStop.querySelector("span").textContent = active.live ? t("end") : "";
+      el.VoiceSend.hidden = active.live;
+      for (const [control, key] of [[el.VoiceStop, active.live ? "end" : "finish"], [el.VoiceCancel, "cancel"], [el.VoiceSend, "submit"]]) {
+        control.title = t(key);
+        control.setAttribute("aria-label", control.title);
+      }
       el.VoiceCancel.hidden = active.live || active.ending;
       state(active, active.state);
     }

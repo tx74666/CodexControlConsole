@@ -51,7 +51,8 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=console-1.2.21">
+  <link rel="stylesheet" href="styles.css?v=console-1.2.38">
+  <link rel="stylesheet" href="lobby-journal.css?v=1">
   <link rel="stylesheet" href="transfer-panel.css?v=console-transfer-1.0.93-20261011">
   <link rel="stylesheet" href="workflow-panel.css?v=1.2.2">
   <link rel="stylesheet" href="codex-work-panel.css?v=console-mobile-refresh-1.0.93-20261011">
@@ -159,8 +160,9 @@
 
       <div class="console-view-stage">
         <section id="consoleWorkView" class="console-subview panel" data-console-view="work" role="tabpanel" aria-labelledby="consoleWorkTab">
-          <nav class="work-view-nav" aria-label="Console"><button type="button" data-work-view="ideas" aria-pressed="true" data-i18n="consoleTasks">任务 · Chat / Work / Output</button><button type="button" data-work-view="agents" aria-pressed="false">Work Agents</button><details class="work-view-more"><summary data-i18n="consoleMore">其它入口</summary><button type="button" data-work-view="conversations" aria-pressed="false" data-i18n="consoleRecent">Projects / Recents · 会话</button><button type="button" data-work-view="workflow" aria-pressed="false" data-i18n="consoleRecords">独立工作记录</button><button id="consoleDeveloperTools" type="button" data-console-management hidden data-i18n="consoleDevEntry">开发者工具</button></details></nav>
+          <nav class="work-view-nav" aria-label="Console"><button type="button" data-work-view="ideas" aria-pressed="true" data-i18n="consoleTasks">任务 · Chat / Work / Output</button><button type="button" data-work-view="plan" aria-controls="desktopPlanInbox" aria-pressed="false" data-i18n="consolePlan">计划</button><button type="button" data-work-view="agents" aria-pressed="false">Work Agents</button><details class="work-view-more"><summary data-i18n="consoleMore">其它入口</summary><button type="button" data-work-view="conversations" aria-pressed="false" data-i18n="consoleRecent">Projects / Recents · 会话</button><button type="button" data-work-view="workflow" aria-pressed="false" data-i18n="consoleRecords">独立工作记录</button><button id="consoleDeveloperTools" type="button" data-console-management hidden data-i18n="consoleDevEntry">开发者工具</button></details></nav>
           <details class="work-secondary"><summary data-i18n="consoleSubEntry">ChatGPT 订阅连接</summary><p data-i18n="consoleSubHint">正式授权后，手机可选择账号实际提供的模型，文字与选图的回答保存回原记录。</p><a href="./subscription.html" data-i18n="consoleSubSettings">打开订阅连接设置</a></details>
+          <section id="desktopPlanInbox" hidden></section>
           <div id="desktopWorkIdeas"><div id="desktopIncubatorPanel"></div></div>
           <div id="desktopConversationsPanel" hidden></div>
           <details class="work-secondary"><summary data-i18n="consoleChecklist">执行清单</summary>
@@ -571,22 +573,23 @@
     <section id="consoleAiView" data-module-panel="chatgpt" aria-label="ChatGPT" hidden></section>
 
     <section class="randomrealm-workspace" data-module-panel="randomrealm" aria-label="RandomRealm" hidden>
+      <article id="lobbyJournal" class="panel" hidden></article>
       <article id="devRoomPanel" class="panel dev-room-panel" aria-labelledby="devRoomHeading">
         <div class="panel-head">
           <div>
             <div class="section-label">项目枢纽</div>
             <h2 id="devRoomHeading">开发者空间</h2>
+            <span id="spaceStatus" class="dev-room-meta" role="status"></span>
           </div>
-          <div class="space-switch">
-            <button id="spaceGame" type="button" aria-pressed="true">游戏内容</button>
-            <button id="spaceLocal" type="button" aria-pressed="false">本地文档</button>
+          <div class="space-toolbar">
+            <div id="spaceView" class="space-switch" role="group" aria-label="展板浏览方式">
+              <button id="spaceImages" type="button" aria-pressed="true">图文</button>
+              <button id="spaceText" type="button" aria-pressed="false">无图片</button>
+            </div>
+            <button type="button" id="spaceRefresh" class="ghost-button">刷新</button>
           </div>
         </div>
         <section id="spaceScene">
-          <div class="space-toolbar">
-            <span id="spaceStatus" class="dev-room-meta" role="status"></span>
-            <button type="button" id="spaceRefresh" class="ghost-button">刷新</button>
-          </div>
           <div id="spaceLayout" hidden>
             <nav id="spaceBoards"></nav>
             <div id="spaceReader"></div>
@@ -602,70 +605,6 @@
             </div>
           </dialog>
         </section>
-        <div id="spaceLibrary" hidden>
-        <p class="dev-room-intro" data-dev-room-text="intro">面向开发者的文档，在这里查看和修改。</p>
-        <div class="dev-room-view-options" role="group" aria-label="文档浏览方式">
-          <button id="devRoomViewImages" class="ghost-button" type="button" aria-pressed="true">图文</button>
-          <button id="devRoomViewText" class="ghost-button" type="button" aria-pressed="false">无图片</button>
-          <span id="devRoomViewNote" class="dev-room-meta">只改变浏览方式，保留图片和说明。</span>
-        </div>
-        <div class="dev-room-layout">
-          <aside class="dev-room-sidebar" aria-label="本地文档">
-            <div class="dev-room-list-head">
-              <strong data-dev-room-text="documents">全部文档</strong>
-              <button id="devRoomNew" class="ghost-button" type="button" data-dev-room-text="newDocument">＋ 新建</button>
-            </div>
-            <div id="devRoomList" class="dev-room-list"></div>
-          </aside>
-          <section class="dev-room-document" aria-label="文档正文">
-            <div class="dev-room-document-head">
-              <div class="dev-room-heading-group">
-                <h3 id="devRoomTitle">总案</h3>
-                <span id="devRoomSavedAt" class="dev-room-meta"></span>
-              </div>
-              <div class="dev-room-actions">
-                <button id="devRoomEdit" class="ghost-button" type="button" data-dev-room-text="edit">编辑</button>
-                <button id="devRoomCopy" class="ghost-button" type="button" data-dev-room-text="saveCopy" hidden>保存文字副本</button>
-                <button id="devRoomSave" class="ghost-button primary-action" type="button" data-dev-room-text="save" hidden>保存</button>
-              </div>
-            </div>
-            <div id="devRoomRead" class="document-content dev-room-read"></div>
-            <details id="devRoomAgent" class="dev-room-agent" hidden>
-              <summary>代理资料</summary>
-              <div id="devRoomAgentContent" class="document-content dev-room-agent-content"></div>
-            </details>
-            <div id="devRoomEditor" class="dev-room-editor" hidden>
-              <label for="devRoomTitleInput" data-dev-room-text="titleLabel">文档名称</label>
-              <input id="devRoomTitleInput" type="text" maxlength="200" autocomplete="off">
-              <label id="devRoomBodyLabel" for="devRoomBodyInput" data-dev-room-text="bodyLabel">正文</label>
-              <textarea id="devRoomBodyInput" spellcheck="false" placeholder="在这里写下文档内容……"></textarea>
-              <div id="devRoomFields" class="dev-room-fields" hidden></div>
-            </div>
-          </section>
-        </div>
-        <div class="dev-room-footer">
-          <span id="devRoomStatus" role="status" aria-live="polite"></span>
-          <button id="devRoomReload" class="dev-room-reload" type="button" data-dev-room-text="reload">重新读取</button>
-        </div>
-        <details id="devRoomSync" class="dev-room-sync">
-          <summary id="devRoomSyncHeading">与游戏同步</summary>
-          <p id="devRoomStructureNote" class="dev-room-meta">在这里修改已有元素的内容；元素数量、顺序和布局在游戏里调整。</p>
-          <div class="dev-room-sync-actions">
-            <button id="devRoomSyncPull" class="ghost-button" type="button">从游戏更新</button>
-            <button id="devRoomSyncPush" class="ghost-button" type="button">同步当前文档到游戏</button>
-            <button id="devRoomSyncReceipt" class="ghost-button" type="button" hidden>查看同步结果</button>
-          </div>
-          <p id="devRoomSyncStatus" role="status" aria-live="polite"></p>
-          <div id="devRoomSyncPreview" class="dev-room-sync-preview" hidden>
-            <strong id="devRoomSyncPreviewTitle"></strong>
-            <ul id="devRoomSyncChanges"></ul>
-            <div class="dev-room-sync-actions">
-              <button id="devRoomSyncApply" class="ghost-button primary-action" type="button">确认更新到 Console</button>
-              <button id="devRoomSyncDismiss" class="ghost-button" type="button">返回文档</button>
-            </div>
-          </div>
-        </details>
-        </div>
       </article>
       <article class="panel randomrealm-main-panel">
         <div class="panel-head">
@@ -1481,13 +1420,14 @@
 <script src="workflow-panel.js?v=1.2.2"></script>
 <script src="codex-work-panel.js?v=console-mobile-refresh-1.0.93-20261011"></script>
 <script src="conversations-panel.js?v=console-images-1.1.51-20261101"></script>
-<script src="incubator-panel.js?v=console-mobile-refresh-1.0.93-20261011"></script>
-<script src="dev-room-editor.js?v=dev-room-readable-1"></script>
+<script src="incubator-panel.js?v=1.2.38"></script>
+  <script src="plan-inbox.js?v=1.2.38"></script>
 
   <script src="lyrics-sentence-timeline.js?v=1.1.14"></script>
-  <script src="console-ai-voice.js?v=1.2.21"></script>
-  <script src="console-ai.js?v=1.2.21"></script>
-  <script src="app.js?v=console-1.2.21"></script>
+  <script src="console-ai-voice.js?v=1.2.38"></script>
+  <script src="console-ai.js?v=1.2.38"></script>
+  <script src="app.js?v=console-1.2.38"></script>
+  <script src="lobby-journal.js?v=1"></script>
 <script src="phone-pairing.js?v=console-connect-1.0.27"></script>
 <script src="phone-offline-export.js?v=console-connect-1.0.27"></script>
 <script src="console-developer-update.js?v=console-developer-update-1.0.93-20261011"></script>

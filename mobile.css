@@ -8,3 +8,46 @@ body[data-phone-tab=work] .app-header{padding:calc(10px + env(safe-area-inset-to
 body[data-phone-tab=work][data-work-view=workflow] #phoneWorkNotice,body[data-phone-tab=work][data-work-view=workflow] #phoneWorkflowDetails>summary{display:none}body[data-phone-tab=work][data-work-view=workflow] #phoneWorkflowDetails{margin-top:0;border-top:0;padding-top:0}
 
 .work-view-nav{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}.work-view-nav button{min-height:44px;padding:9px 16px;border:1px solid var(--line,#39465b);border-radius:9px;background:var(--panel,#1c283b);color:var(--text,#e5edff);font:inherit;cursor:pointer}.work-view-nav button[aria-pressed=true]{border-color:var(--accent,#78b6ff);background:var(--accent,#78b6ff);color:#101e30;font-weight:700}@media(max-width:700px){.work-view-nav button{flex:1;padding:9px 8px;font-size:13px}}
+
+/* Paired Plan and API conversation */
+body[data-work-view=plan] #workPanel > .document-section,
+body[data-work-view=api] #workPanel > .document-section {display:none}
+body:is([data-work-view=plan],[data-work-view=api]) .work-view-nav {flex-wrap:nowrap;overflow:auto;scrollbar-width:none}
+body:is([data-work-view=plan],[data-work-view=api]) .work-view-nav > :is([data-work-view=ideas],[data-work-view=agents],details) {display:none}
+body:is([data-work-view=plan],[data-work-view=api]) .work-view-nav > button {flex:1 0 auto;white-space:nowrap}
+#phonePlanInbox,#phoneApiPanel {max-width:750px;margin:auto;min-width:0;padding-bottom:env(safe-area-inset-bottom)}
+#phonePlanInbox .plan-heading,#phonePlanInbox .plan-actions,#phonePlanInbox #planVoicePanel:not([hidden]),#phoneApiPanel .phone-api-row {display:flex;align-items:center;gap:7px;justify-content:space-between}
+#phonePlanInbox .plan-heading {margin:14px 0;flex-wrap:wrap}
+#phonePlanInbox :is(h2,h3),#phoneApiPanel h2 {margin:0;font-size:18px}
+#phonePlanInbox small,#phoneApiPanel :is(small,p) {color:var(--muted);font-size:12px}
+#phonePlanInbox .plan-compose {background:var(--panel);border:1px solid var(--line);padding:12px;border-radius:18px}
+#phonePlanInbox #planText,#phoneApiPanel textarea,#phoneApiPanel select,#phonePlanInbox #planSearch {font:inherit;font-size:16px;background:var(--bg);border:1px solid var(--line);border-radius:12px;color:var(--text);padding:10px;min-width:0;max-width:100%}
+#phonePlanInbox #planText,#phoneApiPanel textarea {width:100%;field-sizing:content;min-height:78px;max-height:36dvh;resize:vertical}
+#phonePlanInbox #planText {border:none;background:transparent;padding:4px}
+#phonePlanInbox #planSearch {width:48%}
+#phonePlanInbox .plan-actions {margin:8px 0;flex-wrap:wrap}
+#phonePlanInbox button,#phoneApiPanel button {font-size:14px;padding:7px 10px;flex:none}
+#phonePlanInbox #planDictate {margin-left:auto;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:44px}
+#phonePlanInbox #planVoicePanel button {width:44px;border-radius:50%;display:grid;place-items:center}
+#phonePlanInbox #planVoiceState {font-size:11px;color:var(--muted);max-width:36%}
+#phonePlanInbox #planWave {height:24px;flex:1;width:0;color:var(--accent)}
+#phonePlanInbox #planVoicePanel:not([data-state=recording]) :is(canvas,small) {display:none}
+#phonePlanInbox :is(#planSave,#planVoiceSend),#phoneApiSend {background:var(--accent-bg);color:white;border-color:transparent}
+#phonePlanInbox :is(#planVoiceError,#planError):not(:empty) {color:#ffb1a8;padding:10px 0;white-space:pre-line}
+#phonePlanInbox :is(#planPreviews,.plan-gallery) {display:flex;flex-wrap:wrap;gap:8px}
+#phonePlanInbox img {display:block;object-fit:cover;height:72px;width:72px;border-radius:10px}
+#phonePlanInbox #planPreviews > div {position:relative}
+#phonePlanInbox #planPreviews button {position:absolute;top:-5px;right:-4px;border-radius:50%;min-height:32px;padding:2px;width:32px}
+#phonePlanInbox details {border-top:1px solid var(--line);padding:6px 0}
+#phonePlanInbox summary {display:flex;align-items:center;gap:8px;min-height:46px}
+#phonePlanInbox summary img {width:38px;height:38px}
+#phonePlanInbox summary strong {flex:1;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#phonePlanInbox details p,#phoneApiLog article {white-space:pre-wrap;overflow-wrap:anywhere}
+#planToast {position:fixed;z-index:150;top:calc(env(safe-area-inset-top) + 14px);left:50%;transform:translateX(-50%);border-radius:24px;background:var(--accent-bg);color:white;padding:11px 20px}
+#phoneApiPanel .phone-api-row {margin:8px 0}
+#phoneApiPanel select {flex:1}
+#phoneApiLog {max-height:46dvh;overflow:auto;overscroll-behavior:contain}
+#phoneApiLog article {margin:9px 0;padding:10px 12px;line-height:1.55;font-size:16px}
+#phoneApiLog .phone-api-user {background:var(--panel);border-radius:15px;max-width:90%;width:fit-content;margin-left:auto}
+#phoneApiLog img {display:block;max-width:100%;border-radius:12px}
+@media(max-width:420px){#phonePlanInbox #planDictate span{display:none}#phonePlanInbox .plan-actions{gap:4px}#phonePlanInbox button{padding:6px 8px}}

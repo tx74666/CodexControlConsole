@@ -69,6 +69,7 @@
     const sidebarAction = (label, action, extra = false) => { const item = button(label, () => { leaveSidebar(); action(); }, "dialogue-sidebar-item"); (extra ? sidebarExtraButtons : sidebarMainButtons).push(item); return item; };
     const currentDiscussion = sidebarAction("当前对话", showCurrentDiscussion), savedIdeas = sidebarAction("保存的想法", () => void showIdeas());
     sidebarNav.append(currentDiscussion, savedIdeas, sidebarAction(offline ? "连接电脑继续" : "电脑会话", () => offline ? options.onConnect?.() : openModule("conversations")), sidebarAction("当前对话的执行进度", () => openModule("workflow")));
+    if (options.phone && !offline) sidebarNav.append(sidebarAction("计划收件箱 · Plan", () => openModule("plan")), sidebarAction("ChatGPT API", () => openModule("api")));
     sidebarMore.append(sidebarMoreSummary);
     for (const item of [{ label: "互传", module: "transfer" }, { label: "音乐", module: "music" }, { label: "资料", module: "documents" }, { label: "原工作区与导入", module: "legacy" }, ...(offline ? [{ label: "资料与更新", module: "settings" }] : [])]) sidebarMore.append(sidebarAction(item.label, () => openModule(item.module), true));
     sidebarHeading.append(make("strong", "Console"), sidebarClose); sidebar.append(sidebarHeading, sidebarNav, sidebarIdeas, sidebarMore);
@@ -76,6 +77,11 @@
     const back = button("‹ 返回", () => void goBack(), "dialogue-back"), ideasButton = button("想法", () => void showIdeas());
     const more = make("details", "", "dialogue-more"), summary = make("summary", "更多"), menu = make("div", "", "dialogue-menu"), menuMeta = make("p", "", "dialogue-menu-meta");
     const clearMenuAction = button("清空当前讨论", () => { more.open = false; void clearDiscussion(); }); menu.append(clearMenuAction);
+    if (options.phone && !offline) {
+      for (const [id, label] of [["api","ChatGPT API"],["plan","计划收件箱 · Plan"]]) {
+        menu.prepend(button(label, () => { more.open = false; openModule(id); }));
+      }
+    }
     menu.append(button("刷新当前页面", () => { more.open = false; void refresh(); }));
     const chatTransport = field("select", "讨论通道", "dialogue-channel"), connectionNote = make("p", "", "dialogue-source-note");
     for (const choice of [{ id: "browser_chat", name: "浏览器普通 Chat" }, { id: "chatgpt_subscription", name: "ChatGPT 订阅" }]) { const item = make("option", choice.name); item.value = choice.id; chatTransport.append(item); }
@@ -105,18 +111,40 @@
     const executionView = make("section", "", "dialogue-execution-view"), executionText = field("textarea", "执行稿", "dialogue-keypoint-editor"), saveExecution = button("保存执行稿", () => void updateIdea({ executionDraft: executionText.value }), "dialogue-primary"), handover = button("交给 Codex", () => void handToCodex(), "dialogue-primary"), executionActions = make("div", "", "dialogue-detail-actions"); executionText.rows = 12; executionActions.append(saveExecution, handover); executionView.append(make("h3", "准备好以后再执行"), make("p", "整理本轮想改什么、预期结果与范围。下一步集中核对 Codex 工作区后再确认执行。", "dialogue-source-note"), executionText, executionDraftReview, executionActions);
     content.append(context, welcome, messages, pending, guidePending, listView, detailView, executionView);
     const newResult = button("有新回复 ↓", () => { state.newResults = false; newResult.hidden = true; window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" }); }, "dialogue-new-result");
-    const composer = make("form", "", "dialogue-composer"), shell = make("div", "", "dialogue-composer-shell"), composerInput = field("textarea", "提问或保存想法"), composeActions = make("div", "", "dialogue-compose-actions"), composeLeft = make("div", "", "dialogue-compose-left"), composeRight = make("div", "", "dialogue-compose-right"), tier = field("select", "回答档位", "dialogue-tier");
-    composerInput.placeholder = "想问什么，或先记下来…"; composerInput.rows = 1; composerInput.maxLength = 20000;
+    const composer = make("form", "", "dialogue-composer"), shell = make("div", "", "dialogue-composer-shell"), composerInput = field("textarea", "提问或保存想法"), composeActions = make("div", "", "dialogue-compose-actions"), composeRight = make("div", "", "dialogue-compose-right"), tier = field("select", "回答档位", "dialogue-tier");
+    composerInput.placeholder = "问点什么…"; composerInput.rows = 1; composerInput.maxLength = 20000;
     for (const choice of tiers) { const option = make("option", choice.label); option.value = choice.id; tier.append(option); } tier.value = state.tier;
-    const saveOnly = button("只保存", () => void saveIdea()), send = button("发送 ↑", () => void sendMessage(), "dialogue-send"), attach = button("＋", () => imageInput.click()), imageInput = field("input", "选择图片文件"), pendingImages = make("div", "", "dialogue-attachment-grid"); attach.setAttribute("aria-label", "添加图片"); imageInput.type = "file"; imageInput.accept = "image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif"; imageInput.multiple = true; imageInput.hidden = true;
+    const tools = make("div", "", "dialogue-input-tools"), plus = button("＋", () => toggleTools(tools.hidden), "dialogue-plus");
+    const measure = make("span", "", "dialogue-measure");
+    measure.setAttribute("aria-hidden", "true");
+    tools.id = "dialogue-tools-" + uuid(); tools.hidden = true;
+    plus.setAttribute("aria-controls", tools.id); plus.setAttribute("aria-expanded", "false");
+    plus.setAttribute("aria-label", "添加图片或只保存想法");
+    const saveOnly = button("只保存", () => { toggleTools(false); void saveIdea(); });
+    const send = button("发送 ↑", () => void sendMessage(), "dialogue-send");
+    const attach = button("添加图片", () => { toggleTools(false); imageInput.click(); }), imageInput = field("input", "选择图片文件"), pendingImages = make("div", "", "dialogue-attachment-grid"); attach.setAttribute("aria-label", "添加图片"); imageInput.type = "file"; imageInput.accept = "image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif"; imageInput.multiple = true; imageInput.hidden = true;
     const tierSummary = button("高", () => toggleModelSettings(), "dialogue-tier-summary"), modelSettings = make("section", "", "dialogue-model-settings"), modelSettingsId = `dialogue-model-settings-${uuid()}`, closeModelSettings = button("收起设置", () => toggleModelSettings(false)), tierLabel = make("label", "回答档位");
     modelSettings.id = modelSettingsId; modelSettings.hidden = true; modelSettings.setAttribute("aria-label", "模型与回答档位设置"); tierSummary.setAttribute("aria-controls", modelSettingsId); tierSummary.setAttribute("aria-expanded", "false"); tierLabel.append(tier); modelSettings.append(closeModelSettings, tierLabel);
-    const status = make("div", "", "dialogue-status"), draftStatus = make("p"), capabilityStatus = make("p", "", "dialogue-capability-status"); status.setAttribute("role", "status"); status.append(draftStatus, capabilityStatus); composeLeft.append(attach, tierSummary); composeRight.append(saveOnly, send); composeActions.append(composeLeft, composeRight); shell.append(pendingImages, composerInput, modelSettings, composeActions, imageInput); composer.append(shell, status); root.classList.add("mobile-dialogue"); root.replaceChildren(top, replyTabs, notice, content, newResult, composer, sidebar);
-    const savedImagePicker = make("section", "", "dialogue-saved-image-picker"), savedImageChoices = make("div", "", "dialogue-attachment-grid"); savedImagePicker.setAttribute("aria-label", "本轮图片，勾选才会发送"); savedImagePicker.append(savedImageChoices); savedImagePicker.hidden = true; shell.insertBefore(savedImagePicker, composerInput);
+    const status = make("div", "", "dialogue-status"), draftStatus = make("p"), capabilityStatus = make("p", "", "dialogue-capability-status"); status.setAttribute("role", "status"); status.append(draftStatus, capabilityStatus); tools.append(attach, saveOnly);
+    const mic = button("", () => toggleDictation(), "dialogue-mic");
+    mic.setAttribute("aria-label", "语音听写"); mic.setAttribute("aria-pressed", "false");
+    mic.append(make("span"));
+    const speechPanel = make("div", "", "dialogue-speech"), speechNote = make("p");
+    const speakZh = button("中文", () => startSpeech("zh-CN")), speakEn = button("English", () => startSpeech("en-US"));
+    const cancelSpeech = button("取消听写", () => endSpeech());
+    speechNote.setAttribute("role", "status"); speechPanel.hidden = true;
+    const speechStop = button("■", () => finishSpeech(false)), speechSend = button("↑", () => finishSpeech(true));
+    speechStop.setAttribute("aria-label", "停止并转为草稿");
+    speechSend.setAttribute("aria-label", "转写并发送");
+    speechPanel.append(cancelSpeech, speechNote, speakZh, speakEn, speechStop, speechSend);
+    let speech = null;
+    composeRight.append(tierSummary, mic, send);
+    composeActions.append(plus, measure, composerInput, composeRight);
+    shell.append(pendingImages, modelSettings, tools, speechPanel, composeActions, imageInput); composer.append(shell, status); root.classList.add("mobile-dialogue"); root.replaceChildren(top, replyTabs, notice, content, newResult, composer, sidebar);
+    const savedImagePicker = make("section", "", "dialogue-saved-image-picker"), savedImageChoices = make("div", "", "dialogue-attachment-grid"); savedImagePicker.setAttribute("aria-label", "本轮图片，勾选才会发送"); savedImagePicker.append(savedImageChoices); savedImagePicker.hidden = true; shell.insertBefore(savedImagePicker, modelSettings);
     const receiptRecovery = make("section", "", "dialogue-receipt-recovery"), receiptRecoveryText = make("p"), checkOriginal = button("核对上一条", () => void recoverPendingSend()), retryOriginal = button("重试上一条原请求", () => void retryPendingSend()); receiptRecovery.append(receiptRecoveryText, checkOriginal, retryOriginal); receiptRecovery.hidden = true; composer.insertBefore(receiptRecovery, shell);
     const viewGuideReplies = button("Guide 回复", () => void showGuideReplies(), "dialogue-guide-replies"); viewGuideReplies.setAttribute("aria-label", "查看本讨论最新的 Codex Guide 回复"); replyTabs.append(viewGuideReplies);
     const modelRow = make("div", "", "dialogue-model-row"), modelLabel = make("label", "模型"), subscriptionModel = field("select", "ChatGPT 订阅实际模型", "dialogue-model"), modelFeedback = make("p", "", "dialogue-model-feedback"), modelCheck = button("查看模型状态", () => void readSubscriptionStatus(true), "dialogue-model-check"); modelFeedback.setAttribute("role", "status"); modelFeedback.setAttribute("aria-live", "polite"); modelRow.append(modelLabel, subscriptionModel, modelFeedback, modelCheck); modelSettings.append(modelRow);
-    document.addEventListener("pointerdown", event => { if (!state.active) return; for (const popup of [more, ideaMore, savedImagePicker]) if (popup.open && !popup.contains(event.target)) popup.open = false; }, { capture: true });
     sidebar.addEventListener("cancel", event => { event.preventDefault(); closeSidebar(); });
     sidebar.addEventListener("close", () => { if (!sidebar.open) finishSidebarClose(); });
     sidebar.addEventListener("click", event => { if (event.target !== sidebar) return; const bounds = sidebar.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeSidebar(); });
@@ -130,6 +158,7 @@
     function setConnectionStatus(text, connected) { connectionStatus.textContent = typeof text === "string" ? text.trim().slice(0, 60) : ""; connectionStatus.hidden = !connectionStatus.textContent; connectionStatus.dataset.connected = typeof connected === "boolean" ? String(connected) : "unknown"; }
     const initialConnection = options.getConnectionStatus?.(); if (initialConnection) setConnectionStatus(initialConnection.text, initialConnection.connected);
     function openSidebar() {
+      closeInputPanels();
       if (!state.active || sidebar.open || typeof sidebar.showModal !== "function") return;
       more.open = ideaMore.open = savedImagePicker.open = false;
       sidebarReturnFocus = sidebarButton; sidebarScroll = window.scrollY; sidebarRestoreFocus = true;
@@ -187,7 +216,105 @@
       catch { state.storageFailed = true; renderDraftStatus(); say(storageFailureNotice, true); return false; }
     }
     function say(text = "", error = false) { notice.textContent = text; notice.dataset.error = String(error); }
-    function autosize(input, limit = 170) { input.style.height = "auto"; input.style.height = `${Math.min(limit, Math.max(48, input.scrollHeight || 48))}px`; input.style.overflowY = input.scrollHeight > limit ? "auto" : "hidden"; }
+    function autosize(input, limit = 170) {
+      const prompt = input === composerInput;
+      if (prompt) {
+        if (measure.textContent !== input.value) measure.textContent = input.value;
+        const expanded = state.replyTarget === "codex_guide" || input.value.includes("\n") || measure.scrollWidth > measure.clientWidth;
+        composeActions.dataset.expanded = String(expanded);
+        limit = Math.max(52, Math.min(limit, Math.floor((window.visualViewport?.height || window.innerHeight) * 0.28)));
+      }
+      const scroll = input.scrollTop;
+      input.style.height = "auto";
+      const height = Math.max(prompt ? 25 : 48, input.scrollHeight || 0);
+      input.style.height = String(Math.min(limit, height)) + "px";
+      input.style.overflowY = height > limit ? "auto" : "hidden";
+      if (height > limit) input.scrollTop = scroll;
+    }
+    if (window.ResizeObserver) new window.ResizeObserver(() => autosize(composerInput)).observe(measure);
+    function toggleTools(open) {
+      if (open) {
+        endSpeech();
+        if (modelSettingsOpen) toggleModelSettings(false);
+      }
+      tools.hidden = !open;
+      plus.setAttribute("aria-expanded", String(open));
+    }
+    function endSpeech(message = "") {
+      const previous = speech;
+      speech = null;
+      if (previous) { window.clearTimeout(previous.timer); previous.abort(); }
+      speechStop.hidden = speechSend.hidden = true;
+      speechPanel.dataset.recording = "false";
+      composeActions.hidden = false;
+      mic.setAttribute("aria-pressed", "false");
+      mic.setAttribute("aria-label", "语音听写");
+      speechPanel.hidden = !message;
+      speechNote.textContent = message;
+      speakZh.hidden = speakEn.hidden = Boolean(message);
+      cancelSpeech.textContent = message ? "关闭提示" : "取消听写";
+      cancelSpeech.setAttribute("aria-label", cancelSpeech.textContent);
+      if (previous) updateControls();
+    }
+    function toggleDictation() {
+      if (!speechPanel.hidden) return endSpeech();
+      toggleTools(false);
+      if (modelSettingsOpen) toggleModelSettings(false);
+      if (!window.isSecureContext || !(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+        endSpeech("请使用手机键盘上的麦克风听写，文字可编辑。");
+        composerInput.focus({ preventScroll: true });
+        return;
+      }
+      endSpeech();
+      speechPanel.hidden = false;
+      speechNote.textContent = "选择语言开始听写。浏览器可能将语音交给识别服务。说完默认填入草稿。";
+    }
+    function finishSpeech(submit) {
+      if (!speech || speech.finishing || (submit && speechSend.disabled)) return;
+      speech.finishing = true;
+      speech.submit = submit;
+      speechSend.disabled = speechStop.disabled = true;
+      speechNote.textContent = "转写中…";
+      speech.timer = window.setTimeout(() => endSpeech("转写超时，请重试。"), 15000);
+      try { speech.stop(); } catch { endSpeech("听写已中断。"); }
+    }
+    function startSpeech(language) {
+      if (speech || mic.disabled || !state.active || state.view !== "chat") return;
+      const original = composerInput.value, session = state.session?.id, generation = state.generation, target = state.replyTarget;
+      const from = composerInput.selectionStart ?? original.length, to = composerInput.selectionEnd ?? from;
+      try {
+        const listener = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+        speech = listener;
+        listener.lang = language;
+        listener.continuous = false;
+        listener.interimResults = false;
+        listener.onresult = event => {
+          if (listener !== speech) return;
+          if (state.generation !== generation || !state.active || state.view !== "chat" || document.hidden ||
+              session !== state.session?.id || composerInput.value !== original || state.composing) return endSpeech();
+          const transcript = Array.from(event.results).filter(r => r.isFinal).map(r => r[0].transcript).join("");
+          if (!transcript.trim()) return;
+          if (original.length - (to - from) + transcript.length > composerInput.maxLength) return endSpeech("听写结果过长，请分段输入。");
+          endSpeech();
+          composerInput.setRangeText(transcript, from, to, "end");
+          composerInput.dispatchEvent(new Event("input", { bubbles: true }));
+          if (listener.submit && target === state.replyTarget && !state.pending && !offline && !send.disabled) void sendMessage();
+        };
+        listener.onerror = () => { if (speech === listener) endSpeech("听写暂不可用，请使用手机键盘听写。"); };
+        listener.onend = () => { if (speech === listener) endSpeech("没有听清，请重试。"); };
+        speakZh.hidden = speakEn.hidden = true;
+        speechNote.textContent = "正在听写…";
+        speechPanel.dataset.recording = "true";
+        composeActions.hidden = true;
+        speechStop.hidden = speechStop.disabled = speechSend.disabled = false;
+        speechSend.hidden = offline;
+        cancelSpeech.textContent = "×";
+        cancelSpeech.setAttribute("aria-label", "取消听写");
+        mic.setAttribute("aria-pressed", "true"); mic.setAttribute("aria-label", "取消听写");
+        updateControls();
+        listener.start();
+      } catch { endSpeech("浏览器无法启动听写，请使用手机键盘听写。"); }
+    }
     function draftKey() { return state.session?.id || (state.pending?.action === "mobile/dialogue/clear" ? state.pending.payload?.sessionId : "") || "unopened"; }
     function renderDraftStatus() {
       draftStatus.textContent = state.storageFailed ? !offline && state.session && !state.dirty ? "草稿已同步电脑；本机保存失败" : "草稿尚未保存在此手机" : offline ? state.session || state.dirty ? "草稿已保存在此手机" : "只保存留在此手机" : state.dirty ? "草稿已保存在此手机" : state.session ? "草稿已同步电脑" : "";
@@ -200,6 +327,7 @@
     }
     function restoreDraft() { const local = state.drafts[draftKey()], localDirty = Boolean(local?.unsynced && (state.session || local.userEdited === true || local.text)); composerInput.value = localDirty ? local.text || "" : state.session?.draft?.text ?? local?.text ?? ""; state.dirty = localDirty; autosize(composerInput); renderDraftStatus(); }
     function selectReplyTarget(value) {
+      closeInputPanels();
       if (!["chat", "codex_guide"].includes(value) || state.busy) return;
       if (state.composing) { queuedReplyTarget = value; return; }
       queuedReplyTarget = null; if (value === state.replyTarget || !saveLocalDraft()) return;
@@ -209,6 +337,7 @@
     }
     function toggleModelSettings(value = !modelSettingsOpen) {
       if (state.replyTarget !== "chat" || state.composing) return;
+      if (value) closeInputPanels();
       modelSettingsOpen = Boolean(value); renderSubscription();
       if (!modelSettingsOpen && modelSettings.contains(document.activeElement)) tierSummary.focus({ preventScroll: true });
     }
@@ -298,6 +427,9 @@
       chatTab.setAttribute("aria-pressed", String(!guideSelected)); guideTab.setAttribute("aria-pressed", String(guideSelected));
       replyTabs.hidden = state.view !== "chat";
       send.textContent = guideSelected ? state.pending?.action === "mobile/dialogue/guide-send" ? "核对原请求" : "发给 Codex Guide" : "发送 ↑";
+      send.setAttribute("aria-label", guideSelected ? send.textContent : "发送");
+      send.dataset.guide = String(guideSelected);
+      autosize(composerInput);
       subscriptionModel.replaceChildren();
       const empty = make("option", state.subscriptionReading ? "正在读取模型状态…" : catalog?.connected ? "请选择实际模型" : catalog?.status === "catalog_required" ? "模型目录尚未准备好" : "模型暂不可选，请查看下方状态"); empty.value = ""; subscriptionModel.append(empty);
       const valid = state.subscription && catalog?.connected && state.subscription.connectionId === catalog.connectionId && state.subscription.catalogRevision === catalog.catalogRevision && catalog.models.some(item => item.slug === state.subscription.modelSlug);
@@ -575,6 +707,7 @@
     }
     function currentDialogueJob(job) { const session = state.session; return Boolean(session?.isCurrent === true && session.clientId === state.clientId && state.detail?.record?.id === session.recordId && job?.recordId === session.recordId && job.kind === "discuss" && job.purpose === "discussion" && job.mobileDialogue?.id === session.id && job.mobileDialogue.clientId === state.clientId && job.mobileDialogue.recordId === session.recordId && typeof job.id === "string" && job.id && typeof job.appDispatch?.id === "string" && job.appDispatch.id); }
     function renderView() {
+      closeInputPanels();
       modelSettingsOpen = false;
       root.dataset.view = state.view; back.hidden = state.view === "chat"; ideasButton.hidden = state.view !== "chat"; clearMenuAction.hidden = state.view !== "chat";
       title.textContent = ({ chat: "当前对话", ideas: state.archived ? "归档想法" : "想法", detail: state.idea?.title || "想法", execution: "执行稿" })[state.view];
@@ -586,6 +719,12 @@
     function updateControls() { const clearing = state.pending?.action === "mobile/dialogue/clear"; clearMenuAction.disabled = state.busy || state.composing; const empty = !composerInput.value.trim(), hasImages = currentFiles().length > 0 || (state.session?.draft?.attachmentIds || []).length > 0; send.disabled = state.busy || clearing || empty && !hasImages || state.composing || state.chatTransport === "chatgpt_subscription" && !subscriptionReady(); saveOnly.disabled = state.busy || clearing || empty && !currentFiles().length && !(state.session?.draft?.attachmentIds || []).length || state.composing; attach.disabled = state.busy || Boolean(state.pending) || Boolean(uploadRequest); tier.disabled = state.busy || state.chatTransport === "chatgpt_subscription" && Boolean(state.pending); chatTransport.disabled = state.busy || Boolean(state.pending) || offline; subscriptionModel.disabled = state.busy || Boolean(state.pending) || state.subscriptionReading || !state.subscriptionStatus?.connected; if (cancelPendingButton) cancelPendingButton.disabled = state.busy || state.composing || Boolean(state.pending && state.pending.action !== "mobile/dialogue/cancel-pending"); ideaTitle.disabled = ideaBody.disabled = executionText.disabled = !state.idea; copyIdea.disabled = archiveIdea.disabled = !state.idea || state.busy; saveEdit.hidden = !state.editorDirty; saveEdit.disabled = !state.idea || state.busy || editComposing.body || state.editorDirty && !editSourceMatches("body"); handover.disabled = !state.idea || state.busy || editComposing.execution || !executionText.value.trim() || !editSourceMatches("execution"); saveExecution.disabled = handover.disabled; discussIdea.disabled = !state.idea || state.busy || state.editorDirty; executionDraft.disabled = !state.idea || state.busy || state.editorDirty; carryIdea.disabled = !state.idea || state.busy || state.editorDirty; managementSubmit.disabled = state.busy || !state.management?.ready; managementCancel.disabled = state.busy; retryManagement.hidden = !state.pending?.management; retryManagement.disabled = state.busy || !state.idea; if (pointEditor) { pointEditor.save.disabled = state.busy || pointEditor.composing || !pointSourceMatches(pointEditor.draft) || !pointTextForSave(pointEditor.input.value); pointEditor.cancel.disabled = state.busy; if (pointEditor.rebase) pointEditor.rebase.disabled = state.busy; } const imageLocked = state.busy || Boolean(state.pending) || Boolean(uploadRequest); for (const remove of imageRemovalButtons) remove.disabled = imageLocked; for (const label of savedImageChoices.children) for (const node of label.children) if (node.type === "checkbox") node.disabled = imageLocked; const guideMode = state.replyTarget === "codex_guide", guideUnknown = state.pending?.action === "mobile/dialogue/guide-send";
       if (guideMode) send.disabled = state.busy || state.composing || clearing || Boolean(state.pending && !guideUnknown) || !guideUnknown && (empty && !hasImages || !offline && !state.guide?.available);
       else if (guideUnknown) send.disabled = true;
+      mic.disabled = plus.disabled = state.busy || state.composing;
+      if (speech) {
+        speechSend.disabled = Boolean(speech.finishing || state.pending || state.busy || state.composing ||
+          (guideMode ? !state.guide?.available : state.chatTransport === "chatgpt_subscription" && !subscriptionReady()));
+        send.disabled = saveOnly.disabled = true;
+      }
       tierSummary.disabled = state.busy || state.composing; chatTab.disabled = guideTab.disabled = state.busy;
       const recoverable = ["mobile/dialogue/send", "mobile/dialogue/guide-send"].includes(state.pending?.action);
       receiptRecovery.hidden = state.view !== "chat" || !recoverable;
@@ -839,6 +978,8 @@
       const currentSync = draftSync; try { await currentSync; } finally { if (draftSync === currentSync) draftSync = null; }
     }
     async function sendMessage() {
+      if (speech || state.composing || send.disabled) return;
+      closeInputPanels();
       const generation = state.generation;
       if (["mobile/dialogue/send", "mobile/dialogue/guide-send"].includes(state.pending?.action)) { await recoverPendingSend(); return; }
       if (state.replyTarget === "codex_guide") { await sendGuideMessage(); return; }
@@ -901,6 +1042,7 @@
       say("当前讨论已重新开始；旧草稿、原回答与保存的想法仍然保留。"); return true;
     }
     async function clearDiscussion() {
+      closeInputPanels();
       const generation = state.generation;
       if (state.busy || state.composing) return;
       if (state.pending && state.pending.action !== "mobile/dialogue/clear") { say("上一条操作是否送达还需要核对，暂不切换讨论；原草稿与请求编号保留。", true); return; }
@@ -1221,6 +1363,21 @@
       closeSidebar(false); composerInput.focus({ preventScroll: true }); composerInput.scrollIntoView?.({ block: "nearest", behavior: "auto" }); return true;
     }
     async function copyText(text) { try { if (!navigator.clipboard?.writeText) throw new Error("请长按内容选择并复制。"); await navigator.clipboard.writeText(text); say("已复制。"); } catch (error) { fail(error); } }
+    function closeInputPanels() {
+      toggleTools(false);
+      if (!speechPanel.hidden || speech) endSpeech();
+    }
+    document.addEventListener("pointerdown", event => {
+      if (!state.active) return;
+      for (const popup of [more, ideaMore, savedImagePicker]) if (popup.open && !popup.contains(event.target)) popup.open = false;
+      if (tools.contains(event.target) || plus.contains(event.target) ||
+          speechPanel.contains(event.target) || mic.contains(event.target)) return;
+      if (event.target === send && speech) return;
+      closeInputPanels();
+    }, { capture: true });
+    composer.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !state.composing && !event.isComposing) closeInputPanels();
+    });
     composer.addEventListener("submit", event => event.preventDefault());
     packInput.addEventListener("change", async () => { const generation = state.generation; const file = packInput.files?.[0]; packInput.value = ""; if (!file || state.busy || !options.onImportPack) return; state.busy = true; updateControls(); try { const receipt = await options.onImportPack(file); requireGeneration(generation); if (!receipt?.imported?.ideaId) throw new Error("导入回执无法核对，原资料保留。"); state.busy = false; await openIdea(receipt.imported.ideaId); requireGeneration(generation); say("这条手机想法已导入，手机原副本保留；尚未发送或执行。"); } catch (error) { fail(error); } finally { if (generation === state.generation) { state.busy = false; updateControls(); } } });
     imageInput.addEventListener("change", async () => {
@@ -1233,24 +1390,24 @@
       try { if (draftSync) await draftSync; if (fileReading) await fileReading; if (generation !== state.generation) return; await ensureSession(); if (fileOwner && fileOwner !== state.session?.id && files.length) { await writeFiles({ id: `${filesKey}:${fileOwner}`, files, uploadRequest, fileOwner }); if (generation !== state.generation) return; files = []; uploadRequest = null; } fileOwner = state.session.id; files.push(...chosen); renderFiles(); await saveFiles(); if (generation === state.generation) say("图片草稿已保存在此手机；只保存不会发送。"); }
       catch (error) { if (generation === state.generation) { fileError = true; fail(error); } } finally { if (generation === state.generation) { state.busy = false; updateControls(); } }
     });
-    composerInput.addEventListener("input", () => { saveLocalDraft(true); window.clearTimeout(draftTimer); draftTimer = window.setTimeout(() => void syncDraft(), 800); }); composerInput.addEventListener("compositionstart", () => { state.composing = true; updateControls(); }); composerInput.addEventListener("compositionend", () => { state.composing = false; saveLocalDraft(true); if (queuedReplyTarget) selectReplyTarget(queuedReplyTarget); });
-    composerInput.addEventListener("keydown", event => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing && !state.composing) { event.preventDefault(); void sendMessage(); } });
+    composerInput.addEventListener("input", () => { closeInputPanels(); saveLocalDraft(true); window.clearTimeout(draftTimer); draftTimer = window.setTimeout(() => void syncDraft(), 800); }); composerInput.addEventListener("compositionstart", () => { closeInputPanels(); state.composing = true; updateControls(); }); composerInput.addEventListener("compositionend", () => { state.composing = false; saveLocalDraft(true); if (queuedReplyTarget) selectReplyTarget(queuedReplyTarget); });
+    composerInput.addEventListener("keydown", event => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing && event.keyCode !== 229 && !event.repeat && !state.composing && !speech) { event.preventDefault(); void sendMessage(); } });
     tier.addEventListener("change", () => { if (state.busy || state.chatTransport === "chatgpt_subscription" && state.pending || !tiers.some(item => item.id === tier.value)) { tier.value = state.tier; return; } state.tier = tier.value; saved.tier = state.tier; if (state.chatTransport === "chatgpt_subscription" && state.subscription) state.subscription = chooseSubscriptionModel(state.subscription.modelSlug) || state.subscription; persist(); saveLocalDraft(); renderCapability(); updateControls(); void syncDraft(); });
     chatTransport.addEventListener("change", () => { if (state.busy || state.pending || offline || !["browser_chat", "chatgpt_subscription"].includes(chatTransport.value)) { chatTransport.value = state.chatTransport; return; } state.chatTransport = chatTransport.value; saved.chatTransport = state.chatTransport; persist(); saveLocalDraft(); renderCapability(); updateControls(); void syncDraft(); if (state.chatTransport === "chatgpt_subscription") void readSubscriptionStatus(); });
     subscriptionModel.addEventListener("change", () => { if (state.busy || state.pending || state.subscriptionReading || !state.subscriptionStatus?.connected || !state.subscriptionStatus.models.some(item => item.slug === subscriptionModel.value)) { renderSubscription(); return; } state.subscription = chooseSubscriptionModel(subscriptionModel.value); saved.chatTransport = state.chatTransport; persist(); saveLocalDraft(); renderCapability(); updateControls(); void syncDraft(); });
     ideaTitle.addEventListener("input", persistEditor); ideaBody.addEventListener("input", persistEditor); executionText.addEventListener("input", persistExecution);
     for (const [input, kind] of [[ideaTitle, "body"], [ideaBody, "body"], [executionText, "execution"]]) { input.addEventListener("compositionstart", () => { editComposing[kind] = true; updateControls(); }); input.addEventListener("compositionend", () => { editComposing[kind] = false; kind === "body" ? persistEditor() : persistExecution(); }); }
     search.addEventListener("input", () => { state.search = search.value; state.listScroll = 0; persist(); void loadIdeas(); }); project.addEventListener("change", () => { state.project = project.value; state.listScroll = 0; persist(); void loadIdeas(); });
-    window.addEventListener("pagehide", () => { pageClosed = true; closeSidebar(false); closeResultStream(); capturePointEditor(); saveLocalDraft(); if (state.editorDirty) persistEditor(); if (state.view === "execution" && state.idea && executionText.value !== (state.idea.executionDraft || "")) persistExecution(); });
+    window.addEventListener("pagehide", () => { pageClosed = true; closeInputPanels(); closeSidebar(false); closeResultStream(); capturePointEditor(); saveLocalDraft(); if (state.editorDirty) persistEditor(); if (state.view === "execution" && state.idea && executionText.value !== (state.idea.executionDraft || "")) persistExecution(); });
     window.addEventListener("pageshow", () => { pageClosed = false; if (state.active) void refresh(); });
-    const viewport = () => { const value = window.visualViewport?.height || window.innerHeight; root.style.setProperty("--dialogue-viewport", `${value}px`); }; window.visualViewport?.addEventListener("resize", viewport); window.addEventListener("resize", viewport); viewport();
-    document.addEventListener("visibilitychange", () => { capturePointEditor(); if (!document.hidden && state.active) void refresh(); else if (document.hidden) { closeResultStream(); saveLocalDraft(); } });
+    const viewport = () => { const value = window.visualViewport?.height || window.innerHeight; root.style.setProperty("--dialogue-viewport", `${value}px`); autosize(composerInput); }; window.visualViewport?.addEventListener("resize", viewport); window.addEventListener("resize", viewport); viewport();
+    document.addEventListener("visibilitychange", () => { capturePointEditor(); if (!document.hidden && state.active) void refresh(); else if (document.hidden) { closeInputPanels(); closeResultStream(); saveLocalDraft(); } });
     window.addEventListener("offline", () => closeResultStream());
     window.addEventListener("online", () => { if (state.active) void refresh(); });
     window.addEventListener("codex:dialogue-result", event => { if (state.active && event.detail?.clientId === state.clientId && event.detail?.sessionId === state.session?.id && event.detail?.recordId === state.session?.recordId) void refresh(); });
     persist(); restoreDraft(); renderCapability(); renderView();
     fileReading = blobs.get(filesKey).then(value => { if (value?.files) { files = value.files; fileOwner = value.fileOwner || null; uploadRequest = value.uploadRequest || null; renderFiles(); } }).catch(() => { /* No claim of file recovery is made without a readable store. */ }).finally(() => { fileReading = null; });
-    return { setConnectionStatus, focusComposer, setActive(value) { const changed = state.active !== Boolean(value); state.active = Boolean(value); if (state.active && changed) { root.hidden = false; void refresh(); } else if (!state.active) { closeSidebar(false); closeResultStream(); capturePointEditor(); saveLocalDraft(); more.open = false; modelSettingsOpen = false; renderSubscription(); } }, refresh, getWorkSource, getWorkScope, hasDraft() { return state.busy || fileReading || fileWriting || fileError || currentFiles().length > 0 || state.dirty && Boolean(composerInput.value.trim()) || state.editorDirty || Object.values(state.editDrafts).some(draft => draft?.dirty || draft?.executionDirty) || Object.keys(state.pointDrafts).length > 0 || state.manageDirty || Boolean(state.pending); }, canReload() { return !state.busy && !state.manageDirty && !draftSync && !fileReading && !fileWriting && !fileError && !state.storageFailed && !state.composing && !pointEditor?.composing && !editComposing.body && !editComposing.execution; }, async prepareReload() { capturePointEditor(); saveLocalDraft(); if (state.editorDirty) persistEditor(); if (state.view === "execution" && state.idea && executionText.value !== (state.idea.executionDraft || "")) persistExecution(); return !state.storageFailed && !state.busy && !state.manageDirty && !draftSync && !fileReading && !fileWriting && !fileError && !state.composing && !pointEditor?.composing && !editComposing.body && !editComposing.execution; }, clear() { saveLocalDraft(); closeSidebar(false); closeResultStream(); resultKey = resultCursor = ""; resultPending = null; capturePointEditor(); pointEditor = null; state.generation += 1; state.busy = state.reading = state.composing = state.subscriptionReading = false; receiptReading = resultDraining = resultTransition = resultStopped = false; resultReconnectAttempts = 0; absentReceiptOperation = null; draftSync = null; editComposing.body = editComposing.execution = false; window.clearTimeout(draftTimer); controllers.forEach(item => item.abort()); controllers.clear(); state.active = false; state.session = state.detail = state.guide = state.idea = state.ideaDetail = state.management = null; queuedReplyTarget = null; modelSettingsOpen = false; state.manageDirty = false; managementSequence++; managementView.hidden = true; state.ideas = []; loadedIdeaList = detailReturn = null; renderSidebarIdeas(); state.messageIds.clear(); messages.replaceChildren(); ideaList.replaceChildren(); detailAttachments.replaceChildren(); root.hidden = true; }, openIdea, showIdeas };
+    return { setConnectionStatus, focusComposer, setActive(value) { const changed = state.active !== Boolean(value); state.active = Boolean(value); if (state.active && changed) { root.hidden = false; void refresh(); } else if (!state.active) { closeInputPanels(); closeSidebar(false); closeResultStream(); capturePointEditor(); saveLocalDraft(); more.open = false; modelSettingsOpen = false; renderSubscription(); } }, refresh, getWorkSource, getWorkScope, hasDraft() { return state.busy || fileReading || fileWriting || fileError || currentFiles().length > 0 || state.dirty && Boolean(composerInput.value.trim()) || state.editorDirty || Object.values(state.editDrafts).some(draft => draft?.dirty || draft?.executionDirty) || Object.keys(state.pointDrafts).length > 0 || state.manageDirty || Boolean(state.pending); }, canReload() { return !speech && !state.busy && !state.manageDirty && !draftSync && !fileReading && !fileWriting && !fileError && !state.storageFailed && !state.composing && !pointEditor?.composing && !editComposing.body && !editComposing.execution; }, async prepareReload() { if (speech) return false; capturePointEditor(); saveLocalDraft(); if (state.editorDirty) persistEditor(); if (state.view === "execution" && state.idea && executionText.value !== (state.idea.executionDraft || "")) persistExecution(); return !state.storageFailed && !state.busy && !state.manageDirty && !draftSync && !fileReading && !fileWriting && !fileError && !state.composing && !pointEditor?.composing && !editComposing.body && !editComposing.execution; }, clear() { closeInputPanels(); saveLocalDraft(); closeSidebar(false); closeResultStream(); resultKey = resultCursor = ""; resultPending = null; capturePointEditor(); pointEditor = null; state.generation += 1; state.busy = state.reading = state.composing = state.subscriptionReading = false; receiptReading = resultDraining = resultTransition = resultStopped = false; resultReconnectAttempts = 0; absentReceiptOperation = null; draftSync = null; editComposing.body = editComposing.execution = false; window.clearTimeout(draftTimer); controllers.forEach(item => item.abort()); controllers.clear(); state.active = false; state.session = state.detail = state.guide = state.idea = state.ideaDetail = state.management = null; queuedReplyTarget = null; modelSettingsOpen = false; state.manageDirty = false; managementSequence++; managementView.hidden = true; state.ideas = []; loadedIdeaList = detailReturn = null; renderSidebarIdeas(); state.messageIds.clear(); messages.replaceChildren(); ideaList.replaceChildren(); detailAttachments.replaceChildren(); root.hidden = true; }, openIdea, showIdeas };
   }
   window.CodexMobileDialogue = Object.freeze({ create });
 })();

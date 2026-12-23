@@ -21,6 +21,8 @@ const context = {
   workspaceTodoGroups: [{ id: 'work' }, { id: 'home' }],
   workspaceTodoPersonalMode: false, activeWorkspacePlan: null,
   desktopCodexWorkPanel: null,
+  consoleEdition: "public", activeModuleId: "workspace", activeConsoleView: "work", activeWorkView: "ideas",
+  desktopPlanInbox: { hasDraft() { return false; }, offerLatest(href) { this.href = href; } },
   desktopTransferPanel: { hasDraft() { return false; } },
   desktopWorkflowPanel: { hasDraft() { return false; } },
   desktopIncubatorPanel: { hasDraft() { return false; } },
@@ -51,6 +53,12 @@ assert.equal(context.els.workspaceTodoCategory.value, 'home');
 assert.equal(stored.get('existing-todos'), '[{"text":"keep existing"}]');
 for (const version of [buildVersion, '0.9.9', 'bad', '999.bad']) context.refreshForNewConsoleVersion(version);
 assert.equal(reloads, 0, 'same/older/invalid server must not reload a page');
+assert.equal(context.desktopPlanInbox.href, undefined);
+context.desktopPlanInbox.hasDraft = () => true;
+context.refreshForNewConsoleVersion("99.0.0");
+assert.equal(reloads, 0, 'Plan dictation and drafts must block automatic reload');
+assert.equal(context.desktopPlanInbox.href, "/workspace.html?consoleView=work&workView=plan&edition=public");
+context.desktopPlanInbox.hasDraft = () => false;
 context.els.workspaceTodoInput.value = 'new draft';
 context.desktopTransferPanel.hasDraft = () => true;
 context.refreshForNewConsoleVersion('99.0.0');

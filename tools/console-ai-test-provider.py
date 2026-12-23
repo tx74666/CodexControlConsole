@@ -34,6 +34,8 @@ def run(directory):
                 if other["action"] == "resume":
                     break
                 respond(other)
+        if request.get("fail") == "timeout":
+            raise WorkflowModelError("ai_read_timeout", "fixture", 502)
         if request.get("fail"):
             raise WorkflowModelError("ai_image_invalid", "fixture", 502)
         if route in ("images/generations", "images/edits"):
@@ -76,13 +78,38 @@ def run(directory):
         emit(response)
 
     # Fixed metadata only. Never consult the user's real Git settings or repository.
-    adapter.desktop_repository_list = lambda: [{"path": str(Path(directory).resolve()),
-        "id": "example", "repositoryUrl": "https://github.com/old-owner/Random-Realm"}]
+    console = Path(directory).resolve() / "ControlConsole"
+    console.mkdir()
+    game = Path(directory).resolve() / "RandomRealm2"
+    game.mkdir()
+    adapter.desktop_console_version = "1.2.27"
+    adapter.desktop_github_executable = "fixture"
+    adapter.desktop_repository_list = lambda: [
+        {"path": str(game), "id": "example", "repositoryUrl": "https://github.com/demo-org/Random-Realm"},
+        {"path": str(console), "id": "console", "repositoryUrl": "https://github.com/demo-org/CodexControlConsole"}]
     def git(root, *args):
+        remote = "CodexControlConsole" if root == console else "Random-Realm"
         return {"rev-parse": str(root) if args[-1] == "--show-toplevel" else "a" * 40,
-                "remote": "git@github.com:demo-org/Random-Realm.git", "symbolic-ref": "main",
+                "remote": f"git@github.com:demo-org/{remote}.git", "symbolic-ref": "main",
                 "log": "a" * 40 + "\x001.0.0"}[args[0]]
-    with patch.object(adapter, "_request", side_effect=provider), patch("console_ai_repositories.ReadOnlyGit", return_value=git):
+    def github(exe, name, path):
+        assert exe == "fixture" and name == "demo-org/CodexControlConsole"
+        return "trunk", {"app-manifest.json": '{"version":"1.2.21"}',
+                         "README.md": '<img src=x onerror=alert(1)>private-excerpt'}[path]
+    def notion_lookup(_, prompt, *, project=False, previous=()):
+        if "absent" in prompt:
+            raise WorkflowModelError("ai_notion_missing", "no matching text", 404)
+        source = {"title": "Agent.md", "id": "12345678-1234-4321-8000-123456789012", "excerpt": "reference-only-data"}
+        if project:
+            source["projectTerms"] = ["Mira"]
+            if prompt == "那她的眼睛呢？" and previous != ["Mira"]:
+                raise WorkflowModelError("ai_notion_missing", "missing follow-up", 404)
+        return [source]
+    with patch.object(adapter, "_request", side_effect=provider), patch("console_ai_repositories.ReadOnlyGit", return_value=git), \
+            patch("console_ai_repositories.read_versions", return_value={
+                "branch": "daily", "commits": [("2.2.0", "b" * 40)], "releases": [], "tags": []}), \
+            patch("console_ai_repositories.read_github", side_effect=github), \
+            patch("console_ai_notion.lookup", side_effect=notion_lookup):
         key = {"revision": "", "key": "isolated-fixture-only"}
         desktop_ai(adapter, "catalog", key)
         desktop_ai(adapter, "save", {**key, "model": "gpt-6.3-astra", "effort": "", "limit": 4096})

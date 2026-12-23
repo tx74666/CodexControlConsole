@@ -1189,20 +1189,37 @@ h2 {
 }
 
 .dev-room-panel { grid-column: 1 / -1; padding: 24px; }
-.dev-room-panel > .panel-head { flex-wrap: wrap; gap: 10px; }
-.panel-head > .space-switch { display: flex; gap: 2px; background: var(--card-bg); padding: 4px; border-radius: 11px; border: 1px solid var(--line); }
-.space-switch button { background: none; border: 1px solid transparent; border-radius: 8px; color: var(--muted); font: inherit; font-size: 13px; font-weight: 650; padding: 7px 14px; cursor: pointer; }
+.dev-room-panel > .panel-head { flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+#spaceStatus { display: block; margin-top: 4px; }
+#spaceView { display: flex; flex: auto; min-width: max-content; gap: 2px; background: var(--card-bg); padding: 4px; border-radius: 11px; border: 1px solid var(--line); }
+.space-switch button { flex: auto; background: none; border: 1px solid transparent; border-radius: 8px; color: var(--muted); font: inherit; font-size: 13px; font-weight: 650; padding: 7px 12px; cursor: pointer; }
 .space-switch [aria-pressed="true"] { background: var(--panel); border-color: var(--line); color: var(--green); }
-.space-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.panel-head > .space-toolbar, .space-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .space-toolbar > :first-child { flex: 1; min-width: 100px; overflow-wrap: anywhere; }
 .space-toolbar .ghost-button { min-height: 30px; min-width: 34px; padding: 5px 11px; font-size: 13px; }
-#spaceScene > .space-toolbar { margin: 3px 0 12px; }
+#spaceRefresh { min-height: 36px; }
 #spaceLayout { display: grid; grid-template-columns: clamp(184px, 19%, 246px) minmax(0, 1fr); border: 1px solid var(--line); border-radius: 13px; overflow: hidden; }
 #spaceBoards, #spaceReader { height: clamp(460px, calc(100dvh - 344px), 960px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-#spaceBoards { background: var(--card-bg); border-right: 1px solid var(--line); padding: 10px; }
-#spaceBoards button { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 10px; font-size: 14px; margin-bottom: 2px; }
-#spaceBoards button:first-child { font-weight: 700; margin-bottom: 12px; color: var(--green); }
+#spaceBoards { background: var(--card-bg); border-right: 1px solid var(--line); padding: 10px; min-width: 0; }
+#spaceBoards button { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 7px 9px; font-size: 14px; margin-bottom: 2px; min-height: 35px; }
+#spaceBoards #spaceGallery { font-weight: 700; margin-bottom: 8px; color: var(--green); }
 #spaceBoards small { color: var(--muted); font-size: 11px; font-weight: 500; }
+#spaceGallery + .space-group { border-top: 1px solid var(--line); padding-top: 7px; }
+.space-group > summary { list-style: none; display: flex; align-items: center; gap: 11px; min-height: 38px; padding: 7px 11px; border-radius: 8px; color: var(--text); font-size: 14px; font-weight: 650; cursor: pointer; user-select: none; }
+.space-group > summary::-webkit-details-marker { display: none; }
+.space-group > summary::before { content: ""; width: 7px; height: 7px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.space-group[open] > summary::before { transform: rotate(45deg) translate(-1px, -1px); }
+.space-group > summary:hover { background: var(--panel); }
+.space-group > summary:focus-visible { outline: 2px solid var(--line-strong); outline-offset: 1px; }
+.space-group:not([open]):has([aria-current="true"]) > summary { color: var(--green); }
+.space-children { margin: 1px 0 6px 14px; padding-left: 8px; border-left: 1px solid var(--line); }
+@media (prefers-reduced-motion: no-preference) {
+  .space-group > summary::before { transition: transform 150ms ease; }
+  @supports (interpolate-size: allow-keywords) {
+    .space-group::details-content { interpolate-size: allow-keywords; block-size: 0; overflow: clip; transition: block-size 160ms ease, content-visibility 160ms allow-discrete; }
+    .space-group[open]::details-content { block-size: auto; }
+  }
+}
 #spaceReader { padding: 0 clamp(12px, 2vw, 34px) 24px; position: relative; }
 #spaceReader > .space-toolbar { position: sticky; top: 0; z-index: 1; background: var(--solid-popover-bg); padding: 14px 0; }
 #spaceReader > .space-toolbar select { max-width: 46%; min-height: 30px; padding: 5px; font-size: 13px; }
@@ -1231,8 +1248,8 @@ h2 {
 #spaceViewer .space-toolbar { margin-top: 10px; font-size: 14px; }
 @media (max-width: 760px) {
   #spaceLayout { grid-template-columns: minmax(0, 1fr); }
-  #spaceBoards { display: flex; gap: 6px; height: auto; overflow-x: auto; border: 0; padding: 6px; }
-  #spaceBoards button, #spaceBoards button:first-child { width: auto; margin: 0; white-space: nowrap; flex-shrink: 0; }
+  #spaceBoards { height: auto; max-height: clamp(260px, 43dvh, 360px); border: 0; border-bottom: 1px solid var(--line); padding: 7px; }
+  #spaceBoards button, .space-group > summary { min-height: 33px; padding-block: 5px; }
   #spaceReader { height: 65dvh; }
   #spaceReader > .space-toolbar select { max-width: 100%; }
   .space-cover img { height: auto; max-height: 40dvh; }
@@ -9250,6 +9267,66 @@ body.music-track-dragging .delete-track-button {
   .dev-room-media img { max-height: 340px; }
 }
 
+/* Workspace · Plan */
+#consoleWorkView:has(#desktopPlanInbox:not([hidden])) > .work-secondary { display: none; }
+#desktopPlanInbox { max-width: 960px; margin: 22px auto; font-size: 14px; }
+#desktopPlanInbox :is(.plan-heading,.plan-actions,#planList summary,#planPreviews,.plan-gallery) { display: flex; align-items: center; gap: 10px; min-width: 0; }
+#desktopPlanInbox .plan-heading { flex-wrap: wrap; justify-content: space-between; margin: 18px 0 12px; }
+#desktopPlanInbox :is(h2,h3) { margin: 0; font-size: 18px; }
+#desktopPlanInbox h3 { font-size: 15px; }
+#desktopPlanInbox small { color: var(--muted); font-size: 12px; font-weight: 400; }
+#desktopPlanInbox .plan-compose { position: relative; border-radius: 18px; border: 1px solid var(--line); background: var(--meta-bg); padding: 15px; }
+#desktopPlanInbox .plan-compose:focus-within { border-color: var(--line-strong); }
+#desktopPlanInbox .plan-compose.is-over::after { content: attr(data-drop); position: absolute; inset: 0; display: grid; place-items: center; border: 2px dashed var(--status-success); background: var(--solid-popover-bg); border-radius: inherit; pointer-events: none; font-size: 16px; }
+#desktopPlanInbox #planText { width: 100%; min-height: 60px; max-height: 40vh; field-sizing: content; resize: vertical; border: 0; background: transparent; color: var(--text); padding: 3px; outline: 0; font: inherit; font-size: 16px; line-height: 1.55; }
+#desktopPlanInbox #planText::placeholder { color: var(--muted); }
+#desktopPlanInbox .plan-actions { flex-wrap: wrap; margin-top: 10px; }
+#desktopPlanInbox button { font-size: 13px; min-height: 34px; padding: 7px 13px; }
+#desktopPlanInbox #planSave { min-width: 100px; }
+#desktopPlanInbox #planWriteBox[hidden] { display: none; }
+#desktopPlanInbox #planVoicePanel:not([hidden]) { display: flex; align-items: center; gap: 9px; margin-top: 10px; }
+#desktopPlanInbox #planVoicePanel:not([data-state=recording]) :is(#planWave,#planVoiceTime) { display: none; }
+#desktopPlanInbox #planWave { flex: 1; width: 0; min-width: 0; height: 26px; color: var(--muted); }
+#desktopPlanInbox #planVoiceState { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+#desktopPlanInbox #planVoiceTime { font-variant-numeric: tabular-nums; }
+#desktopPlanInbox #planVoicePanel button:not([hidden]) { display: grid; place-items: center; border-radius: 50%; width: 36px; height: 36px; flex: none; padding: 0; }
+#desktopPlanInbox #planDictate { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; }
+#desktopPlanInbox #planLatest { font-size: 13px; color: var(--green); }
+#desktopPlanInbox .plan-compose { container-type: inline-size; }
+@container (max-width: 385px) {
+  #desktopPlanInbox #planDictate span { display: none; }
+  #desktopPlanInbox #planDictate { padding: 6px; }
+  #desktopPlanInbox #planWriteBox { gap: 6px; }
+  #desktopPlanInbox #planSave { min-width: 0; }
+}
+#desktopPlanInbox :is(#planDictate,#planVoiceStop) { margin-left: auto; }
+#desktopPlanInbox #planVoiceCancel { font-size: 21px; }
+#desktopPlanInbox #planVoiceSend { color: white; background: #087653; border-color: transparent; }
+#desktopPlanInbox #planVoiceError:not(:empty) { margin-top: 10px; white-space: pre-wrap; font-size: 13px; color: var(--muted); }
+#desktopPlanInbox #planVoiceError button { padding: 4px 9px; border-radius: 8px; background: var(--card-bg); color: var(--text); border: 1px solid var(--line); cursor: pointer; }
+#desktopPlanInbox #planSave:enabled { color: white; background: #087653; border-color: transparent; }
+#desktopPlanInbox #planSave:enabled:hover { background: #086445; }
+#desktopPlanInbox button:disabled { opacity: .55; cursor: default; }
+#desktopPlanInbox #planError:not(:empty) { margin-top: 10px; color: var(--status-danger); }
+#desktopPlanInbox :is(#planPreviews,.plan-gallery) { flex-wrap: wrap; }
+#desktopPlanInbox #planPreviews > div { position: relative; margin: 10px 4px 0 0; }
+#desktopPlanInbox img { display: block; width: 84px; height: 72px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+#desktopPlanInbox img[hidden] { display: none; }
+#desktopPlanInbox #planPreviews button { position: absolute; top: -7px; right: -7px; background: var(--solid-popover-bg); color: var(--text); border: 1px solid var(--line); width: 24px; min-height: 24px; height: 24px; padding: 0; border-radius: 50%; font-size: 17px; line-height: 1; }
+#desktopPlanInbox #planSearch { min-width: 0; width: min(240px,100%); border: 1px solid var(--line); border-radius: 9px; background: var(--meta-bg); color: var(--text); padding: 8px 11px; }
+#desktopPlanInbox #planList > small { display: inline-block; padding: 14px 6px; }
+#desktopPlanInbox details { border-top: 1px solid var(--line); }
+#desktopPlanInbox details[open] { padding-bottom: 14px; }
+#desktopPlanInbox summary { padding: 12px 4px; list-style: none; cursor: pointer; }
+#desktopPlanInbox summary:hover { color: var(--status-success); }
+#desktopPlanInbox summary::after { content: ""; width: 6px; height: 6px; margin: -3px 5px 0; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); flex: none; }
+#desktopPlanInbox details[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
+#desktopPlanInbox summary strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#desktopPlanInbox summary img { width: 36px; height: 36px; border-radius: 7px; }
+#desktopPlanInbox p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; margin: 0 4px 12px; }
+#planToast:not([hidden]) { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); z-index: 100; padding: 12px 20px; border-radius: 24px; background: var(--solid-popover-bg); border: 1px solid var(--line-strong); color: var(--text); box-shadow: var(--shadow); pointer-events: none; font-size: 14px; font-weight: 600; }
+@media (max-width: 650px) { #planLimits { order: 3; flex-basis: 100%; } }
+
 /* Desktop Console · AI */
 .console-subnav .console-subtab { padding-inline: 5px; }
 #consoleAiView { display: grid; grid-template-columns: minmax(295px, 32%) minmax(0, 1fr); gap: 14px; }
@@ -9257,7 +9334,24 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView h2 { font-size: 18px; margin: 0; }
 #consoleAiView .ai-sidebar { display: flex; flex-direction: column; align-self: start; padding: 16px; gap: 9px; }
 #aiQuestion { width: min(420px, 90vw); border: 1px solid var(--line); border-radius: 16px; padding: 22px; color: var(--text); background: var(--solid-popover-bg); box-shadow: var(--shadow); }
-#aiQuestion::backdrop { background: #0007; }
+#aiQuestion::backdrop, #aiKnowledgeEditor::backdrop { background: #0007; }
+#consoleAiView #aiKnowledge:not([hidden]) { display: flex; gap: 8px; align-items: center; padding: 12px 4px 6px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--text); text-decoration: none; }
+#consoleAiView #aiKnowledge:hover, #aiKnowledgeState[data-label=knowledgeOn] { color: var(--status-success); }
+#aiKnowledgeState { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--muted); }
+#aiKnowledgeEditor { width: min(560px, 94vw); border: 1px solid var(--line); border-radius: 16px; padding: 0; color: var(--text); background: var(--solid-popover-bg); box-shadow: var(--shadow); }
+#aiKnowledgeForm { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; max-height: 86vh; gap: 12px; padding: 20px; font-size: 13px; }
+#aiKnowledgeForm .ai-note { margin: 0; }
+#aiKnowledgeForm .ai-row label { display: flex; align-items: center; gap: 6px; }
+#consoleAiView #aiKnowledgeUse { width: 16px; height: 16px; margin: 0; accent-color: var(--green); }
+#aiKnowledgeBody { overflow: auto; padding: 4px; overscroll-behavior: contain; }
+#aiKnowledgeBody label { display: grid; gap: 6px; margin-bottom: 8px; }
+#consoleAiView #aiKnowledgeBody :is(input,textarea) { font-weight: 400; line-height: 1.55; resize: vertical; }
+#aiKnowledgeProfile { margin-bottom: 14px; }
+#aiKnowledgeTopics { margin-top: 8px; }
+#aiKnowledgeTopics details { border-top: 1px solid var(--line); padding: 0 3px; }
+#aiKnowledgeTopics summary { cursor: pointer; padding: 11px 0; overflow-wrap: anywhere; }
+#consoleAiView #aiKnowledgeTopics button { color: var(--status-danger); margin-bottom: 10px; }
+#aiKnowledgeError { flex: 1; color: var(--status-danger); font-size: 12px; }
 #aiQuestion form { display: grid; gap: 20px; }
 #consoleAiView #aiQuestionTitle { line-height: 1.6; font-size: 16px; }
 #aiThreadMenu { position: fixed; inset: auto; margin: 0; padding: 5px; border: 1px solid var(--line); border-radius: 11px; background: var(--solid-popover-bg); box-shadow: var(--shadow); }
@@ -9304,6 +9398,15 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView button:disabled { opacity: .52; cursor: default; }
 #consoleAiView a, #consoleAiView button:not(.ghost-button) { font: inherit; font-size: 12px; color: var(--status-success); text-decoration: none; border: 0; background: none; padding: 0; cursor: pointer; }
 #consoleAiView a:hover, #consoleAiView button:not(.ghost-button):hover { text-decoration: underline; }
+#aiArchiveFooter:not([hidden]) { display: flex; align-items: center; gap: 12px; padding: 7px 4px 0; border-top: 1px solid var(--line); }
+#aiArchiveList .ai-archive-actions { display: flex; flex: none; gap: 4px; }
+#consoleAiView #aiArchiveList button { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; }
+#consoleAiView #aiArchiveList .ai-purge, #consoleAiView #aiClearArchive { color: var(--status-danger); }
+#consoleAiView #aiClearArchive { flex: none; margin-left: auto; min-height: 30px; font-weight: 600; }
+#consoleAiView #aiArchiveList button:enabled:is(:hover,:focus-visible) { background: color-mix(in srgb, currentColor 13%, transparent); }
+#aiQuestionDetail { font-size: 14px; overflow-wrap: anywhere; color: var(--muted); }
+#consoleAiView #aiAccept.ai-danger { background: #bb3039; }
+#consoleAiView #aiAccept.ai-danger:hover { background: #a5222b; }
 #consoleAiView .ai-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 #consoleAiView .ai-options label { display: grid; gap: 6px; min-width: 0; }
 #consoleAiView .ai-sidebar :is(input,select) { padding: 7px 9px; min-height: 34px; }
@@ -9315,10 +9418,10 @@ body.music-track-dragging .delete-track-button {
 #aiKeyMask { letter-spacing: 1px; }
 #aiCredentials .ai-row { margin-top: 6px; }
 #aiSave { margin-left: auto; }
-#consoleAiView .ai-chat { display: flex; flex-direction: column; position: relative; min-height: min(650px, 74vh); align-self: start; }
+#consoleAiView .ai-chat { display: flex; flex-direction: column; position: relative; min-height: clamp(480px, calc(100dvh - 205px), 980px); align-self: start; }
 #consoleAiView .ai-drop { position: absolute; z-index: 3; inset: 10px; border: 2px dashed var(--green); border-radius: 14px; background: var(--popover-bg); color: var(--status-success); font-size: 18px; font-weight: 650; pointer-events: none; }
 #consoleAiView .ai-drop:not([hidden]) { display: grid; place-items: center; }
-#consoleAiView #aiTemplates { width: auto; max-width: 160px; cursor: pointer; }
+#consoleAiView #aiTemplates { cursor: pointer; }
 #aiFiles:empty { display: none; }
 #consoleAiView .ai-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 #consoleAiView .ai-file { display: flex; align-items: center; gap: 8px; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 5px 10px 5px 5px; background: var(--meta-bg); }
@@ -9329,9 +9432,12 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView .ai-file-preview img { width: 40px; height: 40px; object-fit: cover; }
 #consoleAiView .ai-picture-space { min-height: 150px; margin-top: 10px; border-radius: 8px; background: var(--card-bg); }
 #aiActive { margin-top: 6px; }
-#consoleAiView .ai-body { flex: 1 1 auto; min-height: 185px; max-height: max(340px, 53vh); overflow-y: auto; border-block: 1px solid var(--line); display: grid; }
+#consoleAiView .ai-body { flex: 1 0 120px; min-height: 120px; overflow-y: auto; border-block: 1px solid var(--line); display: grid; }
 #aiEmpty { display: grid; align-self: center; gap: 8px; text-align: center; color: var(--muted); font-size: 13px; }
-#aiEmpty strong { color: var(--soft); font-size: 17px; }
+#aiEmpty strong { color: var(--text); font-size: clamp(22px, 2vw, 28px); font-weight: 500; }
+#aiGuide:empty, #consoleAiView .ai-row:has(> #aiNotice:empty + #aiReload[hidden]) { display: none; }
+#consoleAiView .ai-chat:has(#aiEmpty:not([hidden])) .ai-body { flex: none; margin-top: auto; min-height: 0; border: 0; padding-bottom: 16px; }
+#consoleAiView .ai-chat:has(#aiEmpty:not([hidden])) .ai-compose { margin-bottom: auto; }
 #aiLog:empty, #aiNotice:empty, #consoleAiView .ai-links:not(:has(button:not([hidden]))) { display: none; }
 #aiLog { min-width: 0; align-self: end; }
 #aiLog article { padding: 14px; margin-block: 10px; border-radius: 10px; overflow-wrap: anywhere; }
@@ -9349,6 +9455,8 @@ body.music-track-dragging .delete-track-button {
 #aiLog .ai-subhead { font-weight: 700; font-size: 16px; margin-top: 12px; }
 #aiLog .ai-formatted pre, #consoleAiView .ai-file-view pre { background: var(--card-bg); border-radius: 10px; padding: 12px; white-space: pre; overflow: auto; max-width: 100%; font-size: 13px; }
 #aiLog .ai-formatted pre > div { color: var(--muted); font: 12px system-ui; margin-bottom: 8px; }
+#aiLog .ai-repo-preview { margin: 8px 0; min-width: 0; }
+#aiLog .ai-repo-preview pre { max-height: 36vh; }
 #consoleAiView .ai-file-view { color: var(--text); max-width: 92vw; overflow-wrap: anywhere; }
 #consoleAiView .ai-file-view pre { max-height: 62vh; }
 #aiLog .ai-picture { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 10px; margin-block: 10px; }
@@ -9364,47 +9472,110 @@ body.music-track-dragging .delete-track-button {
 #aiLog details p { padding: 10px; font: 12px/1.6 monospace; background: var(--card-bg); border-radius: 8px; }
 #aiNotice { color: var(--status-success); }
 #aiNotice.is-error, #consoleAiView #aiForget { color: var(--status-danger); }
-#consoleAiView .ai-compose { display: grid; gap: 8px; }
-#aiWriteBox { position: relative; }
-#consoleAiView #aiPrompt { display: block; width: 100%; padding-right: 94px; }
-#aiVoiceButtons { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 5px; }
-#aiVoiceButtons button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text); cursor: pointer; }
-#aiVoiceButtons #aiVoiceCall { background: var(--text); color: var(--solid-popover-bg); }
-#aiVoiceButtons button:hover:enabled { box-shadow: 0 0 0 3px var(--line-strong); }
-#aiVoiceButtons button:disabled { opacity: .45; cursor: default; }
+#consoleAiView .ai-compose { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; width: min(100%, 760px); margin-inline: auto; container-type: inline-size; }
+#aiWriteBox {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center;
+  border-radius: 28px; padding: 8px; background: var(--meta-bg);
+  border: 1px solid var(--line); box-shadow: 0 3px 12px #00000009;
+}
+#aiWriteBox:focus-within { border-color: var(--line-strong); }
+#aiFiles { grid-area: 1 / 1 / 2 / -1; padding: 5px 6px 10px; min-width: 0; max-height: 150px; overflow: auto; }
+#aiMore { grid-area: 3 / 1; }
+#consoleAiView :is(#aiWebChip,#aiNotionChip) { grid-area: 3 / 2; display: flex; align-items: center; gap: 5px; padding: 6px 9px; border-radius: 18px; background: var(--card-bg); color: var(--blue); }
+#consoleAiView .ai-notion-sources { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: 12px; }
+#consoleAiView .ai-notion-sources a { color: var(--blue); overflow-wrap: anywhere; }
+#consoleAiView #aiMeasure, #consoleAiView #aiPrompt {
+  grid-area: 3 / 3; justify-self: stretch; margin: 0 9px; padding: 0; min-width: 0; width: auto;
+  font: inherit; font-size: 16px; line-height: 25px; letter-spacing: normal; border: 0;
+}
+#aiMeasure { height: 0; overflow: hidden; white-space: pre; visibility: hidden; }
+#consoleAiView #aiPrompt {
+  display: block; resize: none; field-sizing: content; min-height: 25px; max-height: min(32dvh, 250px);
+  background: transparent; border-radius: 0; outline: none; overflow-y: auto; overflow-wrap: anywhere;
+}
+#consoleAiView #aiPrompt::placeholder { color: var(--muted); white-space: nowrap; }
+#consoleAiView #aiWriteBox.multiline #aiPrompt { grid-area: 2 / 1 / 3 / -1; min-height: 50px; margin: 6px 11px 13px; }
+#aiVoiceButtons { grid-area: 3 / 4; display: flex; align-items: center; gap: 5px; }
+#consoleAiView #aiMore, #consoleAiView #aiVoiceButtons button {
+  display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+  background: transparent; color: var(--text); text-decoration: none;
+}
+#consoleAiView #aiQuickChoice { position: relative; padding: 9px 8px; border-radius: 18px; font-size: 14px; font-weight: 500; color: var(--text); }
+#consoleAiView #aiQuickEffort { position: absolute; inset: 0; opacity: 0; height: 100%; cursor: pointer; padding: 0; }
+#aiQuickChoice:has(:disabled) { opacity: .55; }
+#aiQuickChoice:focus-within { outline: 2px solid var(--line-strong); }
+#consoleAiView #aiVoiceButtons :is(#aiVoiceCall,#aiSend,#aiStop) { background: var(--text); color: var(--solid-popover-bg); }
+#aiQueueBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); padding-inline: 10px; }
+#consoleAiView #aiUnqueue { color: var(--blue); padding: 5px; white-space: nowrap; }
+#consoleAiView #aiWriteBox :is(button:enabled,#aiQuickChoice):hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
+#consoleAiView #aiVoiceButtons :is(#aiVoiceCall,#aiSend,#aiStop):enabled:hover { background: var(--soft); }
+#aiToolbox {
+  position: fixed; inset: auto; margin: 0; width: min(280px, calc(100vw - 16px)); padding: 8px; overflow: auto;
+  border: 1px solid var(--line); border-radius: 18px; background: var(--solid-popover-bg); color: var(--text); box-shadow: var(--shadow);
+}
+#consoleAiView #aiToolbox > button {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; min-height: 38px; color: var(--text);
+  background: transparent; border: 0; border-radius: 10px; font-size: 14px; text-decoration: none;
+}
+#consoleAiView #aiToolbox > button:is(:hover,:focus-visible):enabled,
+#consoleAiView #aiToolbox :is(#aiWeb,#aiNotion)[aria-pressed=true] {
+  background: var(--meta-bg); color: var(--status-success);
+}
+#aiToolbox svg { width: 18px; height: 18px; }
+#aiToolbox .ai-note { padding: 5px 10px; }
+#aiToolbox #aiTemplates { margin-block: 4px; }
+#aiToolbox #aiHelp { font-size: 13px; color: var(--muted); justify-content: space-between; }
+@container (max-width: 430px) {
+  #consoleAiView :is(#aiWebChip,#aiNotionChip) span { display: none; }
+}
+@container (max-width: 370px) {
+  #consoleAiView #aiQuickChoice { font-size: 13px; padding: 8px 4px; }
+  #aiVoiceButtons { gap: 1px; }
+  #consoleAiView #aiMore, #consoleAiView #aiVoiceButtons button { width: 34px; height: 34px; }
+  #consoleAiView #aiMeasure, #consoleAiView #aiPrompt { margin-inline: 4px; }
+}
 #consoleAiView .ai-voice-choice { display: flex; align-items: center; justify-content: space-between; }
 #consoleAiView #aiVoiceName { width: 58%; min-height: 32px; padding-block: 4px; }
 #aiVoicePanel { border: 1px solid var(--line-strong); background: var(--card-bg); border-radius: 13px; padding: 14px; }
 #aiVoicePanel > .ai-row { flex-wrap: wrap; gap: 10px; font-size: 14px; }
+#aiVoicePanel .ai-voice-actions { display: flex; gap: 10px; margin-inline-start: auto; }
 #aiWave { width: 75px; height: 26px; color: var(--green); }
 #aiVoiceTime { margin-right: auto; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
 #aiVoicePanel button { min-height: 32px; padding: 5px 12px; }
 #aiVoicePanel #aiVoiceStop { background: var(--text); color: var(--solid-popover-bg); }
+#aiVoicePanel.dictating #aiVoiceStop { background: transparent; color: var(--text); }
+#aiVoicePanel.dictating #aiVoiceStop span { display: none; }
 #aiVoicePanel #aiMute:not([hidden]) + #aiVoiceStop { background: #b82738; color: white; }
+#aiVoicePanel:not(.dictating) #aiVoiceStop svg { display: none; }
+#aiVoicePanel.dictating {
+  padding: 8px; border-radius: 30px; border-color: var(--line); background: var(--meta-bg);
+}
+#aiVoicePanel.dictating > .ai-row { flex-wrap: nowrap; gap: 8px; }
+#aiVoicePanel.dictating .ai-voice-actions { gap: 6px; }
+#aiVoicePanel.dictating button {
+  flex: none; display: grid; place-items: center; padding: 0; width: 40px; height: 40px;
+  background: transparent; color: var(--text); border: 1px solid var(--line); border-radius: 50%;
+}
+#aiVoicePanel.dictating #aiVoiceSend { color: var(--solid-popover-bg); background: var(--text); }
+#aiVoicePanel.dictating button:enabled:hover { box-shadow: 0 0 0 2px var(--line-strong); }
+#aiVoicePanel.dictating #aiWave { flex: 1; width: 0; min-width: 0; margin-inline: 5px; color: var(--muted); }
+#aiVoicePanel.dictating:not([data-state=recording]) #aiVoiceTime { display: none; }
+#aiVoicePanel.dictating #aiVoiceTime { flex: none; margin-right: 0; }
+#aiVoicePanel.dictating:not([data-state=recording]) #aiWave { display: none; }
+#aiVoicePanel.dictating #aiVoiceState { font-size: 13px; overflow-wrap: anywhere; }
+#aiVoicePanel.dictating[data-state=recording] #aiVoiceState { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 #aiVoiceHeard, #aiVoiceSaid, #aiVoiceError { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 8em; overflow: auto; font-size: 14px; line-height: 1.6; margin-top: 8px; }
 #aiVoiceHeard { color: var(--muted); }
 #aiVoiceError { color: var(--status-danger); user-select: text; }
 #aiVoiceHeard:empty, #aiVoiceSaid:empty, #aiVoiceError:empty { display: none; }
-#consoleAiView .ai-compose:has(#aiVoicePanel:not([hidden])) > .ai-row { display: none; }
-#consoleAiView .ai-foot { flex-wrap: wrap; gap: 4px 12px; }
-#aiDraft { margin-inline-start: auto; }
 #aiDraft:empty { display: none; }
 #aiHelpText { padding-top: 8px; border-top: 1px solid var(--line); }
 #aiHelp::after { content: "⌄"; margin-inline-start: 5px; }
 #aiHelp[aria-expanded=true]::after { content: "⌃"; }
-#consoleAiView .ai-actions { flex-wrap: wrap; }
-#consoleAiView .ai-actions > .ai-row { flex-wrap: wrap; }
-#consoleAiView .ai-actions > .ai-row:last-child { margin-inline-start: auto; }
-#consoleAiView #aiWeb { display: inline-flex; align-items: center; gap: 6px; }
-#consoleAiView #aiWeb[aria-pressed=true] { color: var(--status-success); background: color-mix(in srgb, var(--green) 12%, var(--panel)); border-color: var(--line-strong); }
 #consoleAiView #aiWebHint { color: var(--status-success); }
 #consoleAiView .ai-citation { display: inline-block; max-width: 100%; margin-inline: 4px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-bg); font-weight: 600; overflow-wrap: anywhere; }
 #consoleAiView [data-label=noSources] { display: block; color: var(--status-warning); font-size: 12px; margin-top: 8px; }
-#consoleAiView #aiToolLabel:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; cursor: pointer; }
-#consoleAiView #aiTool { width: 15px; height: 15px; min-height: 0; margin: 0; padding: 0; accent-color: var(--green); cursor: pointer; }
-#aiFiles:not(:empty) ~ .ai-row #aiFileHint { color: var(--status-success); }
-#consoleAiView textarea { resize: vertical; min-height: 78px; font-size: 14px; }
-#consoleAiView #aiSend { min-width: 90px; }
 @media (max-width: 980px) {
   #consoleAiView .ai-heading { flex-wrap: wrap; }
   #consoleAiView .ai-heading > div:first-child { flex-basis: 100%; }

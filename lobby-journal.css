@@ -1,0 +1,144 @@
+#lobbyJournal {
+  grid-column: 1 / -1;
+  min-width: 0;
+  container-type: inline-size;
+  padding: 0;
+  border-radius: 13px;
+  color: var(--text);
+}
+#lobbyJournal :is(summary, .lj-tools, .lj-footer, .lj-tabs, .lj-toolbar, label) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+#lobbyJournal summary {
+  gap: 13px;
+  padding: 16px 22px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 16px;
+}
+#lobbyJournal summary::-webkit-details-marker { display: none; }
+#lobbyJournal summary svg { width: 23px; height: 23px; color: var(--green); }
+#lobbyJournal summary::after {
+  content: "";
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+#lobbyJournal details[open] summary::after { transform: translateY(2px) rotate(225deg); }
+#lobbyJournal :is(small, .lj-overview, .lj-notice, .lj-unsaved) { font-size: 13px; color: var(--muted); }
+#lobbyJournal .lj-unsaved { color: var(--status-warning); }
+#lobbyJournal fieldset {
+  padding: 0 22px 18px;
+  border: none;
+  margin: 0;
+  min-width: 0;
+}
+#lobbyJournal .lj-toolbar, #lobbyJournal .lj-tools, #lobbyJournal .lj-footer { flex-wrap: wrap; font-size: 13px; }
+#lobbyJournal .lj-toolbar { justify-content: space-between; }
+#lobbyJournal .lj-tabs { padding: 4px; gap: 3px; background: var(--card-bg); border-radius: 10px; }
+#lobbyJournal button { cursor: pointer; border-radius: 8px; }
+#lobbyJournal button:disabled { opacity: .52; cursor: default; }
+#lobbyJournal :is(button, input, textarea, summary):focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+#lobbyJournal :is(.lj-tabs, .lj-entries) button {
+  color: var(--soft);
+  background: transparent;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  font-weight: 600;
+}
+#lobbyJournal :is(.lj-tabs, .lj-entries) button:hover { background: var(--button-bg); }
+#lobbyJournal :is(.lj-tabs button[aria-pressed="true"], .lj-entries button[aria-current="true"]) {
+  background: var(--solid-popover-bg);
+  color: var(--status-success);
+  border-color: var(--line);
+}
+#lobbyJournal .lj-work {
+  display: grid;
+  grid-template-columns: clamp(186px, 26%, 300px) minmax(0, 1fr);
+  margin: 13px 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+#lobbyJournal .lj-entries, #lobbyJournal .lj-release {
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+#lobbyJournal .lj-entries {
+  background: var(--card-bg);
+  border-right: 1px solid var(--line);
+  max-height: 490px;
+}
+#lobbyJournal .lj-entries button {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 12px;
+  font-size: 14px;
+}
+#lobbyJournal .lj-entries strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lobbyJournal .lj-entries small { font-weight: 400; font-size: 12px; }
+#lobbyJournal .lj-editor { padding: 15px 20px; min-width: 0; }
+#lobbyJournal .lj-tools label { margin-right: auto; cursor: pointer; gap: 5px; }
+#lobbyJournal .lj-include { margin: 0; width: 16px; height: 16px; accent-color: var(--green); }
+#lobbyJournal .lj-date {
+  font: inherit;
+  background: var(--button-bg);
+  color: var(--text);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#lobbyJournal .lj-tools button { padding: 0 9px; min-width: 32px; min-height: 32px; }
+#lobbyJournal :is(.lj-delete, .lj-error) { color: var(--status-danger); }
+#lobbyJournal :is(.lj-title, .lj-body) {
+  border: none;
+  width: 100%;
+  color: var(--text);
+  background: none;
+  padding: 10px 2px;
+  font: inherit;
+  display: block;
+}
+#lobbyJournal :is(.lj-title, .lj-body)::placeholder { color: var(--muted); }
+#lobbyJournal .lj-title { margin: 8px 0; border-bottom: 1px solid var(--line); font-size: 22px; font-weight: 650; }
+#lobbyJournal .lj-body { font-size: 15px; line-height: 1.8; min-height: 166px; resize: vertical; scrollbar-width: thin; }
+#lobbyJournal .lj-count { display: block; text-align: right; font-variant-numeric: tabular-nums; }
+#lobbyJournal .lj-blank { grid-column: 1/-1; padding: 50px 18px; text-align: center; font-size: 14px; color: var(--muted); }
+#lobbyJournal .lj-footer { justify-content: flex-end; }
+#lobbyJournal .lj-notice { min-width: 160px; flex: 1; overflow-wrap: anywhere; }
+#lobbyJournal :is(.lj-review, .lj-confirm) { color: var(--solid-popover-bg); background: var(--status-success); font-weight: 650; border-color: transparent; }
+#lobbyJournal :is(.lj-review, .lj-confirm):hover:enabled { filter: brightness(1.12); }
+#lobbyJournal dialog {
+  width: min(680px, 92vw);
+  color: var(--text);
+  background: var(--solid-popover-bg);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 22px;
+  box-shadow: var(--shadow);
+}
+#lobbyJournal dialog::backdrop { background: rgb(10 20 34 / .55); }
+#lobbyJournal dialog h3 { margin: 0; }
+#lobbyJournal .lj-scope { color: var(--soft); margin: 8px 0 14px; font-size: 14px; }
+#lobbyJournal .lj-release { max-height: 54vh; padding: 0; margin-bottom: 16px; overflow-wrap: anywhere; }
+#lobbyJournal dialog section { padding: 18px 0; border-top: 1px solid var(--line); }
+#lobbyJournal dialog h4 { margin: 8px 0; font-size: 18px; }
+#lobbyJournal dialog section p { margin: 0; white-space: pre-wrap; font-size: 15px; line-height: 1.75; }
+@container (max-width: 720px) {
+  #lobbyJournal .lj-overview { display: none; }
+  #lobbyJournal fieldset { padding: 0 12px 12px; }
+  #lobbyJournal .lj-work { grid-template-columns: 1fr; }
+  #lobbyJournal .lj-entries { max-height: 146px; border: none; border-bottom: 1px solid var(--line); }
+  #lobbyJournal .lj-editor { padding: 12px; }
+  #lobbyJournal .lj-notice { flex-basis: 100%; }
+  #lobbyJournal .lj-tabs button { padding: 7px 8px; }
+}

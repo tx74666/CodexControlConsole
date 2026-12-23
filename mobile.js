@@ -14,7 +14,7 @@
   const el = id => document.getElementById(id);
   const MUSIC_TIERS = [{ value: "first", number: "1", suffix: "st" }, { value: "second", number: "2", suffix: "nd" }, { value: "third", number: "3", suffix: "rd" }];
   const state = { paired: false, generation: 0, busy: false, tab: "work", inbox: "inbox", dashboard: null, reader: null, readerSequence: 0, mutationBusy: false, font: 18, headings: new Map(), music: { tracks: [], selected: null, loaded: false, loading: false, sequence: 0, playSequence: 0, lyricsSequence: 0, tier: "", visible: 60, repeat: "all", lyrics: [], synced: false, activeLine: -1 } };
-  const UI_SCRIPTS = ["mobile.js", "mobile-dialogue.js", "mobile-handoff.js", "workflow-panel.js", "codex-work-panel.js", "incubator-panel.js", "conversations-panel.js"];
+  const UI_SCRIPTS = ["mobile.js", "mobile-dialogue.js", "mobile-handoff.js", "mobile-api.js", "plan-inbox.js", "console-ai-voice.js", "workflow-panel.js", "codex-work-panel.js", "incubator-panel.js", "conversations-panel.js"];
   const UPDATE_KEY = "codexPhone.connectedUiUpdate.v1";
   const uiUpdate = { loaded: loadedUiVersion(), actual: "", checking: false, preparing: false, reloading: false, timer: 0, trusted: false, reason: "" };
   const versionNotice = document.createElement("p"); versionNotice.className = "notice"; versionNotice.hidden = true; versionNotice.setAttribute("role", "status"); el("main").prepend(versionNotice);
@@ -41,8 +41,15 @@
     onTaskLeave: () => { if (workflowPanel?.clearTask?.() === false) return false; const host = el("phoneWorkflowDetails"), panel = el("phoneWorkflowPanel"); if (host && panel) host.append(panel); return true; },
     onTaskStateChange: syncWorkPanelActivity
   }) || null;
+  const onAssistantAuth = () => showPair("配对已过期，请重新连接电脑。");
+  const phonePlan = window.ConsolePlan?.create(el("phonePlanInbox"), idea => {
+    if (!incubatorPanel || !selectWorkView("ideas")) return false;
+    if (incubatorPanel.selectIdea(idea.id, idea)) return true;
+    selectWorkView("plan"); return false;
+  }, {phone: true, onAuth: onAssistantAuth});
+  const phoneApi = window.ConsoleMobileApi?.create(el("phoneApiPanel"), onAssistantAuth);
   const initialWorkView = new URL(window.location.href).searchParams.get("workView");
-  let workView = ["dialogue", "ideas", "conversations", "workflow", "agents"].includes(initialWorkView) ? initialWorkView : "dialogue";
+  let workView = ["dialogue", "ideas", "conversations", "workflow", "agents", "plan", "api"].includes(initialWorkView) ? initialWorkView : "dialogue";
   const codexWorkPanel = window.CodexWorkPanel?.create(el("phoneCodexWorkPanel"), {
     phone: true, getSource: () => dialoguePanel?.getWorkSource?.() || null,
     getScope: () => dialoguePanel?.getWorkScope?.() || null,
@@ -62,7 +69,7 @@
     getVersion: () => el("versionLabel")?.textContent || "Codex Console",
     renderMessage: (text, container) => renderMarkdown(text, container, 0, true),
     getConnectionStatus: () => ({ text: el("connectionLabel")?.textContent || "", connected: el("connectionLabel")?.dataset.connected === "true" }),
-    onModule: value => { if (value === "conversations") selectWorkView("conversations"); else if (value === "workflow") selectWorkView("agents"); else if (value === "legacy") selectWorkView("ideas"); else selectTab(value); },
+    onModule: value => { if (value === "plan" || value === "api") selectWorkView(value); else if (value === "conversations") selectWorkView("conversations"); else if (value === "workflow") selectWorkView("agents"); else if (value === "legacy") selectWorkView("ideas"); else selectTab(value); },
     onImportPack: async file => { if (!state.paired || !window.CodexMobileHandoff) throw new Error("请先完成电脑配对，手机想法包仍保留。"); const exported = await window.CodexMobileHandoff.decodePack(file); if (!state.paired) throw new Error("配对已断开，未导入。"); try { return await window.CodexMobileHandoff.importExported(exported); } catch (error) { if ([401, 403].includes(error.status)) showPair("配对已断开；导入结果待核对，请重连后用原想法包核对。"); throw error; } },
     onExecution: async idea => { if (incubatorPanel?.closeTask?.() === false) return false; selectWorkView("workflow"); const opened = await workflowPanel?.openTask?.({ ideaId: idea.id, revision: idea.revision, title: idea.title, projectId: idea.projectId, executionDraft: idea.executionDraft, mode: "work" }); if (opened) { el("phoneWorkflowDetails").open = true; window.scrollTo({ top: 0, behavior: "auto" }); } return Boolean(opened); }
   }) || null;
@@ -72,11 +79,13 @@
     onImported: async receipt => { selectTab("work"); selectWorkView("dialogue"); await dialoguePanel?.openIdea(receipt.imported.ideaId); }
   }) || null;
   function selectWorkView(value) {
-    const next = ["dialogue", "ideas", "conversations", "workflow", "agents"].includes(value) ? value : "dialogue";
+    const next = ["dialogue", "ideas", "conversations", "workflow", "agents", "plan", "api"].includes(value) ? value : "dialogue";
     if (next === "workflow" && incubatorPanel?.closeTask?.() === false) return false;
     workView = next;
     document.body.dataset.workView = workView;
     if (el("phoneDialoguePanel")) el("phoneDialoguePanel").hidden = workView !== "dialogue";
+    if (el("phonePlanInbox")) el("phonePlanInbox").hidden = workView !== "plan";
+    if (el("phoneApiPanel")) el("phoneApiPanel").hidden = workView !== "api";
     if (el("phoneWorkIdeas")) el("phoneWorkIdeas").hidden = workView !== "ideas";
     if (el("phoneConversationsPanel")) el("phoneConversationsPanel").hidden = workView !== "conversations";
     if (el("phoneCodexWorkPanel")) el("phoneCodexWorkPanel").hidden = workView !== "agents";
@@ -88,6 +97,8 @@
   }
   function syncWorkPanelActivity() {
     const active = state.tab === "work" && state.paired && !document.hidden;
+    phonePlan?.setActive(active && workView === "plan", state.paired && state.tab === "work" && workView === "plan");
+    phoneApi?.setActive(active && workView === "api");
     dialoguePanel?.setActive(active && workView === "dialogue");
     incubatorPanel?.setActive(active && workView === "ideas");
     conversationsPanel?.setActive(active && workView === "conversations");
@@ -137,6 +148,7 @@
       !media.some(item => item.paused === false) && !document.querySelectorAll("iframe").length &&
       !Array.from(document.querySelectorAll(".workflow-lightbox")).some(item => !item.hidden) &&
       !(editing && (editing.isContentEditable || ["TEXTAREA", "INPUT"].includes(editing.tagName))) &&
+      !phonePlan?.hasDraft() && !phoneApi?.hasDraft() &&
       (!transferPanel || typeof transferPanel.hasDraft === "function" && !transferPanel.hasDraft()) &&
       (!incubatorPanel || typeof incubatorPanel.canReload === "function" && incubatorPanel.canReload() && !incubatorPanel.hasDraft?.()) &&
       (!conversationsPanel || typeof conversationsPanel.canReload === "function" && conversationsPanel.canReload()) &&
@@ -263,6 +275,7 @@
   }
 
   function clearPrivate() {
+    phonePlan?.clear(); phoneApi?.clear();
     transferPanel?.clear();
     workflowPanel?.clear();
     codexWorkPanel?.clear();
@@ -337,6 +350,7 @@
   async function refreshDashboard() {
     const generation = state.generation;
     const data = await api("dashboard");
+    if (state.paired && workView === "plan" && state.tab === "work") void phonePlan?.refresh();
     if (generation !== state.generation) return;
     if (!data || typeof data !== "object" || !data.documents || !data.device) throw new Error("电脑返回的页面数据不完整，请重试。");
     closeReader(false);

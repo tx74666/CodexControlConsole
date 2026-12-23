@@ -442,6 +442,54 @@ class MobileDialogueHttpChecks(unittest.TestCase):
                 self.assertNotIn("Access-Control-Allow-Origin", response_headers)
         self.assertEqual(self.counts(), before)
 
+    def test_paired_plan_and_api_are_scoped(self):
+        from console_ai import desktop_ai
+        from workflow_models import WorkflowModels
+        adapter = self.service.models = WorkflowModels(self.root / "private")
+        model = "gpt-6.3-astra"
+        key = "synthetic-project-secret"
+        with patch.object(adapter, "_request", return_value={"data":[{"id":model}]}):
+            desktop_ai(adapter, "catalog", {"key":key,"revision":""})
+            config = desktop_ai(adapter, "save", {"key":key,"revision":"","model":model,"effort":"max","limit":16384})
+        revision = config["revision"]
+        private = desktop_ai(adapter, "chat-new", {"revision":revision})["current"]["id"]
+        def api(action, **data):
+            return self.call(PREFIX + "assistant/" + action, data)[:2]
+        self.assertEqual(api("status")[0], 401)
+        self.assertEqual(self.call(PREFIX+"plan/capture")[0], 401)
+        self.pair()
+        raw, mime = multipart(request(text="手机计划"), [("a.png","image/png",self.png)])
+        def capture():
+            return self.call(PREFIX+"plan/capture", raw=raw, headers={"Content-Type":mime})[:2]
+        code, receipt = capture()
+        self.assertEqual(code, 200, receipt)
+        self.assertEqual(receipt["idea"]["id"], capture()[1]["idea"]["id"])
+        self.assertEqual(len(receipt["idea"]["attachmentIds"]), 1)
+        self.assertEqual(self.service.mobile_ideas("")["ideas"][0]["id"], receipt["idea"]["id"])
+        self.assertEqual(api("forget",revision=revision)[0],404)
+        self.assertEqual(api("status")[1]["revision"],revision)
+        self.assertEqual(api("chat-open",revision=revision,id=private)[0],409)
+        code, view = api("chat-new", revision=revision)
+        self.assertEqual(code,200,view)
+        self.assertNotIn(private,json.dumps(view))
+        self.assertNotIn(key,json.dumps(view))
+        cid = view["id"]
+        args = dict(id=cid,revision=revision,version=0,prompt="你好",kind="auto")
+        reply = {"output":[{"type":"message","content":[{"type":"output_text","text":"手机回复"}]}],
+                 "usage":{"input_tokens":100,"output_tokens":5}}
+        with patch.object(adapter, "_request", return_value=reply) as send:
+            self.assertEqual(api("chat-send", **{**args,"kind":"notion"})[0],409)
+            self.assertEqual(api("chat-send", **args)[0],200)
+            self.assertEqual(api("chat-send", **args)[0],409)
+            self.assertEqual(send.call_count,1)
+            read = desktop_ai(adapter,"chat-read",{"id":cid,"revision":revision})
+            self.assertEqual(read["turns"][0]["reply"]["text"],"手机回复")
+            desktop_ai(adapter,"chat-send",{**args,"prompt":"电脑续问","version":read["current"]["version"]})
+        self.assertEqual(api("chat-open",id=cid,revision=revision)[1]["turns"][-1]["prompt"],"电脑续问")
+        self.companion.renew_pairing()
+        self.pair()
+        self.assertEqual(api("chat-open",id=cid,revision=revision)[0],409)
+
     def test_upload_is_session_scoped_deduplicated_and_does_not_send(self):
         self.pair()
         session = self.open()

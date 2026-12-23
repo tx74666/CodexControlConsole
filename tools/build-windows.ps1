@@ -131,6 +131,13 @@ if ($BuildApplication) {
     $UiEntrySources[$EntryName] = Get-Content -LiteralPath (Join-Path $ProjectRoot $EntryName) -Raw -Encoding UTF8
   }
   Assert-UiBuildVersion -Source $UiSource -ExpectedVersion $Version -EntrySources $UiEntrySources
+  # PyInstaller can silently omit an unavailable --collect-submodules target.
+  if ($InstallMode -eq "installed") {
+    & $Python -c "import jwt, cryptography, yaml, certifi, yt_dlp, yt_dlp_ejs; assert 'RS256' in jwt.algorithms.get_default_algorithms()"
+    if ($LASTEXITCODE -ne 0) {
+      throw "Missing Console runtime dependencies. Use -Python with the desktop build environment."
+    }
+  }
 }
 if ($BuildInstaller -and $InstallMode -eq "store") {
   throw "Store application bundles must be packaged with tools/build-store-msix.ps1, not Inno Setup."
@@ -281,6 +288,7 @@ if ($BuildApplication) {
   @{ Source = "document-reader.css"; Destination = "." },
   @{ Source = "mobile.html"; Destination = "." },
   @{ Source = "mobile.js"; Destination = "." },
+  @{ Source = "mobile-api.js"; Destination = "." },
   @{ Source = "mobile-dialogue.js"; Destination = "." },
   @{ Source = "mobile-dialogue.css"; Destination = "." },
   @{ Source = "subscription.html"; Destination = "." },
@@ -301,6 +309,7 @@ if ($BuildApplication) {
   @{ Source = "console-developer-update.js"; Destination = "." },
   @{ Source = "console-developer-update.css"; Destination = "." },
   @{ Source = "console-ai.js"; Destination = "." },
+  @{ Source = "plan-inbox.js"; Destination = "." },
   @{ Source = "console-ai-voice.js"; Destination = "." },
   @{ Source = "console-repository-publish.js"; Destination = "." },
   @{ Source = "console-repository-publish.css"; Destination = "." },
@@ -314,6 +323,8 @@ if ($BuildApplication) {
     @{ Source = "app.js"; Destination = "." },
     @{ Source = "lyrics-sentence-timeline.js"; Destination = "." },
     @{ Source = "dev-room-editor.js"; Destination = "." },
+    @{ Source = "lobby-journal.js"; Destination = "." },
+    @{ Source = "lobby-journal.css"; Destination = "." },
     @{ Source = "dev-room-translations.json"; Destination = "." },
     @{ Source = "unity\Editor\DevRoomConsoleBridge.cs"; Destination = "unity\Editor" },
     @{ Source = "unity\Editor\DevRoomConsoleBridge.contract.json"; Destination = "unity\Editor" },

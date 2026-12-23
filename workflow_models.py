@@ -25,6 +25,7 @@ import socket
 import ssl
 import struct
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -142,11 +143,105 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class ChatRequest:
+    """One synchronous chat request. Never share its socket with another turn."""
+    def __init__(self, base):
+        self.base = base
+        self.cancelled = threading.Event()
+        self._socket = None
+        self._guard = threading.Lock()
+
+    def check(self):
+        if self.cancelled.is_set():
+            _error("chat_stopped", "本次回复已停止。", 409)
+
+    def bind(self, connection):
+        with self._guard:
+            self.check()
+            self._socket = connection
+
+    def stop(self):
+        with self._guard:
+            self.cancelled.set()
+            if self._socket is not None:
+                try:
+                    # Interrupt getresponse() as well as reads after the headers.
+                    self._socket.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass  # The peer may have closed it first.
+
+
+class _ChatHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, control, context, connect_timeout):
+        super().__init__(context=context)
+        self.control = control
+        self.connect_timeout = connect_timeout
+
+    def https_open(self, req):
+        control = self.control
+        connect_timeout = self.connect_timeout
+
+        class Connection(http.client.HTTPSConnection):
+            def connect(self):
+                control.check()
+                read_timeout = self.timeout
+                self.timeout = min(connect_timeout, read_timeout)
+                try:
+                    super().connect()
+                except TimeoutError:
+                    _error("ai_connect_timeout", "连接 API 超时。", 502)
+                self.timeout = read_timeout
+                self.sock.settimeout(read_timeout)
+                control.bind(self.sock)
+
+        return self.do_open(Connection, req, context=self._context)
+
+
+def _chat_events(response, control, limit, deadline):
+    """Use the final Responses event once. Deltas must not become duplicate turns."""
+    remaining = 64 * 1024 * 1024
+    event = bytearray()
+    while True:
+        control.check()
+        if time.monotonic() > deadline:
+            _error("ai_read_timeout", "等待完整回复超时。", 502)
+        line = response.readline(min(remaining, limit + 4096) + 1)
+        remaining -= len(line)
+        if remaining < 0 or len(line) > limit + 4096:
+            _error("provider_response_too_large", "模型回复过大。", 502)
+        if not line:
+            break
+        line = line.rstrip(b"\r\n")
+        if line.startswith(b"data:"):
+            if event:
+                event.extend(b"\n")
+            event.extend(line[5:].lstrip(b" "))
+            if len(event) > limit + 4096:
+                _error("provider_response_too_large", "模型回复过大。", 502)
+        if line or not event:
+            continue
+        if event == b"[DONE]":
+            break
+        item = json.loads(event)
+        event.clear()
+        if not isinstance(item, dict):
+            _error("invalid_provider_response", "无法读取回复事件。", 502)
+        kind = item.get("type")
+        if kind in ("response.completed", "response.incomplete"):
+            result = item.get("response")
+            if not isinstance(result, dict) or result.get("status") != kind.split(".")[1]:
+                _error("invalid_provider_response", "无法确认回复状态。", 502)
+            return result
+        if kind in ("response.failed", "error"):
+            _error("provider_http_error", "接口返回失败。", 502)
+    _error("ai_stream_interrupted", "未收到完整回复。", 502)
+
+
 def _desktop_error(error):
     """Classify only known provider fields. Never echo request data or raw error text."""
     status = int(error.code)
     default = {400: "ai_parameters", 401: "ai_key", 403: "ai_permission", 404: "ai_model",
-               408: "ai_timeout", 413: "ai_payload", 429: "ai_limit", 504: "ai_timeout"}
+               408: "ai_request_timeout", 413: "ai_payload", 429: "ai_limit", 504: "ai_gateway_timeout"}
     if status in (400, 422, 429):
         try:
             obj = json.loads(error.read(8192))
@@ -179,7 +274,7 @@ class WorkflowModels:
         # while child-job logs may still need redaction; never persisted/public.
         self._execution_redactions = []
         self._ai_catalog = None
-        self._ai_sending = set()
+        self._ai_sending = {}
         self._config_file = self.directory / "workflow-models.json"
         self._secret_file = self.directory / "workflow-model-credentials.json"
 
@@ -371,25 +466,38 @@ class WorkflowModels:
         return self._request(profile, key, route, body, content_type)
 
     def _request(self, profile, key, route, body=None, content_type="application/json", *,
-                 desktop_ai=False, image_tool=False):
+                 desktop_ai=False, image_tool=False, control=None, output_limit=0):
         endpoint, loopback = _endpoint(profile["endpoint"])
         headers = {"Content-Type": content_type, "Accept": "application/json", "User-Agent": "CodexConsoleWorkflow/1"}
         call = desktop_ai and route == "realtime/calls"
+        stream = desktop_ai and route == "responses" and control is not None
+        if stream:
+            headers["Accept"] = "text/event-stream"
         if call:
             headers["Accept"] = "application/sdp"
         if key:
             headers["Authorization"] = "Bearer " + key
         request = urllib.request.Request(endpoint + "/" + route, data=body, headers=headers, method="GET" if body is None else "POST")
-        handlers = [_NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context())]
+        context = ssl.create_default_context()
+        handlers = [_NoRedirect(), _ChatHTTPSHandler(control, context, self.timeout) if control else
+                    urllib.request.HTTPSHandler(context=context)]
         if loopback:
             handlers.append(urllib.request.ProxyHandler({}))
         try:
             generating = desktop_ai and (route in ("images/generations", "images/edits") or
                                          route == "responses" and image_tool)
             limit = MAX_IMAGE_RESPONSE_BYTES if generating else MAX_RESPONSE_BYTES
-            # Multi-image analysis with high reasoning effort can exceed the workflow timeout.
-            timeout = 240 if desktop_ai and (generating or route == "responses") else self.timeout
+            # Max reasoning plus image generation can go quiet for several minutes
+            # even at a small output cap. Keep Stop available throughout the wait.
+            timeout = self.timeout
+            if desktop_ai and (generating or route == "responses"):
+                timeout = min(3600, max(900, output_limit // 32))
+                if output_limit > 16384:
+                    limit = max(limit, 8 * 1024 * 1024)
+            deadline = time.monotonic() + 3600
             with urllib.request.build_opener(*handlers).open(request, timeout=timeout) as response:
+                if stream and getattr(response, "headers", {}).get("Content-Type", "").split(";")[0].strip().lower() == "text/event-stream":
+                    return _chat_events(response, control, limit, deadline)
                 data = response.read(limit + 1)
             if len(data) > limit:
                 _error("provider_response_too_large", "模型回复过大，未继续处理。", 502)
@@ -413,7 +521,7 @@ class WorkflowModels:
             raise WorkflowModelError("provider_http_error", message, 502) from None
         except (urllib.error.URLError, socket.timeout, TimeoutError, OSError, http.client.HTTPException) as exc:
             if desktop_ai and isinstance(getattr(exc, "reason", exc), TimeoutError):
-                raise WorkflowModelError("ai_timeout", "等待 OpenAI 回复超时。", 502) from None
+                raise WorkflowModelError("ai_read_timeout", "本机等待 API 回复超时。", 502) from None
             raise WorkflowModelError("provider_unreachable", "模型接口连接失败或超时。", 502) from None
         except (ValueError, UnicodeError):
             raise WorkflowModelError("invalid_provider_response", "模型接口返回格式无效。", 502) from None

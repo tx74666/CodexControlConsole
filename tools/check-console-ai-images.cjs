@@ -16,6 +16,9 @@ async function run(browser) {
   let reply = original, png, fail = false, hold = false, resume;
   let usageReads = 0, meter = { startCents: 14700, spentNano: 561689400, unpriced: 4, reviewOn: "2099-01-08" };
   const calls = [], errors = [];
+  let progressChecks = 0, delaySubmit = false, loseReceipt = false;
+  let slowOpen = false, releaseDictation, holdDictation = false, failDictation = false;
+  const dictations = [];
   const bridge = spawn(process.env.CONSOLE_TEST_PYTHON || "python",
     ["-B", "-u", path.join(__dirname, "console-ai-test-provider.py")], { windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
   browser.on("disconnected", () => bridge.stdin.end());
@@ -29,6 +32,7 @@ async function run(browser) {
   page.setDefaultTimeout(8000);
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
+    localStorage.setItem("console.ai.imageTool", "off"); // Old preferences cannot disable automatic tool selection.
     Object.defineProperty(navigator, "clipboard", { value: {
       write: async ([item]) => { window.copied = await item.getType("image/png"); },
       writeText: async text => { window.copiedText = text; }
@@ -39,7 +43,15 @@ async function run(browser) {
     if (url.origin !== origin) return route.abort();
     if (url.pathname.startsWith("/api/workflow/ai/")) {
       const action = url.pathname.split("/").pop();
-      if (action === "dictate") return route.fulfill({ json: { text: "Spoken text." } });
+      if (action === "chat-open" && slowOpen) await new Promise(resolve => setTimeout(resolve, 220));
+      if (action === "chat-progress") progressChecks++;
+      if (action === "chat-send" && delaySubmit) await new Promise(resolve => setTimeout(resolve, 160));
+      if (action === "dictate") {
+        dictations.push(request.postDataJSON().audio);
+        if (holdDictation) await new Promise(resolve => { releaseDictation = resolve; });
+        if (failDictation) return route.fulfill({ status: 502, json: { code: "provider_unreachable" } });
+        return route.fulfill({ json: { text: "Spoken text." } });
+      }
       if (action === "voice-call") return route.fulfill({ json: { sdp: "fixture" } });
       if (action === "usage") {
         usageReads++;
@@ -48,6 +60,11 @@ async function run(browser) {
       if (action === "balance" && meter) return route.fulfill({ json: meter });
       const { requests, ...response } = await ask(action, request.postDataJSON());
       calls.push(...requests);
+      if (loseReceipt && action === "chat-send") {
+        loseReceipt = false;
+        if (response.held) resume = () => ask("resume");
+        return route.abort();
+      }
       if (response.held) {
         await new Promise(resolve => { resume = resolve; });
         const { requests: extra, ...final } = await ask("resume");
@@ -69,7 +86,7 @@ async function run(browser) {
   await page.goto(origin + "/chatgpt.html");
   await page.waitForFunction(() => window.ConsoleAI);
   if (installed) await page.evaluate(() => window.ConsoleAI.activate());
-  const input = page.locator("#aiPrompt"), send = page.locator("#aiSend"), image = page.locator("#aiImage");
+  const input = page.locator("#aiPrompt"), send = page.locator("#aiSend");
   const last = page.locator("#aiLog article.assistant").last();
   const ready = () => page.waitForFunction(() => !document.getElementById("aiPrompt").disabled &&
     !document.getElementById("aiAttach").disabled && !document.querySelector("#aiLog .ai-thinking"));
@@ -94,7 +111,6 @@ async function run(browser) {
   assert.equal(await page.locator(".ai-dashboard").count(), 0);
   assert.equal(await ledger.isVisible(), false);
   await page.waitForFunction(() => document.getElementById("aiBudgetValue").textContent === "99.6%");
-  const chatY = (await page.locator("#aiBody").boundingBox()).y;
   await unit.hover();
   await page.locator("#aiBudgetTip").waitFor();
   assert.match(await page.locator("#aiBudgetSummary").textContent(), /99.6%.*146.44/);
@@ -118,20 +134,73 @@ async function run(browser) {
       path: path.join(output, name + (installed ? "-installed.png" : "-source.png")) });
   };
   await capture("compact");
+  const more = page.locator("#aiMore"), toolbox = page.locator("#aiToolbox"), quick = page.locator("#aiQuickEffort");
+  async function toolsMenu() {
+    if (!await toolbox.isVisible()) await more.click();
+    await toolbox.waitFor();
+  }
+  const layout = () => page.evaluate(() => Object.fromEntries(
+    ["More", "Prompt", "QuickChoice", "Dictate", "Send", "WriteBox"].map(id => {
+      const { x, y, width, height } = document.getElementById("ai" + id).getBoundingClientRect();
+      return [id, { x, y, width, height, mid: y + height / 2 }];
+    })));
+  assert.ok(await page.locator("#aiVoiceCall").isVisible());
+  assert.ok(await send.isHidden());
+  await input.fill("Hello");
+  const line = await layout();
+  assert.ok(line.WriteBox.height <= 60 && line.More.x < line.Prompt.x);
+  assert.ok(line.Prompt.x + line.Prompt.width <= line.QuickChoice.x && line.QuickChoice.x < line.Dictate.x && line.Dictate.x < line.Send.x);
+  assert.ok(Math.abs(line.More.mid - line.Prompt.mid) < 2 && Math.abs(line.Send.mid - line.Prompt.mid) < 2);
+  await capture("one-line");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await input.fill("A line that wraps on a narrow screen");
+  await page.waitForFunction(() => document.getElementById("aiWriteBox").classList.contains("multiline"));
+  await capture("composer-narrow");
+  await page.setViewportSize({ width: 1440, height: 980 });
+  await page.waitForFunction(() => !document.getElementById("aiWriteBox").classList.contains("multiline"));
+  await input.fill("Hello");
+  const initialEffort = await quick.inputValue();
+  const nextEffort = initialEffort === "high" ? "low" : "high";
+  await quick.selectOption(nextEffort);
+  await ready();
+  assert.equal(await page.locator("#aiEffort").inputValue(), nextEffort);
+  assert.equal(await input.inputValue(), "Hello");
+  await quick.selectOption(initialEffort);
+  await ready();
+  await input.fill("自动换行".repeat(17));
+  const wrapped = await layout();
+  assert.ok(wrapped.Prompt.y + wrapped.Prompt.height <= wrapped.More.y);
+  assert.equal(wrapped.More.mid, wrapped.Send.mid);
+  assert.ok(wrapped.Prompt.width > line.Prompt.width);
+  await capture("wrapped");
+  await input.fill("line\n".repeat(100));
+  assert.ok(await input.evaluate(node => node.scrollHeight > node.clientHeight && node.clientHeight <= 250));
+  await input.fill("Short");
+  assert.equal((await layout()).WriteBox.height, line.WriteBox.height);
+  await input.fill("");
+  await page.waitForFunction(() => !document.getElementById("aiDraft").textContent);
+  await toolsMenu(); await capture("plus-menu");
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator("#aiAttach").click();
+  await (await chooser).setFiles([]);
+  assert.ok(await toolbox.isHidden());
+  console.log("PASS adaptive composer, quick reasoning, voice/send switch and plus menu");
   const help = page.locator("#aiHelp"), helpText = page.locator("#aiHelpText");
   assert.equal(await helpText.isVisible(), false);
-  await help.click();
+  await toolsMenu(); await help.click();
   assert.match(await helpText.innerText(), /API project/);
-  await help.click();
+  await help.click(); await page.keyboard.press("Escape");
   await unit.hover();
   await capture("hover");
   await unit.click();
+  const chatOffset = () => page.locator("#aiBody").evaluate(node => node.offsetTop);
+  const chatY = await chatOffset();
   await arrow.click();
   await ledger.waitFor();
   assert.equal(usageReads, 0);
   assert.equal(await page.locator("#aiSpent").textContent(), "$0.56");
   assert.equal(await page.locator("#aiStart").textContent(), "$147.00");
-  assert.equal((await page.locator("#aiBody").boundingBox()).y, chatY);
+  assert.equal(await chatOffset(), chatY);
   await capture("ledger");
   await page.locator("#aiSubscription summary").click();
   await page.waitForFunction(() => document.getElementById("aiRemaining").textContent === "99%");
@@ -146,7 +215,7 @@ async function run(browser) {
   const credentials = page.locator("#aiCredentials > summary");
   await settings.click();
   assert.doesNotMatch(await labels(), /\p{Script=Han}/u);
-  assert.equal(await send.textContent(), "Send");
+  assert.equal(await send.getAttribute("title"), "Send");
   assert.match(await labels(), /Project API key/);
   if (output) await page.locator("#consoleAiView").screenshot({ path: path.join(output, installed ? "english-installed.png" : "english.png") });
   assert.equal(await page.locator("#aiForget").isVisible(), false);
@@ -156,6 +225,11 @@ async function run(browser) {
   assert.deepEqual(await effort.locator("option:enabled").allTextContents(),
     ["Default", "Low", "Medium", "High", "XHigh", "Max"]);
   await effort.selectOption("max");
+  const outputLimit = page.locator("#aiLimit");
+  assert.deepEqual(await outputLimit.locator("option").evaluateAll(nodes => nodes.map(n => n.value)),
+    ["1024", "4096", "8192", "16384", "32768", "65536", "128000"]);
+  assert.equal(await outputLimit.locator("option").last().textContent(), "128,000 · Max");
+  await outputLimit.selectOption("128000");
   await page.locator("#aiSave").click();
   await ready();
   assert.match(await page.locator("#aiActive").textContent(), /Max/);
@@ -192,8 +266,11 @@ async function run(browser) {
   const area = await ledger.boundingBox();
   assert.ok(area.x >= 0 && area.x + area.width <= 820);
   await capture("narrow");
-  await input.click({ position: { x: 8, y: 65 } });
+  // The open balance card overlays the text on narrower windows. Click the
+  // exposed left padding of the composer, which also focuses the textarea.
+  await page.locator("#aiWriteBox").click({ position: { x: 5, y: 28 } });
   assert.equal(await ledger.isVisible(), false);
+  assert.ok(await input.evaluate(node => node === document.activeElement));
   await page.setViewportSize({ width: 1440, height: 980 });
   async function refreshMeter(next, expected) {
     meter = next;
@@ -207,9 +284,9 @@ async function run(browser) {
   await refreshMeter({ startCents: 100, spentNano: 1500000000 }, "0%");
   assert.equal(await page.locator("#aiBudget.near-limit").count(), 1);
   await refreshMeter({ startCents: 0, spentNano: 0 }, "$0.00");
-  await refreshMeter({ startCents: 5000, spentNano: 12300, reviewOn: "2000-01-01" }, "校准");
+  await refreshMeter({ startCents: 5000, spentNano: 12300, reviewOn: "2000-01-01" }, "—");
   assert.match(await page.locator("#aiWarning").textContent(), /已到核对日期/);
-  await refreshMeter({ startCents: null, spentNano: 0 }, "校准");
+  await refreshMeter({ startCents: null, spentNano: 0 }, "—");
   await unit.click();
   assert.equal(await ledger.isVisible(), true);
   await page.keyboard.press("Escape");
@@ -220,10 +297,11 @@ async function run(browser) {
   assert.match(await page.locator("#aiActive").textContent(), /最高/);
   assert.match(await labels(), /词元/);
   assert.doesNotMatch(await labels(), /API key|tokens/i);
-  assert.equal(await send.textContent(), "发送");
+  assert.equal(await send.getAttribute("title"), "发送");
   await input.fill("请用 SVG 画风景");
   await input.press("Shift+Enter");
   assert.equal(await input.inputValue(), "请用 SVG 画风景\n");
+  assert.ok((await layout()).Prompt.height >= 50);
   await input.evaluate(el => {
     el.dispatchEvent(new CompositionEvent("compositionstart"));
     el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
@@ -238,8 +316,16 @@ async function run(browser) {
   assert.equal(calls[0].payload.tools[0].type, "image_generation");
   assert.equal(calls[0].payload.max_tool_calls, 1);
   assert.equal(calls[0].payload.reasoning.effort, "max");
+  assert.equal(calls[0].payload.max_output_tokens, 128000);
   assert.equal(await last.locator("svg").count(), 0);
   await last.locator("img").waitFor();
+  await input.fill("Short");
+  const shortReply = await layout();
+  await input.fill("A longer reply\n".repeat(6));
+  const longReply = await layout();
+  assert.ok(Math.abs(shortReply.Send.y - longReply.Send.y) <= 1);
+  assert.ok(longReply.Prompt.y < shortReply.Prompt.y);
+  await input.fill("");
   await language(false);
   assert.equal(await last.locator("[aria-haspopup=dialog]").getAttribute("title"), "Enlarge image");
   assert.equal(await last.locator("[data-label=tokens]").textContent(), "tokens");
@@ -269,17 +355,13 @@ async function run(browser) {
     await download.saveAs(path.join(output, "landscape.png"));
     await page.locator(".ai-chat").screenshot({ path: path.join(output, installed ? "installed.png" : "source.png") });
   }
-  await page.locator("#aiTool").uncheck();
+  assert.equal(await page.locator("#aiTool,#aiImage,#aiToolLabel").count(), 0);
+  reply = "fixture-image";
   await input.fill("帮我生成一张图");
-  assert.equal(await image.evaluate(el => el.classList.contains("primary-action")), true);
-  assert.match(await image.textContent(), /GPT/);
-  await input.press("Control+Enter");
-  assert.equal(calls.length, 1);
-  assert.equal(await image.evaluate(el => el.classList.contains("primary-action")), true);
-  await page.evaluate(() => { window.copied = null; document.getElementById("aiImage").click(); document.getElementById("aiImage").click(); });
+  await page.evaluate(() => { window.copied = null; document.getElementById("aiSend").click(); document.getElementById("aiSend").click(); });
   await ready();
-  assert.equal(calls[1].route, "images/generations");
-  assert.equal(calls[1].payload.prompt, "帮我生成一张图");
+  assert.equal(calls[1].route, "responses");
+  assert.equal(calls[1].payload.tools[0].type, "image_generation");
   assert.equal(calls.length, 2);
   await last.locator("[data-label=copyImage]").click();
   await page.waitForFunction(() => window.copied?.size);
@@ -294,7 +376,7 @@ async function run(browser) {
   assert.equal(calls[2].payload.input[2].content, "帮我生成一张图");
   assert.equal(calls[2].payload.input[4].content[1].type, "input_image");
   assert.equal(calls[2].payload.input[4].content.at(-1).text, "继续");
-  assert.equal(calls[2].payload.tools, undefined);
+  assert.equal(calls[2].payload.tools[0].type, "image_generation");
   assert.equal(calls[2].payload.input[1].content, original);
   assert.equal(await last.locator("p").textContent(), reply);
   assert.equal(await last.locator("img,script,svg").count(), 0);
@@ -304,16 +386,24 @@ async function run(browser) {
   await ready();
   await last.locator("img").waitFor();
   assert.equal((await last.innerText()).includes("```"), false);
-  fail = true;
+  fail = "timeout";
   await input.fill("保留草稿");
-  await image.click();
+  await send.click();
   await ready();
   assert.equal(await input.inputValue(), "保留草稿");
   assert.equal(calls.length, 5);
   assert.equal(await page.locator("#aiNotice.is-error").count(), 1);
+  assert.match(await page.locator("#aiNotice").innerText(), /本机等待 API 回复超时|Console timed out/);
+  assert.ok(await page.locator("#aiTimeoutUsage").isVisible());
+  assert.ok(await page.locator("#aiReload").isHidden());
+  assert.equal(calls[4].payload.stream, true);
   fail = false;
   await page.locator("#aiNew").click();
   await ready();
+  assert.equal(await page.locator("#aiModel").inputValue(), "gpt-6.3-astra");
+  assert.equal(await quick.inputValue(), "max");
+  assert.equal(await outputLimit.inputValue(), "128000");
+  assert.equal(await outputLimit.locator("option").last().textContent(), "128,000 · 最高");
   assert.equal(await page.locator("#aiLog img").count(), 0);
   assert.equal(await input.inputValue(), "");
   await page.locator("#aiRename").click();
@@ -322,6 +412,14 @@ async function run(browser) {
   await page.locator("#aiChatName").press("Enter");
   await page.waitForFunction(() => document.getElementById("aiTitle").textContent === "附件验证");
   await ready();
+  const nameField = page.locator("#aiChatName");
+  await page.locator("#aiThreads [aria-current=true] strong").dblclick();
+  await nameField.waitFor();
+  assert.deepEqual(await nameField.evaluate(el => [el.value, el.selectionStart, el.selectionEnd]), ["附件验证", 0, 4]);
+  await nameField.fill("   ");
+  assert.equal(await page.locator("#aiAccept").isDisabled(), true);
+  await nameField.press("Escape");
+  assert.equal(await page.locator("#aiTitle").innerText(), "附件验证");
   await settings.click();
   await page.locator("#aiFetch").click();
   await effort.selectOption("max");
@@ -331,7 +429,7 @@ async function run(browser) {
   await effort.selectOption("xhigh");
   await page.locator("#aiSave").click();
   await ready();
-  await page.locator("#aiTemplates").selectOption("analyze");
+  await toolsMenu(); await page.locator("#aiTemplates").selectOption("analyze");
   const draft = await input.inputValue();
   assert.ok(draft);
   await page.locator("#aiPicker").setInputFiles({ name: "说明.txt", mimeType: "text/plain", buffer: Buffer.from("Sample note") });
@@ -367,9 +465,7 @@ async function run(browser) {
   const chip = page.locator("#aiFiles .ai-file").first().locator("button");
   assert.equal(await chip.first().getAttribute("title"), "说明.txt · Preview file");
   assert.equal(await chip.last().getAttribute("aria-label"), "Remove file 说明.txt");
-  assert.equal(await image.isDisabled(), true);
-  assert.match(await page.locator("#aiReferenceHint").innerText(), /Choose Send/);
-  assert.equal(await page.locator("#aiReferenceHint").isVisible(), true);
+  assert.equal(await page.locator("#aiReferenceHint").count(), 0);
   assert.equal(await input.inputValue(), draft);
   await language(true);
   assert.equal(await chip.last().getAttribute("aria-label"), "移除附件 说明.txt");
@@ -398,9 +494,18 @@ async function run(browser) {
   assert.equal(calls[5].payload.input.length, 1);
   assert.deepEqual(calls[5].payload.input[0].content.map(p => p.type), ["input_text", "input_file", "input_file", "input_image"]);
   assert.equal(await page.locator("#aiFiles .ai-file").count(), 0);
-  await page.locator("#aiThreads button").filter({ hasText: "SVG" }).click();
+  slowOpen = true;
+  await page.locator("#aiThreads button").filter({ hasText: "SVG" }).dblclick();
+  await nameField.waitFor();
+  slowOpen = false;
+  assert.match(await nameField.inputValue(), /SVG/);
+  await nameField.fill("SVG 作品");
+  await nameField.press("Enter");
+  await page.waitForFunction(() => document.getElementById("aiTitle").textContent === "SVG 作品");
   await ready();
   assert.equal(await input.inputValue(), "保留草稿");
+  assert.equal(await page.locator("#aiThreads strong").filter({ hasText: "附件验证" }).count(), 1);
+  console.log("PASS double-click active and loading chats, blank title, cancel, correct target and draft");
   assert.match(await page.locator("#aiActive").textContent(), /gpt-6.3-astra/);
   assert.equal(await effort.inputValue(), "max");
   const savedImage = page.locator("#aiLog .assistant").nth(1);
@@ -408,18 +513,17 @@ async function run(browser) {
   await savedImage.scrollIntoViewIfNeeded();
   await savedImage.locator("[data-label=reuse]").click();
   await ready();
+  reply = "fixture-image";
   await input.fill("帮我生成一张图");
   await send.click();
-  assert.match(await page.locator("#aiNotice").textContent(), /GPT 改图/);
-  await language(false);
-  assert.equal(await image.textContent(), "Edit image");
-  assert.match(await page.locator("#aiNotice").textContent(), /Choose Edit image/);
-  await language(true);
-  await image.click();
   await ready();
-  assert.equal(calls[6].route, "images/edits");
-  assert.equal(calls[6].payload.images.length, 1);
-  await page.locator("#aiThreads button").filter({ hasText: "附件验证" }).click();
+  assert.equal(calls[6].route, "responses");
+  assert.ok(calls[6].payload.input.at(-1).content.some(part => part.type === "input_image"));
+  assert.equal(calls[6].payload.tools[0].type, "image_generation");
+  await page.locator("#aiThreads button").filter({ hasText: "附件验证" }).dblclick({ delay: 90 });
+  await nameField.waitFor();
+  assert.equal(await nameField.inputValue(), "附件验证");
+  await nameField.press("Escape");
   await ready();
   await language(false);
   await page.locator("#aiDelete").click();
@@ -445,9 +549,10 @@ async function run(browser) {
   await page.waitForFunction(() => document.querySelectorAll("#aiThreads button").length === 1);
   await ready();
   assert.equal(await page.locator("#aiThreads button").count(), 1);
-  await page.locator("#aiTool").check();
   await page.locator("#aiNew").click();
   await ready();
+  assert.equal(await page.locator("#aiModel").inputValue(), "gpt-5.4-mini");
+  assert.equal(await quick.inputValue(), "xhigh");
   // A second drop and a paste while the first upload is still in flight.
   await page.evaluate(base64 => {
     const blob = new Blob([Uint8Array.from(atob(base64), ch => ch.charCodeAt(0))], { type: "image/png" });
@@ -467,10 +572,10 @@ async function run(browser) {
   await language(true);
   await input.fill("请对比这三张图。");
   const web = page.locator("#aiWeb");
-  await web.click();
+  await toolsMenu(); await web.click();
   assert.equal(await send.isDisabled(), true);
   assert.match(await page.locator("#aiWebHint").innerText(), /移除附件/);
-  await web.click();
+  await toolsMenu(); await web.click();
   reply = "All three";
   hold = true;
   await send.click();
@@ -534,11 +639,10 @@ async function run(browser) {
   const q = "请联网搜索 CodexControlConsole 的 GitHub 发布页";
   await input.fill(q);
   assert.equal(await web.getAttribute("aria-pressed"), "true");
-  await web.click();
+  await toolsMenu(); await web.click();
   assert.equal(await web.getAttribute("aria-pressed"), "false");
-  await web.click();
-  assert.equal(await image.isDisabled(), true);
-  assert.equal(await send.textContent(), "搜索");
+  await toolsMenu(); await web.click();
+  assert.equal(await send.getAttribute("title"), "搜索");
   await send.click();
   await ready();
   assert.equal(calls.length, 10);
@@ -564,9 +668,9 @@ async function run(browser) {
   await language(false);
   assert.equal(await links.count(), 2);
   assert.match(await last.innerText(), /Searched the web/);
-  assert.equal(await web.innerText(), "Web search");
+  assert.equal(await web.locator("span").textContent(), "Web search");
   await input.fill("Please search the web for a public release");
-  assert.equal(await send.textContent(), "Search");
+  assert.equal(await send.getAttribute("title"), "Search");
   await input.fill("What is web search?");
   assert.equal(await web.getAttribute("aria-pressed"), "false");
   await input.fill("");
@@ -598,16 +702,20 @@ async function run(browser) {
   await archived.first().waitFor();
   assert.match(await archive.innerText(), /归档/);
   assert.equal(await archived.count(), 2);
-  assert.equal(await archived.first().locator("button").innerText(), "恢复");
+  const clearArchive = page.locator("#aiClearArchive");
+  assert.equal(await clearArchive.innerText(), "清空全部");
+  assert.equal(await archived.first().locator("button svg").count(), 2);
+  assert.equal(await archived.first().locator(".ai-restore").getAttribute("title"), "恢复");
+  assert.equal(await archived.first().locator(".ai-purge").getAttribute("title"), "永久删除");
   await capture("archive");
   assert.equal(await input.inputValue(), "Keep this draft");
   assert.equal(await links.count(), 2);
   await language(false);
   hold = true; fail = true; resume = null;
   await input.fill("Create a picture");
-  await image.click();
+  await send.click();
   await thinking.waitFor();
-  assert.match(await thinking.innerText(), /creating your picture/);
+  assert.ok(await thinking.isVisible());
   await input.fill("My next draft");
   await page.waitForFunction(() => document.getElementById("aiDraft").textContent === "Draft saved");
   hold = false; resume();
@@ -643,8 +751,9 @@ async function run(browser) {
   await archive.click();
   assert.match(await archive.innerText(), /Archive/);
   assert.equal(await archived.count(), 3);
-  assert.equal(await archived.first().locator("button").innerText(), "Restore");
-  await archived.first().locator("button").click();
+  assert.equal(await clearArchive.innerText(), "Clear all");
+  assert.equal(await archived.first().locator(".ai-restore").getAttribute("title"), "Restore");
+  await archived.first().getByRole("button", { name: /^Restore ·/ }).click();
   await ready();
   assert.equal(await input.inputValue(), "Draft typed just before the reply");
   assert.equal(await page.locator("#aiLog .ai-file").count(), 3);
@@ -666,6 +775,29 @@ async function run(browser) {
   await ready();
   assert.equal(calls.length, 12);
   await capture("archive-restored");
+  const purge = archived.first().getByRole("button", { name: /^Delete permanently ·/ });
+  const currentDraft = await input.inputValue();
+  const target = await archived.first().locator("strong").textContent();
+  await purge.click();
+  assert.equal(await dialog.locator("#aiQuestionDetail").textContent(), target);
+  await page.locator("#aiDismiss").click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await archived.count(), 2);
+  await purge.click();
+  await page.locator("#aiAccept").click();
+  await archived.nth(1).waitFor({ state: "detached" });
+  await page.locator("#aiThreads button").filter({ hasText: "Keep my new chat" }).click({ button: "right" });
+  await page.locator("#aiThreadRemove").click();
+  await archived.nth(1).waitFor();
+  await clearArchive.click();
+  assert.match(await dialog.innerText(), /Archive · 2/);
+  await page.locator("#aiAccept").click();
+  await clearArchive.waitFor({ state: "hidden" });
+  assert.equal(await archived.count(), 0);
+  assert.equal(await undo.isVisible(), false);
+  assert.match(await page.locator("#aiArchiveList").innerText(), /No archived chats/);
+  assert.equal(await input.inputValue(), currentDraft);
+  assert.equal(await page.locator("#aiLog .ai-file").count(), 3);
   await page.locator("#aiNew").click();
   await ready();
   await input.fill("你能看到我的 RR 仓库吗");
@@ -688,6 +820,22 @@ async function run(browser) {
   await language(false);
   await input.fill("Draft ");
   const mic = page.locator("#aiDictate"), live = page.locator("#aiVoiceCall");
+  const visibility = hidden => page.evaluate(value => {
+    Object.defineProperty(document, "hidden", { configurable: true, value });
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: value ? "hidden" : "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  const stopForDictation = async button => {
+    holdDictation = true;
+    const pending = page.waitForRequest(req => req.url().endsWith("/dictate"));
+    await page.locator(button).click();
+    await pending;
+    await visibility(true);
+    assert.equal(await page.evaluate(() => testMic.readyState), "ended");
+    assert.equal(await page.locator("#aiVoicePanel").getAttribute("data-state"), "transcribing");
+    holdDictation = false;
+    releaseDictation();
+  };
   await page.evaluate(() => {
     // Never request the machine's microphone, connect a real peer or play audio.
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("denied", "NotAllowedError"); };
@@ -701,6 +849,7 @@ async function run(browser) {
       window.testMic = stream.getAudioTracks()[0];
       return stream;
     };
+    window.nativeRecorder = window.MediaRecorder;
     window.MediaRecorder = class {
       static isTypeSupported() { return true; }
       start() { this.state = "recording"; }
@@ -722,15 +871,38 @@ async function run(browser) {
     };
   });
   await mic.click();
+  const voiceActions = page.locator("#aiVoicePanel button:visible");
+  await page.waitForFunction(() => !document.querySelector("#aiVoiceSend").disabled);
+  assert.deepEqual(await voiceActions.evaluateAll(buttons => buttons.map(b => b.title)),
+    ["Cancel dictation", "Stop and keep as draft", "Transcribe and send"]);
+  const wave = await page.locator("#aiWave").boundingBox();
+  assert.ok((await voiceActions.first().boundingBox()).x < wave.x && wave.x + wave.width <= (await voiceActions.nth(1).boundingBox()).x);
+  assert.ok((await voiceActions.nth(1).boundingBox()).x < (await voiceActions.last().boundingBox()).x);
+  await capture("dictation-actions");
+  await visibility(true);
+  assert.equal(await page.evaluate(() => testMic.readyState), "live");
+  await visibility(false);
+  assert.equal(await page.locator("#aiVoicePanel").getAttribute("data-state"), "recording");
   await page.locator("#aiVoiceCancel").click();
   await ready();
   assert.equal(await input.inputValue(), "Draft ");
   assert.equal(await page.evaluate(() => testMic.readyState), "ended");
+  assert.equal(dictations.length, 0);
   await mic.click();
-  await page.locator("#aiVoiceStop").click();
+  await page.waitForFunction(() => !document.querySelector("#aiVoiceStop").disabled);
+  await language(true);
+  await stopForDictation("#aiVoiceStop");
   await page.waitForFunction(() => document.querySelector("#aiPrompt").value === "Draft Spoken text.");
-  await live.click();
+  await visibility(false);
+  await language(false);
+  assert.equal(calls.length, 13);
+  assert.equal(dictations.length, 1);
+  console.log("PASS minimized recording and transcription, language change and no surprise send");
+  await toolsMenu(); await page.locator("#aiLiveShortcut").click();
   await page.waitForFunction(() => document.getElementById("aiVoiceState").textContent === "Listening");
+  await visibility(true);
+  assert.equal(await page.evaluate(() => testMic.readyState), "live");
+  await visibility(false);
   await page.locator("#aiMute").click();
   assert.equal(await page.evaluate(() => testMic.enabled), false);
   await page.locator("#aiMute").click();
@@ -750,7 +922,303 @@ async function run(browser) {
   assert.equal(await input.inputValue(), "Draft Spoken text.");
   assert.equal(await page.evaluate(() => testMic.readyState), "ended");
   assert.equal(calls.length, 13);
+  await input.fill("Voice draft ");
+  await mic.click();
+  await page.waitForFunction(() => !document.querySelector("#aiVoiceSend").disabled);
+  await stopForDictation("#aiVoiceSend");
+  await page.evaluate(() => document.querySelector("#aiVoiceSend").click());
+  await page.waitForFunction(() => document.querySelector("#aiLog .user:last-of-type") || document.querySelector("#aiLog").textContent.includes("Voice draft Spoken text."));
+  await visibility(false);
+  await ready();
+  assert.equal(calls.length, 14);
+  assert.equal(await input.inputValue(), "");
+  assert.match(await page.locator("#aiLog .user").last().innerText(), /Voice draft Spoken text\./);
+  assert.equal(calls.at(-1).payload.tools[0].type, "image_generation");
   console.log("PASS voice permission, cancel, dictation, mute, late transcript, hang up and draft preservation");
+  await input.fill("Retry ");
+  failDictation = true;
+  await mic.click();
+  await page.locator("#aiVoiceSend").click();
+  const retry = page.locator("#aiVoiceError button").first();
+  await retry.waitFor();
+  assert.equal(await input.inputValue(), "Retry ");
+  assert.equal(await page.evaluate(() => testMic.readyState), "ended");
+  failDictation = false;
+  await retry.click();
+  await page.waitForFunction(() => document.querySelector("#aiPrompt").value === "Retry Spoken text.");
+  assert.equal(dictations.length, 4);
+  assert.equal(dictations[2], dictations[3]);
+  assert.equal(calls.length, 14);
+  await input.fill("");
+  await mic.click();
+  await page.waitForFunction(() => !document.querySelector("#aiVoiceStop").disabled);
+  await page.evaluate(() => { document.getElementById("consoleAiView").hidden = true; });
+  await page.waitForFunction(() => testMic.readyState === "ended");
+  await page.evaluate(() => { document.getElementById("consoleAiView").hidden = false; });
+  await retry.waitFor();
+  assert.equal(dictations.length, 4);
+  assert.equal(await page.evaluate(() => ConsoleAI.hasDraft()), true);
+  await page.locator("#aiVoiceError button").last().click();
+  assert.equal(await retry.count(), 0);
+  assert.equal(await input.inputValue(), "");
+  console.log("PASS manual retry of the same clip as draft, exit module releases mic and discard stays local");
+  // Capture a generated, disconnected audio stream using Edge's actual encoder.
+  // No system microphone, audio output or paid transcription is involved.
+  await page.evaluate(() => {
+    window.MediaRecorder = window.nativeRecorder;
+    navigator.mediaDevices.getUserMedia = async () => {
+      const ctx = window.toneContext = new AudioContext();
+      await ctx.resume();
+      const tone = ctx.createOscillator(), sink = ctx.createMediaStreamDestination();
+      tone.connect(sink);
+      tone.start();
+      window.testMic = sink.stream.getAudioTracks()[0];
+      return sink.stream;
+    };
+  });
+  await mic.click();
+  await page.waitForFunction(() => !document.querySelector("#aiVoiceStop").disabled);
+  await visibility(true);
+  await page.waitForFunction(() => toneContext.currentTime > 1.4);
+  await visibility(false);
+  await page.locator("#aiVoiceStop").click();
+  await page.waitForFunction(() => document.querySelector("#aiPrompt").value === "Spoken text.");
+  assert.equal(await page.evaluate(() => testMic.readyState), "ended");
+  await page.evaluate(() => toneContext.close());
+  assert.ok(Buffer.from(dictations.at(-1), "base64").length > 1000);
+  assert.equal(dictations.length, 5);
+  assert.equal(calls.length, 14);
+  await input.fill("");
+  console.log("PASS native MediaRecorder with synthetic audio spanning a visibility change");
+  const notion = page.locator("#aiNotionChip");
+  await input.fill("不要查 Notion，直接画 Mira");
+  assert.equal(await notion.isVisible(), false);
+  await input.fill("请参照 Notion 的设定重画 COSHA、Mira 和黑猫大王");
+  assert.equal(await notion.isVisible(), true);
+  await notion.click();
+  assert.equal(await notion.isVisible(), false);
+  await toolsMenu(); await page.locator("#aiNotion").click();
+  assert.equal(await notion.isVisible(), true);
+  await capture("notion");
+  reply = "fixture-image";
+  await send.click(); await ready();
+  assert.equal(calls.length, 15);
+  assert.equal(calls.at(-1).payload.tools[0].type, "image_generation");
+  assert.match(calls.at(-1).payload.input.at(-1).content.at(-1).text, /reference-only-data/);
+  assert.equal(await last.locator(".ai-notion-sources a").getAttribute("href"),
+    "https://app.notion.com/p/12345678123443218000123456789012");
+  assert.doesNotMatch(await last.innerText(), /reference-only-data/);
+  assert.equal(await notion.isVisible(), false);
+  await input.fill("Read Notion absent");
+  await send.click(); await ready();
+  assert.equal(calls.length, 15);
+  assert.equal(await input.inputValue(), "Read Notion absent");
+  assert.match(await page.locator("#aiNotice").innerText(), /No matching Notion/);
+  await notion.click();
+  reply = "Ordinary turn";
+  await input.fill("hello"); await send.click(); await ready();
+  assert.equal(calls.length, 16);
+  assert.doesNotMatch(JSON.stringify(calls.at(-1).payload), /reference-only-data/);
+  console.log("PASS read-only Notion selection, image context, links, one-turn scope and draft on missing source");
+  const stop = page.locator("#aiStop"), unqueue = page.locator("#aiUnqueue");
+  hold = true; reply = "Too late";
+  await input.fill("Hold the next answer");
+  await input.press("Enter"); await thinking.waitFor();
+  await page.waitForFunction(() => !document.getElementById("aiStop").disabled);
+  await page.reload();
+  await page.waitForFunction(() => window.ConsoleAI);
+  if (installed) await page.evaluate(() => window.ConsoleAI.activate());
+  await thinking.waitFor();
+  await language(false);
+  await stop.waitFor();
+  assert.equal(await stop.getAttribute("aria-label"), "Stop generating");
+  await page.locator("#aiLog .ai-picture img").last().waitFor();
+  await page.evaluate(() => {
+    const body = document.getElementById("aiBody");
+    body.scrollTop = Math.max(0, body.scrollHeight - body.clientHeight - 240);
+    window.oldImage = Array.from(document.querySelectorAll("#aiLog .ai-picture img")).at(-1);
+    window.oldTop = body.scrollTop;
+  });
+  const before = progressChecks;
+  await page.waitForTimeout(5350);
+  assert.ok(progressChecks >= before + 2);
+  const stable = () => page.evaluate(() => window.oldImage.isConnected && window.oldImage.naturalWidth > 0 &&
+    Math.abs(document.getElementById("aiBody").scrollTop - window.oldTop) <= 1);
+  assert.ok(await stable(), "polling must keep old image nodes and reader position");
+  await capture("stop");
+  await input.fill("Keep my draft"); await input.press("Enter");
+  await unqueue.waitFor();
+  assert.equal(await input.getAttribute("readonly"), "");
+  await capture("queue");
+  await stop.click(); await ready();
+  assert.match(await last.innerText(), /Generation stopped/);
+  assert.equal(await input.inputValue(), "Keep my draft");
+  assert.ok(await stable(), "stop must not replace existing images or jump to bottom");
+  hold = false; resume();
+  await page.waitForTimeout(250);
+  assert.equal(calls.length, 17);
+  assert.doesNotMatch(await page.locator("#aiLog").innerText(), /Too late/);
+  hold = true; reply = "First";
+  await input.fill("One"); await send.click(); await thinking.waitFor();
+  await input.fill("Two"); await send.click(); await unqueue.waitFor();
+  await unqueue.click();
+  assert.equal(await input.inputValue(), "Two");
+  assert.equal(await input.getAttribute("readonly"), null);
+  await input.press("Enter"); await unqueue.waitFor();
+  hold = false; reply = "Second"; resume();
+  await page.waitForFunction(() => document.querySelector("#aiLog article.assistant:last-child")?.textContent.includes("Second"));
+  await ready();
+  assert.equal(calls.length, 19);
+  assert.doesNotMatch(JSON.stringify(calls.at(-1).payload.input), /Hold the next answer/);
+  assert.equal(calls.at(-1).payload.input.at(-1).content, "Two");
+  assert.equal(await input.inputValue(), "");
+  console.log("PASS stable progress, stop after reload, interrupted reply isolation, cancel queue, single follow-up");
+  hold = true; delaySubmit = true;
+  await input.fill("Stop immediately");
+  await page.evaluate(() => {
+    document.getElementById("aiSend").click();
+    document.getElementById("aiStop").click();
+  });
+  await ready();
+  assert.match(await last.innerText(), /Generation stopped/);
+  assert.equal(calls.length, 20);
+  hold = false; delaySubmit = false; resume();
+  await page.waitForTimeout(250);
+  assert.match(await last.innerText(), /Generation stopped/);
+  assert.equal(await input.inputValue(), "");
+  console.log("PASS immediate stop racing submission without resending");
+  await page.locator("#aiNew").click(); await ready();
+  await input.fill("我想问一下，你能看到我的 Codex Console 吗？");
+  await input.press("Enter"); await ready();
+  assert.match(await last.innerText(), /demo-org\/CodexControlConsole/);
+  assert.match(await last.innerText(), /1\.2\.27/);
+  await input.fill("我有一个 Codex GitHub 文件，Codex Console 的 GitHub 文件你看不到吗？");
+  await input.press("Enter"); await ready();
+  assert.match(await last.innerText(), /1\.2\.21/);
+  assert.equal(await last.locator("a").getAttribute("href"),
+    "https://github.com/demo-org/CodexControlConsole/blob/trunk/app-manifest.json");
+  await input.fill("那 README 呢？"); await input.press("Enter"); await ready();
+  assert.equal(calls.length, 20);
+  assert.match(await last.innerText(), /GitHub · Read only/);
+  await language(true);
+  assert.match(await last.innerText(), /GitHub · 只读查询/);
+  await last.locator("summary").click();
+  assert.match(await last.locator("pre code").innerText(), /<img .*private-excerpt/);
+  assert.equal(await last.locator("img").count(), 0);
+  await language(false);
+  const excerpt = last.locator("[data-label=repoAttach]");
+  assert.equal(await excerpt.innerText(), "Attach to next message");
+  await capture("github");
+  reply = "Hello";
+  await input.fill("Hello"); await input.press("Enter"); await ready();
+  assert.equal(calls.length, 21);
+  assert.deepEqual(calls.at(-1).payload.input, [{ role: "user", content: "Hello" }]);
+  await page.locator("#aiLog [data-label=repoAttach]").last().click(); await ready();
+  assert.match(await page.locator("#aiFiles").innerText(), /README.md/);
+  assert.equal(calls.length, 21);
+  await input.fill("Summarize this excerpt"); await input.press("Enter"); await ready();
+  assert.equal(calls.length, 22);
+  const attached = calls.at(-1).payload.input.at(-1).content.at(-1);
+  assert.equal(attached.type, "input_file");
+  assert.match(Buffer.from(attached.file_data.split(",")[1], "base64").toString(), /private-excerpt/);
+  console.log("PASS Console aliases, verified GitHub source, text-only preview, private history and explicit attachment");
+  const knowledge = page.locator("#aiKnowledge"), editor = page.locator("#aiKnowledgeEditor");
+  await knowledge.click();
+  await editor.waitFor();
+  assert.ok(await page.evaluate(() => window.ConsoleAI.hasDraft()));
+  await editor.locator("#aiKnowledgeUse").check();
+  await editor.locator("#aiKnowledgeProfile").fill("fixture-profile");
+  await editor.locator("#aiKnowledgeAdd").click();
+  await editor.locator("#aiKnowledgeTopics input").fill("Orchard, Orchard Project");
+  await editor.locator("#aiKnowledgeTopics textarea").fill("fixture-topic");
+  await capture("knowledge");
+  await editor.locator("#aiKnowledgeSave").click();
+  await editor.waitFor({ state: "hidden" });
+  assert.equal(calls.length, 22);
+  await page.locator("#aiNew").click(); await ready();
+  assert.equal(await page.locator("#aiKnowledgeState").innerText(), "On");
+  await input.fill("Orchard"); await input.press("Enter"); await ready();
+  assert.match(await last.innerText(), /Knowledge included × 2/);
+  assert.match(JSON.stringify(calls.at(-1).payload.input), /fixture-topic/);
+  await language(true);
+  assert.match(await last.innerText(), /已附知识库资料 × 2/);
+  await knowledge.click(); await editor.waitFor();
+  assert.equal(await editor.locator("#aiKnowledgeProfile").inputValue(), "fixture-profile");
+  await editor.locator("summary").click();
+  await editor.locator("[data-label=knowledgeRemove]").click();
+  await editor.locator("#aiKnowledgeCancel").click();
+  await knowledge.click(); await editor.waitFor();
+  assert.equal(await editor.locator("summary").count(), 1);
+  await editor.locator("#aiKnowledgeUse").uncheck();
+  await editor.locator("#aiKnowledgeSave").click();
+  await editor.waitFor({ state: "hidden" });
+  await input.fill("Orchard"); await input.press("Enter"); await ready();
+  assert.doesNotMatch(JSON.stringify(calls.at(-1).payload.input), /fixture-/);
+  console.log("PASS private knowledge editor, new chats, localized count, cancel and disable");
+  await page.locator("#aiNew").click(); await ready();
+  for (const prompt of ["你知道我的RR吗？", "RR 做到哪了", "我的游戏的计划是什么", "Who is Cosha?", "Mira的发色？"]) {
+    await input.fill(prompt);
+    assert.equal(await notion.isVisible(), true, prompt);
+  }
+  for (const prompt of ["打开 RR 仓库", "RR README.md", "不用查 Notion，Mira的发色", "这次不用知识库，RR", "a miracle", "联网搜索 Mira", "那她的眼睛呢？"]) {
+    await input.fill(prompt);
+    assert.equal(await notion.isVisible(), false, prompt);
+  }
+  await input.fill("Mira的发色？"); await input.press("Enter"); await ready();
+  assert.match(calls.at(-1).payload.input.at(-1).content.at(-1).text, /reference-only-data/);
+  assert.equal(await last.locator(".ai-notion-sources a").count(), 1);
+  await input.fill("那她的眼睛呢？");
+  assert.equal(await notion.isVisible(), true);
+  await input.press("Enter"); await ready();
+  assert.match(calls.at(-1).payload.input.at(-1).content.at(-1).text, /reference-only-data/);
+  await input.fill("RR absent"); const beforeMissing = calls.length;
+  await input.press("Enter"); await ready();
+  assert.equal(calls.length, beforeMissing);
+  assert.equal(await input.inputValue(), "RR absent");
+  await notion.click(); await input.press("Enter"); await ready();
+  assert.doesNotMatch(JSON.stringify(calls.at(-1).payload), /reference-only-data/);
+  await input.fill("那她的眼睛呢？");
+  assert.equal(await notion.isVisible(), false);
+  console.log("PASS automatic Notion project lookup, contextual follow-up, scoped failure, skip, repo and web paths");
+  for (const prompt of ["查 Notion 里的 RR 2.2.0", "帮我画 RR 2.2.0 的海报"]) {
+    await input.fill(prompt);
+    assert.equal(await notion.isVisible(), true, prompt);
+  }
+  const beforeVersion = calls.length;
+  for (const prompt of ["你还知道我要说什么吧？你能看到我的 Random Realm 项目吗？我刚最近推出一个 2.2.0，不知道你能看到吗？", "那 2.2.0 呢？", "Latest RR version?"]) {
+    await input.fill(prompt);
+    assert.equal(await notion.isVisible(), false, prompt);
+    await input.press("Enter"); await ready();
+    assert.match(await last.innerText(), /daily.*2\.2\.0/);
+    assert.equal(await last.locator("a").getAttribute("href"), "https://github.com/demo-org/Random-Realm/commit/" + "b".repeat(40));
+    assert.equal(calls.length, beforeVersion);
+  }
+  console.log("PASS RR version routing, exact commit links and follow-ups without paid requests");
+  await page.locator("#aiNew").click();
+  await ready();
+  const beforeLoss = calls.length;
+  reply = "Already committed";
+  loseReceipt = true;
+  await input.fill("When the receipt is lost");
+  await send.click();
+  await page.getByText("Already committed", {exact:true}).first().waitFor();
+  await ready();
+  assert.equal(await page.locator("#aiNotice.is-error").count(), 0);
+  assert.equal(await input.inputValue(), "");
+  reply = "Recovered from active request";
+  loseReceipt = hold = true;
+  resume = null;
+  const checked = page.waitForResponse(r => r.url().endsWith("/chat-progress"));
+  await input.fill("Stay on this request");
+  await send.click();
+  await checked;
+  assert.equal(await page.locator("#aiNotice.is-error").count(), 0);
+  assert.ok(await thinking.isVisible());
+  hold = false;
+  await resume();
+  await page.getByText("Recovered from active request", {exact:true}).first().waitFor();
+  assert.equal(calls.length, beforeLoss + 2);
+  console.log("PASS lost HTTP receipt during and after generation, one request per message");
   assert.deepEqual(errors, []);
   console.log("PASS", installed ? "installed" : "source", "API balance, units, persistence, on-demand quota, English, Chinese, dialogs, SVG, PNG, clipboard, downloads, thread isolation, drafts, models, upload, drag/drop, paste, preview, edits, code, web search, citations, right-click archive, undo, restore, immediate send, draft during reply, reload", sha);
 }

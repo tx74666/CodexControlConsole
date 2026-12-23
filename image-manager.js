@@ -1732,6 +1732,7 @@
     const menu = byId("imageContextMenu");
     if (!menu || menu.hidden) return;
     menu.hidden = true;
+    byId("imageSteamCommand").hidden = true;
     byId("imageDeleteCommand").hidden = true;
     const target = revealTarget;
     deletionTarget = null;
@@ -1770,7 +1771,8 @@
     menu.style.setProperty("--image-paste-y", `${Number.isFinite(event.clientY) ? event.clientY : 8}px`);
     menu.hidden = false;
     byId("imageDeleteCommand").hidden = !canDelete;
-    byId("imageRevealCommand").focus({ preventScroll: true });
+    byId("imageSteamCommand").hidden = !embedded;
+    byId(embedded ? "imageSteamCommand" : "imageRevealCommand").focus({ preventScroll: true });
   }
   async function revealImage() {
     const target = revealTarget;
@@ -2217,6 +2219,11 @@
   byId("restoreImages").addEventListener("click", restoreImages);
   byId("imageDeleteCommand")?.addEventListener("click", deleteImage);
   byId("imageRevealCommand")?.addEventListener("click", revealImage);
+  byId("imageSteamCommand").addEventListener("click", () => {
+    if (!embedded || !revealTarget || byId("imageContextMenu").hidden) return;
+    closeImageContextMenu(true);
+    window.parent.postMessage({ channel: "console-image-embed-v1", type: "open-graphical-assets" }, window.location.origin);
+  });
   byId("undoDelete")?.addEventListener("click", undoOrCheckDeletion);
   byId("metadataForm").addEventListener("submit", saveMetadata);
   byId("metadataSaveOnly").addEventListener("click", event => saveMetadata(event, false));
@@ -2292,9 +2299,11 @@
       if (event.key === "Escape") { event.preventDefault(); closeImageContextMenu(true); }
       else closeImageContextMenu();
     }
-    if (revealTarget && !byId("imageDeleteCommand").hidden && ["ArrowUp", "ArrowDown"].includes(event.key)) {
+    if (revealTarget && ["ArrowUp", "ArrowDown"].includes(event.key)) {
       event.preventDefault();
-      byId(document.activeElement === byId("imageRevealCommand") ? "imageDeleteCommand" : "imageRevealCommand").focus();
+      const commands = [...byId("imageContextMenu").querySelectorAll("button")].filter(button => !button.hidden);
+      const next = commands.indexOf(document.activeElement) + (event.key === "ArrowDown" ? 1 : -1);
+      commands[(next + commands.length) % commands.length]?.focus({ preventScroll: true });
     }
   });
   if (typeof window !== "undefined") {
