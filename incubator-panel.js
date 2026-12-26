@@ -22,6 +22,8 @@
     if (!saved || typeof saved !== "object") saved = {};
     const state = { active: false, private: false, generation: 0, reading: false, busy: false, timer: 0, storageFailed: false, ideas: Array.isArray(saved.ideas) ? saved.ideas : [], drafts: saved.drafts && typeof saved.drafts === "object" ? saved.drafts : {}, pending: saved.pending && typeof saved.pending === "object" ? saved.pending : {}, publishPending: saved.publishPending && typeof saved.publishPending === "object" ? saved.publishPending : {}, pausePending: saved.pausePending || {}, publishReview: saved.publishReview || null, targets: [], dispatches: [], refinements: [], selectedId: saved.selectedId || "", mode: saved.mode === "tree" ? "tree" : "list", conflict: null, revision: "", readingSequence: 0, taskOpening: false, openTaskId: "", taskRevision: 0 };
     const controllers = new Set();
+    const desktop = !phone && !offline;
+    let selectedCard = null;
     const header = make("header", "", "incubator-header"), heading = make("div"); heading.append(make("h2", "任务工作区"), make("p", offline ? "想法保存在此手机，与电脑工作区不自动共享。" : "文字与图片作为底稿，在同一任务里讨论、工作，再看结果继续修改。", "incubator-muted"));
     const fresh = button("＋ 新建想法", () => newIdea(), "incubator-primary"), refresh = button(offline ? "读取已保存想法" : "同步", () => void reload()), importIdea = button("导入想法 JSON", () => { migration.hidden = false; importText.focus(); }); header.append(heading, fresh, refresh, importIdea);
     const notice = make("p", "", "incubator-notice"); notice.setAttribute("role", "status"); notice.setAttribute("aria-live", "polite");
@@ -61,8 +63,18 @@
     function changed(draft = current()) { return Boolean(draft && (!draft.base || fingerprint(draft) !== fingerprint(draft.base))); }
     function remember() {
       const draft = current(); if (!draft || state.private) return;
+      const parentId = parent.value || null;
+      const reorder = draft.priority !== priority.value || draft.parentId !== parentId;
+      if (desktop && !reorder && !state.storageFailed && Object.keys(controls).every(name => draft[name] === controls[name].value)) return;
       for (const name of Object.keys(controls)) draft[name] = controls[name].value;
-      draft.parentId = parent.value || null; persist(); renderList(); update();
+      draft.parentId = parentId;
+      persist(); // Draft writes stay synchronous, including retries after a storage failure.
+      if (desktop && !reorder && selectedCard?.id === draft.id) {
+        const heading = draft.title || "未命名想法", label = cardLabel(draft);
+        if (selectedCard.heading.textContent !== heading) selectedCard.heading.textContent = heading;
+        if (selectedCard.label.textContent !== label) selectedCard.label.textContent = label;
+      } else renderList();
+      update({ draftOnly: desktop });
     }
     function loadEditor() {
       const draft = current(); if (!draft) { update(); return; }
@@ -99,12 +111,13 @@
       } catch (error) { if (generation === state.generation && !state.private && state.active) say(error.message || "任务工作区暂时无法打开，原任务和草稿仍保留。", true); return false; }
       finally { state.taskOpening = false; update(); }
     }
-    function isDescendant(candidateId, ancestorId) {
+    function isDescendant(candidateId, ancestorId, byId) {
       const seen = new Set(); let next = candidateId;
-      while (next && !seen.has(next)) { if (next === ancestorId) return true; seen.add(next); next = state.drafts[next]?.parentId || serverIdea(next)?.parentId; } return false;
+      while (next && !seen.has(next)) { if (next === ancestorId) return true; seen.add(next); next = state.drafts[next]?.parentId || byId.get(next)?.parentId; } return false;
     }
     function fillParents() {
-      const choices = [{ id: "", name: "独立想法" }, ...state.ideas.filter(idea => idea.id !== state.selectedId && !isDescendant(idea.id, state.selectedId)).map(idea => ({ id: idea.id, name: idea.title }))];
+      const byId = new Map(state.ideas.map(idea => [idea.id, idea]));
+      const choices = [{ id: "", name: "独立想法" }, ...state.ideas.filter(idea => idea.id !== state.selectedId && !isDescendant(idea.id, state.selectedId, byId)).map(idea => ({ id: idea.id, name: idea.title }))];
       const chosen = current()?.parentId || ""; fillOptions(parent, choices, chosen);
     }
     function fillTargets() {
@@ -214,29 +227,38 @@
       remember(); const idea = serverIdea(id); if (!state.drafts[id] && idea) state.drafts[id] = { ...content(idea), id, base: idea };
       if (!state.drafts[id]) return false; state.selectedId = id; state.conflict = null; persist(); loadEditor(); renderList(); say("编辑草稿会保留在本地；保存不会发布。"); void openTaskWorkspace(); return true;
     }
-    function allIdeas() {
-      const map = new Map(state.ideas.map(idea => [idea.id, idea]));
-      for (const draft of Object.values(state.drafts)) if (draft && draft.id) map.set(draft.id, draft); return [...map.values()];
+    function cardLabel(idea) {
+      const draft = state.drafts[idea.id];
+      return `${stages.find(item => item.id === idea.stage)?.name || "模糊"} · ${priorities.find(item => item.id === idea.priority)?.name || "普通"}${draft && changed(draft) ? " · 本地草稿" : ""}`;
     }
     function renderList() {
+      selectedCard = null;
+      const savedById = new Map(state.ideas.map(idea => [idea.id, idea])), byId = new Map(savedById);
+      for (const draft of Object.values(state.drafts)) if (draft?.id) byId.set(draft.id, draft);
       list.replaceChildren(); list.dataset.view = state.mode;
-      const ideas = allIdeas(); if (!ideas.length) { list.append(make("p", "还没有想法，点上方“新建想法”。", "incubator-muted")); return; }
+      const ideas = [...byId.values()]; if (!ideas.length) { list.append(make("p", "还没有想法，点上方“新建想法”。", "incubator-muted")); return; }
       const weight = { high: 0, normal: 1, low: 2 }; ideas.sort((a, b) => (weight[a.priority] ?? 1) - (weight[b.priority] ?? 1) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+      const childrenByParent = new Map();
+      if (state.mode === "tree") for (const idea of ideas) {
+        if (!childrenByParent.has(idea.parentId)) childrenByParent.set(idea.parentId, []);
+        childrenByParent.get(idea.parentId).push(idea);
+      }
       const visited = new Set();
       const renderIdea = (idea, depth, container = list) => {
         if (visited.has(idea.id)) return; visited.add(idea.id);
         const card = button("", () => choose(idea.id), "incubator-idea"); card.dataset.ideaId = idea.id; card.dataset.selected = String(idea.id === state.selectedId); card.style.setProperty("--incubator-depth", String(Math.min(depth, 12))); card.setAttribute("aria-pressed", String(idea.id === state.selectedId));
-        const draft = state.drafts[idea.id], metadata = make("span", "", "incubator-idea-meta");
-        metadata.append(make("span", `${stages.find(item => item.id === idea.stage)?.name || "模糊"} · ${priorities.find(item => item.id === idea.priority)?.name || "普通"}${draft && changed(draft) ? " · 本地草稿" : ""}`));
-        const imageCount = serverIdea(idea.id)?.imageCount;
+        const metadata = make("span", "", "incubator-idea-meta"), heading = make("strong", idea.title || "未命名想法"), label = make("span", cardLabel(idea));
+        if (desktop && idea.id === state.selectedId) selectedCard = { id: idea.id, heading, label };
+        metadata.append(label);
+        const imageCount = savedById.get(idea.id)?.imageCount;
         if (Number.isSafeInteger(imageCount) && imageCount > 0) metadata.append(make("span", ` ${imageCount} 张图片`, "incubator-media-tag"));
-        card.append(make("strong", idea.title || "未命名想法"), metadata);
+        card.append(heading, metadata);
         if (state.mode === "tree") {
-          const branch = make("div", "", "incubator-tree-node"), children = ideas.filter(item => item.parentId === idea.id); branch.dataset.ideaId = idea.id; branch.append(card); container.append(branch);
+          const branch = make("div", "", "incubator-tree-node"), children = childrenByParent.get(idea.id) || []; branch.dataset.ideaId = idea.id; branch.append(card); container.append(branch);
           if (children.length) { const lines = make("div", "", "incubator-tree-children"); branch.append(lines); for (const child of children) renderIdea(child, depth + 1, lines); }
         } else container.append(card);
       };
-      if (state.mode === "tree") { for (const idea of ideas.filter(item => !item.parentId || !ideas.some(parent => parent.id === item.parentId))) renderIdea(idea, 0); for (const idea of ideas) renderIdea(idea, 0); }
+      if (state.mode === "tree") { for (const idea of ideas) if (!idea.parentId || !byId.has(idea.parentId)) renderIdea(idea, 0); for (const idea of ideas) renderIdea(idea, 0); }
       else for (const idea of ideas) renderIdea(idea, 0);
     }
     function validation() {
@@ -246,19 +268,20 @@
       if (stage.value === "published" && current()?.base?.stage !== "published" && !publishedCheck.checked) return "仅在你已手动发送后，才能标记“已发布”。";
       return "";
     }
-    function update() {
-      const draft = current(), available = state.active && !state.private, working = state.busy || state.taskOpening; empty.hidden = Boolean(draft); editor.hidden = !draft; conflict.hidden = !state.conflict;
-      fresh.disabled = working || !available; importIdea.disabled = working || !available; refresh.disabled = state.reading || working || !available; save.disabled = !available || working || !draft || !state.pending[draft.id] && Boolean(validation()); prepare.disabled = !available || working || !draft || !title.value.trim(); exportIdea.disabled = !available || working || !draft; publish.disabled = !available || working || !draft || changed(draft) || Boolean(state.pending[draft.id]) || !state.publishPending[state.selectedId] && state.dispatches.some(item => item.ideaId === state.selectedId && ["pending", "claimed", "waiting", "needs_review"].includes(item.status)); publish.setAttribute("title", "先保存当前想法，再确认发布到目标聊天；处理中不重复发布");
-      taskOpen.disabled = !available || working || !draft || Boolean(validation()); taskOpen.textContent = state.taskOpening ? "正在打开任务…" : hasOpenTask() ? changed(draft) || state.taskRevision !== Number(draft?.base?.revision) ? "保存并更新任务底稿" : "任务工作区已打开" : changed(draft) ? "保存并打开任务工作区" : "打开任务工作区"; taskOpen.hidden = hasOpenTask() && !changed(draft) && state.taskRevision === Number(draft?.base?.revision);
-      taskHost.hidden = !hasOpenTask(); taskStatus.textContent = hasOpenTask() ? changed(draft) ? "底稿修改尚未保存。先保存并更新，讨论和工作再使用新版本。" : state.taskRevision !== Number(draft?.base?.revision) ? "底稿的新版本已保存，工作区尚未载入。请更新任务底稿后再继续讨论或工作。" : "Chat 讨论 · Work 在电脑 Workspace 工作 · Output 回到本任务" : "在这里添加图片、讨论并工作，不需要打开另一个任务或手机 ChatGPT。";
+    function update({ draftOnly = false } = {}) {
+      const draft = current(), dirty = changed(draft), available = state.active && !state.private, working = state.busy || state.taskOpening; empty.hidden = Boolean(draft); editor.hidden = !draft; conflict.hidden = !state.conflict;
+      fresh.disabled = working || !available; importIdea.disabled = working || !available; refresh.disabled = state.reading || working || !available; save.disabled = !available || working || !draft || !state.pending[draft.id] && Boolean(validation()); prepare.disabled = !available || working || !draft || !title.value.trim(); exportIdea.disabled = !available || working || !draft; publish.disabled = !available || working || !draft || dirty || Boolean(state.pending[draft.id]) || !state.publishPending[state.selectedId] && state.dispatches.some(item => item.ideaId === state.selectedId && ["pending", "claimed", "waiting", "needs_review"].includes(item.status)); publish.setAttribute("title", "先保存当前想法，再确认发布到目标聊天；处理中不重复发布");
+      taskOpen.disabled = !available || working || !draft || Boolean(validation()); taskOpen.textContent = state.taskOpening ? "正在打开任务…" : hasOpenTask() ? dirty || state.taskRevision !== Number(draft?.base?.revision) ? "保存并更新任务底稿" : "任务工作区已打开" : dirty ? "保存并打开任务工作区" : "打开任务工作区"; taskOpen.hidden = hasOpenTask() && !dirty && state.taskRevision === Number(draft?.base?.revision);
+      taskHost.hidden = !hasOpenTask(); taskStatus.textContent = hasOpenTask() ? dirty ? "底稿修改尚未保存。先保存并更新，讨论和工作再使用新版本。" : state.taskRevision !== Number(draft?.base?.revision) ? "底稿的新版本已保存，工作区尚未载入。请更新任务底稿后再继续讨论或工作。" : "Chat 讨论 · Work 在电脑 Workspace 工作 · Output 回到本任务" : "在这里添加图片、讨论并工作，不需要打开另一个任务或手机 ChatGPT。";
       for (const control of [...Object.values(controls), parent, publishedCheck]) control.disabled = state.taskOpening;
       refine.disabled = publish.disabled; publication.hidden = stage.value !== "published" || draft?.base?.stage === "published";
-      saveState.textContent = draft ? state.storageFailed ? "草稿目前只在此页，本地保存失败，请复制备份。" : state.pending[draft.id] ? "保存未确认送达；草稿和原请求已保留，可安全重试。" : changed(draft) ? offline ? "此页草稿已保留，点击保存到此手机。" : "本地草稿已保留，尚未同步到电脑。" : offline ? "已保存到此手机。与电脑工作区不自动共享。" : "已保存到电脑。保存不等于发布。" : "";
+      saveState.textContent = draft ? state.storageFailed ? "草稿目前只在此页，本地保存失败，请复制备份。" : state.pending[draft.id] ? "保存未确认送达；草稿和原请求已保留，可安全重试。" : dirty ? offline ? "此页草稿已保留，点击保存到此手机。" : "本地草稿已保留，尚未同步到电脑。" : offline ? "已保存到此手机。与电脑工作区不自动共享。" : "已保存到电脑。保存不等于发布。" : "";
       save.textContent = draft && state.pending[draft.id] ? "重试原保存请求" : offline ? "保存到此手机" : "保存想法";
       copy.disabled = !available || state.busy; mark.disabled = !available || state.busy || Boolean(draft && state.pending[draft.id]);
       const refining = state.publishReview?.purpose === "refine"; roundField.hidden = !refining; roundLimit.disabled = state.busy || Boolean(state.publishPending[state.selectedId]); roundLimit.value = String(state.publishReview?.roundLimit || 3);
       publishHeading.textContent = refining ? "确认完善任务稿" : "确认正式派工"; publishExplanation.textContent = refining ? `只授权 ${state.publishReview.roundLimit || 3} 轮分析与重写。每轮结果会改进任务稿；不会执行任务，也不会自动正式派工。` : "只有点确认才正式进入派工队列。目标聊天收到后会显示实际状态；排队不等于完成。";
-      publishReview.hidden = offline || !state.publishReview || state.publishReview.id !== state.selectedId; confirmPublish.disabled = !available || state.busy || !state.publishReview || !state.publishPending[state.selectedId] && Boolean(publicationError()); confirmPublish.textContent = state.publishPending[state.selectedId] ? "重试原发布请求" : refining ? `确认完善 ${state.publishReview.roundLimit || 3} 轮` : "确认发布此任务"; cancelPublish.disabled = state.busy; renderDispatches();
+      publishReview.hidden = offline || !state.publishReview || state.publishReview.id !== state.selectedId; confirmPublish.disabled = !available || state.busy || !state.publishReview || !state.publishPending[state.selectedId] && Boolean(publicationError()); confirmPublish.textContent = state.publishPending[state.selectedId] ? "重试原发布请求" : refining ? `确认完善 ${state.publishReview.roundLimit || 3} 轮` : "确认发布此任务"; cancelPublish.disabled = state.busy;
+      if (!draftOnly) renderDispatches();
     }
     async function call(path, payload) {
       const controller = new AbortController(), generation = state.generation; controllers.add(controller);
@@ -274,17 +297,40 @@
       } catch (error) { if (error.name === "AbortError") error.cancelled = true; if (!error.cancelled && error.status === 401) { clear(); options.onAuth?.(); error.cancelled = true; } if (!error.cancelled && !error.status && !offline) options.onConnectionState?.(false); throw error; }
       finally { controllers.delete(controller); }
     }
-    function schedule() { window.clearTimeout(state.timer); state.timer = 0; if (!offline && state.active && !state.private && !document.hidden) state.timer = window.setTimeout(() => void reload(), 30000); }
-    async function reload() {
+    function schedule() { window.clearTimeout(state.timer); state.timer = 0; if (!offline && state.active && !state.private && !document.hidden) state.timer = window.setTimeout(() => void reload(true), 30000); }
+    async function reload(automatic = false) {
       if (!state.active || state.private || state.reading || document.hidden) return;
-      state.reading = true; const sequence = ++state.readingSequence; update();
+      state.reading = true; const sequence = ++state.readingSequence;
+      if (desktop) refresh.disabled = true;
+      else update();
       try {
-        const data = await call("incubator"); if (sequence !== state.readingSequence) return;
-        if (!data.unchanged) state.ideas = Array.isArray(data.ideas) ? data.ideas : []; state.revision = data.revision || ""; if (!offline) { state.targets = Array.isArray(data.targets) ? data.targets : state.targets; state.dispatches = Array.isArray(data.dispatches) ? data.dispatches : state.dispatches; state.refinements = Array.isArray(data.refinements) ? data.refinements : state.refinements; }
-        for (const idea of state.ideas) { const draft = state.drafts[idea.id]; if (draft && !changed(draft) && !state.pending[idea.id] && !state.busy) state.drafts[idea.id] = { ...content(idea), id: idea.id, base: idea }; }
+        // Only reuse a complete desktop snapshot. Explicit refreshes still request all data.
+        const revision = desktop && !adapter && automatic === true && !state.storageFailed && /^\d{1,20}$/.test(state.revision) ? state.revision : "";
+        const data = await call(revision ? "incubator?revision=" + revision : "incubator");
+        if (sequence !== state.readingSequence) return;
+        if (revision && data.unchanged) {
+          if (data.revision !== revision) state.revision = "";
+          return;
+        }
+        state.revision = "";
+        if (!data.unchanged) state.ideas = Array.isArray(data.ideas) ? data.ideas : [];
+        if (!offline) {
+          state.targets = Array.isArray(data.targets) ? data.targets : state.targets;
+          state.dispatches = Array.isArray(data.dispatches) ? data.dispatches : state.dispatches;
+          state.refinements = Array.isArray(data.refinements) ? data.refinements : state.refinements;
+        }
+        let complete = !state.busy;
+        for (const idea of state.ideas) {
+          const draft = state.drafts[idea.id];
+          if (!draft) continue;
+          if (!changed(draft) && !state.pending[idea.id] && !state.busy) state.drafts[idea.id] = { ...content(idea), id: idea.id, base: idea };
+          else if (draft.base?.revision !== idea.revision) complete = false; // Reconcile after the local edit is settled.
+        }
         if (!current() && state.ideas.length) { state.selectedId = state.ideas[0].id; state.drafts[state.selectedId] = { ...content(state.ideas[0]), id: state.selectedId, base: state.ideas[0] }; loadEditor(); }
-        else if (current() && !changed() && !state.busy) loadEditor(); else fillParents();
-        fillTargets(); persist(); renderList();
+        else if (current() && !changed() && !state.busy) loadEditor();
+        else { fillParents(); fillTargets(); }
+        persist(); renderList();
+        if (complete) state.revision = data.revision || "";
       } catch (error) { if (!error.cancelled) say(offline ? "暂时无法读取此手机保存的想法，编辑草稿仍在此页。" : error.status ? `同步失败：${error.message} 编辑草稿仍保留。` : "暂时连接不到电脑，本地草稿仍保留。恢复连接后点保存即可同步。", true); }
       finally { state.reading = false; update(); schedule(); void openTaskWorkspace(); }
     }
@@ -350,6 +396,7 @@
     }
     async function markPublished() { if (state.busy || state.private || !current() || state.pending[state.selectedId]) return; stage.value = "published"; publishedCheck.checked = true; remember(); await saveIdea(); }
     function clear() {
+      state.revision = "";
       state.private = true; state.active = false; state.generation++; state.readingSequence++; window.clearTimeout(state.timer); state.timer = 0; for (const controller of controllers) controller.abort();
       state.ideas = []; state.drafts = {}; state.pending = {}; state.publishPending = {}; state.pausePending = {}; state.publishReview = null; state.targets = []; state.dispatches = []; state.refinements = []; state.selectedId = ""; state.conflict = null; state.busy = false; state.reading = false; state.openTaskId = ""; state.taskRevision = 0;
       for (const control of Object.values(controls)) control.value = ""; taskText.value = ""; publishSnapshot.value = ""; exportText.value = ""; importText.value = ""; publishedCheck.checked = false; preview.hidden = true; migration.hidden = true; notice.textContent = ""; try { localStorage.removeItem(key); } catch { /* Private UI is already cleared. */ } renderList(); update();
@@ -366,15 +413,26 @@
     importText.value = typeof saved.importText === "string" ? saved.importText : ""; importText.addEventListener("input", persist);
     importFile.addEventListener("change", async () => { const file = importFile.files?.[0], generation = state.generation; importFile.value = ""; if (!file || state.private || !state.active) return; if (!file.size || file.size > 200 * 1024 || !/\.json$/i.test(file.name)) { say("请选择不超过 200 KB 的想法 JSON 文件。", true); return; } try { const text = await file.text(); if (generation !== state.generation || state.private || !state.active) return; importText.value = text; persist(); say("文件已读取，请核对后点“导入为新草稿”。"); } catch { if (generation === state.generation && !state.private) say("无法读取 JSON 文件，请复制内容后粘贴。", true); } });
     mode.addEventListener("change", () => { state.mode = mode.value === "tree" ? "tree" : "list"; persist(); renderList(); });
-    document.addEventListener("visibilitychange", () => { if (document.hidden) { window.clearTimeout(state.timer); state.timer = 0; } else if (state.active && !state.private) void reload(); });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) { window.clearTimeout(state.timer); state.timer = 0; } else if (state.active && !state.private) void reload(true); });
     preview.hidden = true; migration.hidden = true; loadEditor(); renderList(); restorePublication(); update();
     return {
-      setActive(value) { const next = Boolean(value), changedActive = state.active !== next; state.active = next; if (next && changedActive) { state.private = false; loadEditor(); void reload(); } else if (!next) { remember(); state.generation++; state.readingSequence++; window.clearTimeout(state.timer); state.timer = 0; for (const controller of controllers) controller.abort(); } update(); },
+      setActive(value) {
+        const next = Boolean(value), changedActive = state.active !== next;
+        if (desktop && !changedActive) return;
+        state.active = next;
+        if (next && changedActive) { state.private = false; loadEditor(); void reload(true); }
+        else if (!next) {
+          remember(); state.generation++; state.readingSequence++; window.clearTimeout(state.timer); state.timer = 0;
+          for (const controller of controllers) controller.abort();
+        }
+        update();
+      },
       refresh: reload, clear, hasDraft() { return Boolean(state.busy || state.taskOpening || importText.value.trim() || state.publishReview || Object.keys(state.pending).length || Object.keys(state.publishPending).length || Object.keys(state.pausePending).length || Object.values(state.drafts).some(draft => changed(draft) && Boolean(draft.title?.trim() || draft.body?.trim()))); }, canReload() { return !state.busy && !state.taskOpening && !state.storageFailed; }, selectIdea: choose, openTask: openTaskWorkspace, closeTask, hasOpenTask,
       async useTarget(thread) {
         if (!state.active || state.private || state.busy || !thread || !["codex","chatgpt"].includes(thread.kind)) return false;
         const draft = current(); if (!draft) { say("先选择一条已经准备好的任务，再选择目标会话。", true); return false; }
         remember(); const hadEdits = changed(draft);
+        state.revision = "";
         state.targets = [thread, ...state.targets.filter(item => item.id !== thread.id)]; targetKind.value = thread.kind; targetThreadId.value = thread.id; targetName.value = thread.title || thread.name || ""; remember(); fillTargets();
         if (!hadEdits && draft.base && !await saveIdea()) return false;
         if (state.private || !state.active) return false;

@@ -80,8 +80,11 @@ class ReadOnlyGit:
             raise ValueError("non_metadata_git_command")
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env.update(GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="Never")
+        # Metadata commands take no input. Inheriting a server's active stdin pipe
+        # can block Git for Windows before it even inspects the working tree.
         result = subprocess.run(["git", "-C", str(root), "-c", "core.fsmonitor=false", *args],
-                                capture_output=True, text=True, encoding="utf-8", errors="strict", timeout=15,
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                encoding="utf-8", errors="strict", timeout=15,
                                 env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if result.returncode:
             raise ValueError("git_metadata_unavailable")

@@ -79,7 +79,11 @@ def read_versions(executable, name):
     """Return only version identifiers and hashes. Never expose raw messages or release notes."""
     _target(executable, name)
     with tempfile.TemporaryDirectory(prefix="console-versions-") as cwd, Reader(executable, cwd, timeout=15) as rpc:
+        # The first tool call also starts the signed-in GitHub connector. Give
+        # it a cold-start allowance, then keep the normal per-read timeout.
+        rpc.timeout = 35
         branch = _branch(rpc, name)
+        rpc.timeout = 15
         result = {"branch": branch}
         for key, endpoint in (
             ("commits", "commits?per_page=20&sha=" + quote(branch, safe="")),

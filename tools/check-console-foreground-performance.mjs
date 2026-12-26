@@ -38,7 +38,12 @@ function workspace() {
     githubDownloadsInfo: null, githubDownloadsLoaded: false, githubDownloadsLoading: null,
     window: { requestIdleCallback: idle.set, cancelIdleCallback: idle.clear, setTimeout: clock.set, clearTimeout: clock.clear },
     isModuleForeground: id => runtime.module === id && !runtime.hidden,
-    syncConsoleTransferActivity() { calls.push("transfer-activity"); },
+    syncConsoleWorkActivity() { calls.push("work-activity"); },
+    activeModuleId: "workspace", moduleById: id => ({ id }), document: { hidden: false, querySelector: () => null, getElementById: () => null },
+    loadedModuleData: new Set(), loadingModuleData: new Map(),
+    syncLyricsAnimationLoop() {}, stopRandomRealmMusicOrderPoll() {}, stopMusicLibraryPoll() {},
+    stopRandomRealmTextureApplyPolling() {}, clearRandomRealmTextureDragFileCache() {},
+    syncRandomRealmLiveSelectionActivity() {}, stopFeedbackInboxPolling() {},
     hasBlenderGithubShare: () => true, feedbackInboxPollingAllowed: () => false,
     text: key => key, renderGithubDownloads() { calls.push("github-render"); }
   };
@@ -61,18 +66,46 @@ function workspace() {
     if (gates.has("github")) await gates.get("github").promise;
     return { ok: outcomes.get("github") !== false, status: 503, json: async () => ({ configured: true, url: "https://example.test/download" }) };
   };
-  const names = ["loadModuleData", "cancelWorkspaceDesktopLayoutInitialization", "scheduleWorkspaceDesktopLayoutInitialization", "loadActiveConsoleWorkspaceViewData", "loadGithubDownloadsInfo"];
+  const names = ["syncRuntimeActivity", "ensureModuleDataLoaded", "loadModuleData", "cancelWorkspaceDesktopLayoutInitialization", "scheduleWorkspaceDesktopLayoutInitialization", "loadActiveConsoleWorkspaceViewData", "loadGithubDownloadsInfo"];
   const api = runInNewContext(`${names.map(extract).join("\n")}\n({${names.join(",")}})`, runtime);
   return { runtime, api, calls, idle, clock, hold(label) { const gate = defer(); gates.set(label, gate); return gate; }, fail(label, value = true) { outcomes.set(label, !value); }, clear() { calls.length = 0; } };
 }
 
-await test("Work and Transfer do not load hidden workspace controls", async () => {
-  for (const view of ["work", "transfer"]) {
-    const h = workspace(); h.runtime.activeConsoleView = view;
-    assert.equal(await h.api.loadModuleData("workspace"), true);
-    assert.deepEqual(h.calls, ["transfer-activity"]);
-    assert.equal(h.idle.pending.size, 1, "Existing layout history still initializes in idle time");
-  }
+await test("Plan synchronizes once per activation without loading hidden controls", async () => {
+  const h = workspace();
+  h.api.syncRuntimeActivity(); await flush();
+  assert.ok(h.runtime.loadedModuleData.has("workspace"));
+  assert.deepEqual(h.calls, ["work-activity"]);
+  assert.equal(h.idle.pending.size, 1, "Existing layout history still initializes in idle time");
+  h.clear(); h.api.syncRuntimeActivity({resume: true}); await flush();
+  assert.deepEqual(h.calls, ["work-activity"]);
+  h.clear(); h.runtime.hidden = h.runtime.document.hidden = true;
+  h.api.syncRuntimeActivity(); await flush();
+  assert.deepEqual(h.calls, ["work-activity"]);
+});
+await test("Cold workspace opens Documents once and a new view can resume during that read", async () => {
+  const h = workspace(), reading = h.hold("documents");
+  h.runtime.activeConsoleView = "document"; h.api.syncRuntimeActivity(); await flush();
+  assert.deepEqual(h.calls, ["work-activity", "documents"]);
+  h.clear(); h.runtime.activeConsoleView = "work"; h.api.syncRuntimeActivity({resume: true}); await flush();
+  assert.deepEqual(h.calls, ["work-activity"]);
+  reading.resolve(); await flush();
+  assert.ok(h.runtime.loadedModuleData.has("workspace"));
+});
+await test("Large wallpaper order keeps server positions and appends new paths once", () => {
+  const paths = Array.from({length: 5000}, (_, i) => "dir/" + i);
+  let writes = 0, requests = 0;
+  const h = {
+    wallpapers: paths.concat(paths[10]).map(path => ({ path })), wallpaperOrder: [], hasWallpaper: false,
+    saveWallpaperOrderLocal() { writes++; }, fetch() { requests++; }
+  };
+  runInNewContext(["sanitizeMusicTierOrder", "syncWallpaperOrder", "persistWallpaperOrderNow"].map(extract).join("\n"), h);
+  const order = ["/dir/2", "dir/2", "missing", "dir/1"];
+  h.syncWallpaperOrder(order);
+  assert.deepEqual([...h.wallpaperOrder], [paths[2], paths[1], paths[0], ...paths.slice(3)]);
+  h.syncWallpaperOrder(order); assert.equal(writes, 1);
+  h.wallpapers.push({path: "new"}); h.syncWallpaperOrder();
+  assert.equal(h.wallpaperOrder.at(-1), "new"); assert.equal(writes, 2); assert.equal(requests, 0);
 });
 await test("Document loads its own data without awaiting the layout initializer", async () => {
   const h = workspace(); h.runtime.activeConsoleView = "document"; h.hold("layout");
@@ -84,31 +117,46 @@ await test("Existing automatic layout history still starts without opening Commo
   await h.idle.run(); await flush(); assert.deepEqual(h.calls, ["layout"]);
   h.api.scheduleWorkspaceDesktopLayoutInitialization(); assert.equal(h.idle.pending.size, 0);
 });
-await test("Common cancels pending layout initialization and coalesces concurrent loads", async () => {
+await test("Opening local tools cancels pending layout initialization and coalesces concurrent loads", async () => {
   const h = workspace(); await h.api.loadModuleData("workspace"); h.clear();
-  const gate = h.hold("media"); h.runtime.activeConsoleView = "common";
-  const first = h.api.loadActiveConsoleWorkspaceViewData(), second = h.api.loadActiveConsoleWorkspaceViewData();
+  const gate = h.hold("media"); h.runtime.activeConsoleView = "management";
+  const first = h.api.loadActiveConsoleWorkspaceViewData({ toolsOnly: true }), second = h.api.loadActiveConsoleWorkspaceViewData({ toolsOnly: true });
   await flush(); assert.deepEqual(h.calls, ["layout", "media", "materials"]); assert.equal(h.idle.pending.size, 0);
   gate.resolve(); assert.equal(await first, true); assert.equal(await second, true);
   assert.equal(h.runtime.loadingConsoleWorkspaceViews.size, 0);
 });
-await test("Failed Common data remains retryable when the subpage is revisited", async () => {
-  const h = workspace(); h.runtime.activeConsoleView = "common"; h.fail("media");
-  assert.equal(await h.api.loadActiveConsoleWorkspaceViewData(), false); h.clear(); h.fail("media", false);
-  assert.equal(await h.api.loadActiveConsoleWorkspaceViewData(), true);
+await test("Failed local tool data remains retryable when the subpage is revisited", async () => {
+  const h = workspace(); h.runtime.activeConsoleView = "management"; h.fail("media");
+  assert.equal(await h.api.loadActiveConsoleWorkspaceViewData({ toolsOnly: true }), false); h.clear(); h.fail("media", false);
+  assert.equal(await h.api.loadActiveConsoleWorkspaceViewData({ toolsOnly: true }), true);
   assert.deepEqual(h.calls, ["media", "materials"]);
 });
-await test("Common does not duplicate layout work already started in idle time", async () => {
+await test("Opening local tools does not duplicate layout work already started in idle time", async () => {
   const h = workspace(), gate = h.hold("layout");
   h.api.scheduleWorkspaceDesktopLayoutInitialization(); await h.idle.run(); await flush();
   // Mirror the production loader's existing busy guard for this concurrent read.
   const original = h.runtime.loadDesktopLayout;
   h.runtime.loadDesktopLayout = (...args) => h.runtime.desktopLayoutBusy ? Promise.resolve(Boolean(h.runtime.desktopLayoutState)) : original(...args);
-  h.runtime.activeConsoleView = "common"; await h.api.loadActiveConsoleWorkspaceViewData();
+  h.runtime.activeConsoleView = "management"; await h.api.loadActiveConsoleWorkspaceViewData({ toolsOnly: true });
   assert.equal(h.calls.filter(call => call === "layout").length, 1); gate.resolve(); await flush();
 });
-await test("Collaboration loads its controls once and shares pending GitHub discovery", async () => {
-  const h = workspace(), gate = h.hold("github"); h.runtime.activeConsoleView = "collaboration";
+await test("Collapsed collaboration panels do not request Blender data until opened", async () => {
+  const h = workspace();
+  h.runtime.activeConsoleView = "management";
+  const map = { hidden: true }, share = { hidden: true };
+  h.runtime.document.getElementById = id => id === "downloadMapBody" ? map : null;
+  h.runtime.els.blenderGithubBody = share;
+  await h.api.loadActiveConsoleWorkspaceViewData();
+  assert.deepEqual(h.calls, ["feedback", "github", "github-render"]);
+  h.clear(); map.hidden = false;
+  await h.api.loadActiveConsoleWorkspaceViewData();
+  assert.deepEqual(h.calls, ["map"]);
+  h.clear(); share.hidden = false;
+  await h.api.loadActiveConsoleWorkspaceViewData();
+  assert.deepEqual(h.calls, ["share"]);
+});
+await test("Management loads its controls once and shares pending GitHub discovery", async () => {
+  const h = workspace(), gate = h.hold("github"); h.runtime.activeConsoleView = "management";
   const first = h.api.loadActiveConsoleWorkspaceViewData(), second = h.api.loadActiveConsoleWorkspaceViewData();
   await flush(); assert.deepEqual(h.calls, ["feedback", "map", "share", "github"]);
   const direct = h.api.loadGithubDownloadsInfo(); await flush(); assert.equal(h.calls.filter(call => call === "github").length, 1);
@@ -122,8 +170,8 @@ await test("GitHub discovery failure clears the pending guard and allows retry",
   assert.equal(h.calls.filter(call => call === "github").length, 2);
 });
 await test("A workspace request queued before switching subpage starts no hidden work", async () => {
-  const h = workspace(); h.runtime.activeConsoleView = "common";
-  const pending = h.api.loadActiveConsoleWorkspaceViewData(); h.runtime.activeConsoleView = "work";
+  const h = workspace(); h.runtime.activeConsoleView = "management";
+  const pending = h.api.loadActiveConsoleWorkspaceViewData({ toolsOnly: true }); h.runtime.activeConsoleView = "work";
   assert.equal(await pending, false); assert.deepEqual(h.calls, []);
 });
 await test("Desktop layout initialization retains the timer fallback and retry", async () => {

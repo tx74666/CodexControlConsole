@@ -1,4 +1,4 @@
-// Desktop capture only. The task workspace owns any subsequent discussion or execution.
+// Plan inbox. The task workspace owns any subsequent discussion or execution.
 (() => {
   "use strict";
   const labels = {
@@ -19,6 +19,23 @@
     count: ["已保存", "Saved ideas"], search: ["搜索想法", "Search ideas"], more: ["显示更多", "Show more"],
     noMatch: ["没有匹配的想法", "No matching ideas."], copy: ["复制文字", "Copy text"],
     copied: ["已复制", "Copied"], select: ["请选中文字后复制", "Select the text to copy it."],
+    copyImage: ["复制图片", "Copy image"], copyFirst: ["复制第一张图片", "Copy first image"],
+    expand: ["展开详情", "Show details"], collapse: ["收起详情", "Hide details"],
+    imageFailed: ["复制失败，请打开原图后复制。", "Could not copy. Open the original image to copy it."],
+    archived: ["已归档", "Archived"], back: ["返回已保存", "Back to saved"],
+    emptyArchive: ["暂无已归档的想法", "No archived ideas."],
+    delete: ["删除想法", "Delete idea"], removeIdea: ["删除", "Delete"],
+    confirm: ["从计划中删除这条想法？", "Delete this idea from Plan?"],
+    keepRecord: ["这条想法会在所有已连接的设备上归档。可从「已归档」恢复，任务记录和附件会保留。", "This idea will be archived on all connected devices. You can restore it from Archived. Task history and attachments will be kept."],
+    deleted: ["已移到「已归档」", "Moved to Archived"], restore: ["恢复想法", "Restore idea"],
+    restored: ["已恢复到已保存列表", "Restored to saved ideas"],
+    edit: ["编辑想法", "Edit idea"], ideaTitle: ["标题", "Title"], body: ["正文", "Text"],
+    apply: ["保存修改", "Save changes"], updated: ["修改已保存", "Changes saved"], cancel: ["取消", "Cancel"],
+    titleLimit: ["标题需为 1 到 160 个字符。", "Enter a title of 1 to 160 characters."],
+    required: ["没有图片的想法需要保留正文。", "Ideas without images need some text."],
+    busy: ["这条想法正在完善中，请结束后再操作。", "This idea is being refined. Try again when it finishes."],
+    conflict: ["这条想法已有更新，请核对最新内容后再试。", "This idea has changed. Review the latest version and try again."],
+    changeFailed: ["未能确认更改，请检查列表后重试。", "Could not confirm the change. Check the list and try again."],
     open: ["在任务中打开", "Open in Tasks"], retry: ["重新加载", "Reload"],
     loading: ["正在读取…", "Loading…"], unavailable: ["暂时无法读取已保存的想法。", "Could not load saved ideas."],
     blocked: ["任务区正忙，请稍后再试。", "Tasks is busy. Try again shortly."],
@@ -36,6 +53,33 @@
     return el;
   };
   const button = (name, click) => Object.assign(node("button", t(name), "ghost-button"), {type: "button", onclick: click});
+  const icons = {
+    copy: '<rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15.5 5V4.5A2.5 2.5 0 0 0 13 2H5a3 3 0 0 0-3 3v8a2.5 2.5 0 0 0 2.5 2.5H5"/>',
+    copied: '<path d="m4 12 5 5L20 6"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m4 19 5-5 3 3 5-6 4 4"/>',
+    edit: '<path d="m15 5 4 4M4 20l1-5L17 3a2.8 2.8 0 0 1 4 4L9 19Z"/>',
+    expand: '<path d="m6 9 6 6 6-6"/>', collapse: '<path d="m6 15 6-6 6 6"/>',
+    open: '<path d="M13 4h7v7M20 4 10 14M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"/>',
+    delete: '<path d="M3 6h18M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M5 6l1 14a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-14M10 10v8m4-8v8"/>',
+    restore: '<path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2"/>'
+  };
+  function setIcon(el, icon, label = icon) {
+    el.title = t(label);
+    el.setAttribute("aria-label", el.title);
+    el.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[icon] + '</svg>';
+  }
+  function iconButton(icon, label, click) {
+    const el = node("button", "", "plan-icon plan-" + icon);
+    el.type = "button";
+    setIcon(el, icon, label);
+    el.onclick = event => {
+      event.preventDefault(); // Keep the surrounding summary in its current state.
+      event.stopPropagation();
+      click(el);
+    };
+    return el;
+  }
+  const newRequestId = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   // Only remove separated hesitation sounds at the start of a dictated idea.
   function cleanLead(text) {
     const trimmed = text.trim();
@@ -75,6 +119,39 @@
     const field = $("Text"), search = $("Search"), save = $("Save"), picker = $("Files"), attach = $("Attach");
     const compose = root.querySelector(".plan-compose"), toast = $("Toast");
     document.body.append(toast);
+    let archived = false, changing = false;
+    const dialog = node("dialog"), menu = phone ? null : node("div");
+    if (!phone) {
+      menu.id = "planMenu";
+      menu.popover = "auto";
+      menu.setAttribute("role", "menu");
+      root.append(menu);
+      window.addEventListener("blur", closeMenu);
+      window.addEventListener("resize", closeMenu);
+      const toggle = button("archived", () => {
+        if (changing) return;
+        archived = !archived;
+        items = []; shown = 20;
+        void refresh();
+      });
+      toggle.id = "planArchive";
+      search.before(toggle);
+      dialog.id = "planConfirm";
+      dialog.setAttribute("aria-labelledby", "planQuestion");
+      dialog.innerHTML = '<h3 id="planQuestion"></h3><p id="planSubject"></p><p id="planDetails" data-msg="keepRecord"></p>' +
+        '<div id="planEditor"><label><span data-msg="ideaTitle"></span><input id="planEditTitle"></label>' +
+        '<label><span data-msg="body"></span><textarea id="planEditBody" rows="7"></textarea></label></div>' +
+        '<div id="planChangeError" role="alert"></div><div class="plan-actions">' +
+        '<button type="button" class="ghost-button" id="planCancel" data-msg="cancel"></button>' +
+        '<button type="button" class="ghost-button" id="planAccept"></button></div>';
+      root.append(dialog);
+      $("Cancel").onclick = () => dialog.close();
+      dialog.oncancel = event => { if (changing) event.preventDefault(); };
+      dialog.ondragover = dialog.ondrop = event => {
+        event.stopPropagation();
+        if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+      };
+    }
     let active = false, saving = false, reading = false, loading = false, loadError = false, generation = 0, nonce = "";
     let timer, errorKey = "", items = [], files = [], shown = 20;
     const voice = window.consoleChatVoice({
@@ -139,14 +216,19 @@
       }
     }
     const locked = () => saving || reading || voice.active;
+    const imagesLocked = () => locked() && (phone || !voice.recording);
     function update() {
       voice.render(saving || reading, files.length, "plan");
       save.disabled = locked() || !draft();
       save.textContent = t(saving ? "saving" : reading ? "reading" : "save");
       save.title = t("local") + " · Ctrl+Enter";
       field.readOnly = locked();
-      attach.disabled = picker.disabled = locked() || files.length >= 4;
-      $("Previews").inert = locked();
+      if (!phone) {
+        const anchor = voice.recording ? $("Wave") : $("Dictate");
+        if (attach.nextElementSibling !== anchor) anchor.before(attach);
+      }
+      attach.disabled = picker.disabled = imagesLocked() || files.length >= 4;
+      $("Previews").inert = imagesLocked();
       $("Error").textContent = errorKey ? t(errorKey) : "";
     }
     function changed() { nonce = ""; errorKey = ""; update(); }
@@ -161,7 +243,7 @@
         const box = node("div");
         const img = Object.assign(node("img"), {src: item.url, alt: item.file.name, title: item.file.name});
         const remove = button("remove", () => {
-          if (locked()) return;
+          if (imagesLocked()) return;
           URL.revokeObjectURL(item.url);
           files = files.filter(entry => entry !== item);
           previews(); changed();
@@ -172,7 +254,7 @@
       }));
     }
     function add(incoming, text = "") {
-      if (locked()) return;
+      if (imagesLocked() || (text && locked())) return;
       if (incoming.some(file => !file.size || !/^image\/(png|jpeg|gif|webp)$/.test(file.type))) return error("invalid");
       const total = [...files.map(entry => entry.file), ...incoming];
       if (total.length > 4 || total.some(file => file.size > 8 * 1048576) ||
@@ -184,11 +266,16 @@
         field.setRangeText((!editing && start ? "\n" : "") + text, start, end, "end");
       }
       for (const file of incoming) files.push({file, url: URL.createObjectURL(file)});
-      previews(); changed(); if (active && !phone) field.focus();
+      previews(); changed(); if (active && !phone && !voice.active) field.focus();
     }
     async function receive(data) {
-      if (locked()) return;
+      if (imagesLocked()) return;
       const incoming = Array.from(data.files);
+      // Preserve the dictation cursor, even when a screenshot includes text.
+      if (voice.recording) {
+        if (incoming.length) add(incoming);
+        return;
+      }
       const text = data.getData("text/plain");
       if (!incoming.length && !text) return error("invalid");
       const docs = incoming.filter(file => /\.(txt|md|markdown)$/i.test(file.name));
@@ -223,8 +310,9 @@
       event.preventDefault(); receive(event.clipboardData);
     });
     root.ondragover = event => {
-      event.preventDefault(); event.dataTransfer.dropEffect = locked() ? "none" : "copy";
-      compose.classList.toggle("is-over", !locked());
+      const allowed = !imagesLocked() && (!voice.recording || event.dataTransfer.types.includes("Files"));
+      event.preventDefault(); event.dataTransfer.dropEffect = allowed ? "copy" : "none";
+      compose.classList.toggle("is-over", allowed);
     };
     root.ondragleave = event => { if (!root.contains(event.relatedTarget)) compose.classList.remove("is-over"); };
     root.ondrop = event => {
@@ -234,7 +322,7 @@
     save.onclick = async () => {
       if (locked() || !draft()) return;
       if (Array.from(field.value).length > 20000) return error("tooLong");
-      nonce ||= crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+      nonce ||= newRequestId();
       const current = epoch;
       const form = new FormData();
       form.set("requestId", nonce); form.set("text", field.value);
@@ -247,6 +335,7 @@
         if (current !== epoch) return;
         if (requestId !== nonce || !idea?.id || !idea.workflowRecordId || idea.attachmentIds?.length !== files.length) return error("failed");
         generation++; loading = false;
+        if (archived) { archived = false; items = []; }
         items = [idea, ...items.filter(item => item.id !== idea.id)];
         files.forEach(item => URL.revokeObjectURL(item.url));
         files = []; nonce = ""; field.value = search.value = ""; shown = 20;
@@ -256,6 +345,170 @@
       } catch { if (current === epoch) error("failed"); }
       finally { saving = false; update(); }
     };
+    async function originalPng(id) {
+      const response = await request("attachment?id=" + encodeURIComponent(id));
+      if (!response.ok) throw Error("attachment");
+      const blob = await response.blob();
+      if (blob.type === "image/png") return blob;
+      const image = await createImageBitmap(blob);
+      try {
+        const canvas = new OffscreenCanvas(image.width, image.height);
+        canvas.getContext("2d").drawImage(image, 0, 0);
+        return await canvas.convertToBlob({type: "image/png"});
+      } finally { image.close(); }
+    }
+    async function copyIdea(idea, entry, control, label = "copy") {
+      const text = label === "copy" ? idea.body || idea.title : "";
+      try {
+        if (text) await navigator.clipboard.writeText(text);
+        else await navigator.clipboard.write([new ClipboardItem({"image/png": originalPng(idea.attachmentIds[0])})]);
+        notify("copied");
+        if (control) {
+          setIcon(control, "copied");
+          clearTimeout(control.resetIcon);
+          control.resetIcon = setTimeout(() => setIcon(control, "copy", label), 1800);
+        }
+      } catch {
+        entry.open = true;
+        if (text) window.getSelection()?.selectAllChildren(entry.querySelector(idea.body.trim() ? "p" : "strong"));
+        notify(text ? "select" : "imageFailed");
+      }
+    }
+    function ask(idea, edit) {
+      if (changing || dialog.open) return;
+      $("Question").textContent = t(edit ? "edit" : "confirm");
+      $("Subject").textContent = idea.title;
+      $("Subject").hidden = $("Details").hidden = edit;
+      $("Editor").hidden = !edit;
+      $("EditTitle").value = idea.title;
+      $("EditBody").value = idea.body;
+      $("ChangeError").textContent = "";
+      $("Accept").textContent = t(edit ? "apply" : "removeIdea");
+      $("Accept").classList.toggle("plan-danger", !edit);
+      $("Accept").onclick = () => changeIdea(idea, edit);
+      dialog.showModal();
+      $(edit ? "EditBody" : "Cancel").focus();
+    }
+    async function changeIdea(idea, edit) {
+      if (changing) return;
+      const changes = {requestId: newRequestId(), id: idea.id, expectedRevision: idea.revision};
+      const problem = key => {
+        if (dialog.open) $("ChangeError").textContent = t(key);
+        else notify(key);
+      };
+      if (edit) {
+        changes.title = $("EditTitle").value.trim();
+        changes.body = $("EditBody").value;
+        if (!changes.title || Array.from(changes.title).length > 160) return problem("titleLimit");
+        if (!changes.body.trim() && !idea.attachmentIds?.length) return problem("required");
+        if (Array.from(changes.body).length > 20000) return problem("tooLong");
+        if (changes.title === idea.title && changes.body === idea.body) return dialog.close();
+      } else changes.archived = !idea.archived;
+      function pending(value) {
+        changing = $("Cancel").disabled = $("Accept").disabled = $("Archive").disabled = value;
+        $("EditTitle").readOnly = $("EditBody").readOnly = value;
+      }
+      pending(true);
+      $("ChangeError").textContent = "";
+      try {
+        // The shared idea API stops active refinements on a revision change.
+        const state = await request("incubator");
+        if (!state.ok) throw Error("tasks");
+        const {refinements} = await state.json();
+        if (refinements.some(r => r.ideaId === idea.id && r.state === "active")) return problem("busy");
+        const response = await request("mobile/idea/" + (edit ? "update" : "archive"), {
+          method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(changes)
+        });
+        if (response.status === 409) {
+          if (!edit) dialog.close();
+          problem("conflict");
+          return void refresh();
+        }
+        if (!response.ok) throw Error("change");
+        const {idea: result} = await response.json();
+        if (result?.id !== idea.id || result.revision !== idea.revision + 1 ||
+            (edit ? result.title !== changes.title || result.body !== changes.body : result.archived !== changes.archived))
+          throw Error("receipt");
+        dialog.close();
+        items = items.filter(item => item.id !== idea.id);
+        if (result.archived === archived) items.unshift(result);
+        render();
+        notify(edit ? "updated" : result.archived ? "deleted" : "restored");
+        void refresh();
+      } catch {
+        problem("changeFailed");
+        void refresh();
+      } finally { pending(false); }
+    }
+    function closeMenu() {
+      if (menu?.matches(":popover-open")) menu.hidePopover();
+    }
+    function showMenu(event, entry, idea, label, open) {
+      closeMenu();
+      const selection = window.getSelection();
+      if (event.defaultPrevented || event.target.closest("a, input, textarea, [contenteditable]") ||
+          (selection && !selection.isCollapsed && selection.containsNode(entry, true))) return;
+      event.preventDefault();
+      const summary = entry.querySelector("summary");
+      const commands = [];
+      function add(action, run, name = action) {
+        const item = node("button");
+        item.type = "button";
+        item.tabIndex = -1;
+        item.dataset.action = action;
+        item.setAttribute("role", "menuitem");
+        setIcon(item, action, name);
+        item.removeAttribute("title");
+        item.append(t(name));
+        item.onclick = () => {
+          closeMenu();
+          summary.focus({preventScroll: true});
+          run();
+        };
+        commands.push(item);
+      }
+      add("copy", () => entry.querySelector(".plan-copy").click(), label);
+      if (label === "copy" && idea.attachmentIds?.length) {
+        const image = idea.attachmentIds.length > 1 ? "copyFirst" : "copyImage";
+        add("image", () => copyIdea(idea, entry, null, image), image);
+      }
+      if (!idea.archived) add("edit", () => ask(idea, true));
+      add(entry.open ? "collapse" : "expand", () => { entry.open = !entry.open; });
+      add("open", open);
+      if (idea.archived) add("restore", () => changeIdea(idea, false));
+      else add("delete", () => ask(idea, false));
+      menu.replaceChildren(...commands);
+      menu.setAttribute("aria-label", idea.title);
+      const bounds = summary.getBoundingClientRect();
+      // A scroll queued before the right-click can arrive after the menu opens.
+      function dismissIfMoved() {
+        const current = summary.getBoundingClientRect();
+        if (current.top !== bounds.top || current.left !== bounds.left) closeMenu();
+      }
+      menu.onbeforetoggle = e => {
+        const showing = e.newState === "open";
+        entry.classList.toggle("plan-menu-target", showing);
+        if (showing) document.addEventListener("scroll", dismissIfMoved, true);
+        else document.removeEventListener("scroll", dismissIfMoved, true);
+      };
+      menu.onkeydown = e => {
+        const i = commands.indexOf(document.activeElement), n = commands.length;
+        const next = {ArrowDown: (i + 1) % n, ArrowUp: (i + n - 1) % n, Home: 0, End: n - 1}[e.key];
+        if (next !== undefined) {
+          e.preventDefault();
+          commands[next].focus();
+        } else if (e.key === "Escape" || e.key === "Tab") {
+          if (e.key === "Escape") e.preventDefault();
+          closeMenu();
+          summary.focus({preventScroll: true});
+        }
+      };
+      menu.showPopover();
+      const x = event.clientX ?? bounds.left + 12, y = event.clientY ?? bounds.bottom;
+      menu.style.left = Math.max(6, Math.min(x, innerWidth - menu.offsetWidth - 6)) + "px";
+      menu.style.top = Math.max(6, Math.min(y, innerHeight - menu.offsetHeight - 6)) + "px";
+      commands[0].focus({preventScroll: true});
+    }
     function row(idea) {
       const entry = node("details"), summary = node("summary");
       const date = new Date(idea.createdAt).toLocaleString(zh() ? "zh-CN" : "en-US",
@@ -276,35 +529,85 @@
         summary.insertBefore(node("small", "× " + gallery.childElementCount), summary.lastChild);
       }
       const actions = node("div", "", "plan-actions");
-      if (idea.body) actions.append(button("copy", async () => {
-        try { await navigator.clipboard.writeText(idea.body); notify("copied"); } catch { notify("select"); }
-      }));
-      actions.append(button("open", () => { if (!openTask(idea)) notify("blocked"); }));
+      // A reused row can have newer task metadata without a change to its preview.
+      const open = () => {
+        const latest = items.find(item => item.id === idea.id);
+        if (!latest || !openTask(latest)) notify("blocked");
+      };
+      if (idea.body) actions.append(button("copy", () => copyIdea(idea, entry)));
+      if (!phone) {
+        const label = idea.body.trim() || !gallery.childElementCount ? "copy" : gallery.childElementCount > 1 ? "copyFirst" : "copyImage";
+        summary.setAttribute("aria-haspopup", "menu");
+        entry.oncontextmenu = event => showMenu(event, entry, idea, label, open);
+        entry.onkeydown = event => {
+          if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))
+            showMenu(event, entry, idea, label, open);
+        };
+        const tools = node("span", "", "plan-tools");
+        tools.append(iconButton("copy", label, el => copyIdea(idea, entry, el, label)));
+        if (idea.archived) {
+          tools.append(iconButton("restore", "restore", () => changeIdea(idea, false)));
+        } else {
+          tools.append(iconButton("delete", "delete", () => ask(idea, false)));
+          const edit = button("edit", () => ask(idea, true));
+          edit.classList.add("plan-edit");
+          actions.append(edit);
+        }
+        summary.append(tools);
+      }
+      if (openTask) actions.append(button("open", open));
       entry.append(summary, node("p", idea.body), gallery, actions);
       return entry;
     }
+    let visibleRows = new Map();
+    const more = button("more", () => { shown += 20; render(); });
+    function sameRow(previous, item) {
+      if (previous === item) return true;
+      const images = previous.attachmentIds || [], next = item.attachmentIds || [];
+      return previous.revision === item.revision && previous.archived === item.archived
+        && previous.title === item.title && previous.body === item.body && previous.createdAt === item.createdAt
+        && images.length === next.length && images.every((id, index) => id === next[index]);
+    }
     function render() {
       const query = search.value.trim().toLowerCase();
-      const matches = items.filter(item => !query || (item.title + "\n" + item.body).toLowerCase().includes(query));
-      $("Count").textContent = String(matches.length);
-      const list = $("List");
-      const expanded = new Set(Array.from(list.querySelectorAll("details[open]"), el => el.dataset.id));
-      list.replaceChildren();
-      if (loadError) list.append(node("small", t("unavailable")), button("retry", refresh));
-      if (!matches.length && !loadError && (loading || query)) list.append(node("small", t(loading ? "loading" : "noMatch")));
-      for (const item of matches.slice(0, shown)) {
-        const el = row(item); el.dataset.id = item.id; el.open = expanded.has(item.id); list.append(el);
+      const matches = query ? items.filter(item => (item.title + "\n" + item.body).toLowerCase().includes(query)) : items;
+      const label = (el, value) => { if (el.textContent !== value) el.textContent = value; };
+      if (!phone) {
+        label(root.querySelector('[data-msg="count"]'), t(archived ? "archived" : "count"));
+        label($("Archive"), t(archived ? "back" : "archived"));
       }
-      if (matches.length > shown) list.append(button("more", () => { shown += 20; render(); }));
+      label($("Count"), String(matches.length));
+      const list = $("List");
+      const nextRows = new Map(), children = [], chinese = zh();
+      if (loadError) children.push(node("small", t("unavailable")), button("retry", refresh));
+      if (!matches.length && !loadError && (loading || query || archived))
+        children.push(node("small", t(loading ? "loading" : query ? "noMatch" : "emptyArchive")));
+      for (const item of matches.slice(0, shown)) {
+        let entry = visibleRows.get(item.id);
+        if (!entry || entry.chinese !== chinese || !sameRow(entry.item, item)) {
+          const el = row(item);
+          el.dataset.id = item.id;
+          el.open = Boolean(entry?.el.open);
+          entry = {item, chinese, el};
+        }
+        nextRows.set(item.id, entry);
+        children.push(entry.el);
+      }
+      visibleRows = nextRows;
+      if (matches.length > shown) { label(more, t("more")); children.push(more); }
+      // Keep keyboard focus, selection and the context menu on unchanged refreshes.
+      if (children.length === list.childElementCount && children.every((el, i) => el === list.children[i])) return;
+      closeMenu();
+      list.replaceChildren(...children);
     }
     async function refresh() {
       const ticket = ++generation;
       loading = true; loadError = false; if (!items.length) render();
       try {
-        const response = await request("mobile/ideas");
+        const response = await request(archived ? "mobile/ideas?archived=1" : "mobile/ideas");
         if (!response.ok) throw Error();
         const data = await response.json();
-        if (generation === ticket) items = data.ideas.filter(item => item.provenance?.some(source => source.kind === "plan_capture"));
+        if (generation === ticket) items = data.ideas.filter(item => item.provenance?.some(source => source.kind === "plan_capture" || (phone && source.kind === "phone_imported")));
       } catch { if (generation === ticket) loadError = true; }
       finally { if (generation === ticket) { loading = false; render(); } }
     }
@@ -317,6 +620,7 @@
       compose.dataset.drop = t("drop");
       field.title = t("textFile");
       attach.title = t("limit");
+      attach.setAttribute("aria-label", t("images"));
       $("Latest").title = t("keep");
       previews(); update(); render();
     }
@@ -324,10 +628,12 @@
     window.addEventListener("focus", () => { if (active && !loading && !locked()) void refresh(); });
     translate();
     return {
-      hasDraft: () => locked() || voice.hasDraft || draft(),
+      hasDraft: () => locked() || voice.hasDraft || draft() || dialog.open || changing,
       refresh,
       clear() {
         epoch++; generation++; active = loading = loadError = false;
+        archived = false;
+        if (dialog.open) dialog.close();
         voice.clear();
         files.forEach(item => URL.revokeObjectURL(item.url));
         items = []; files = []; field.value = search.value = picker.value = "";
@@ -338,6 +644,7 @@
         $("Latest").hidden = false;
       },
       setActive(value, selected) {
+        if (!value) closeMenu();
         if (!selected) voice.leave();
         if (active === value) return;
         active = value;

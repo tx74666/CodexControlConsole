@@ -19,7 +19,14 @@ const inbox = () => ({ entries: [
 ] });
 const dashboard = () => ({ version: "1.0.14", plan: plan(), device: { currentMemory: { status: "available", usedPercent: 91, availableBytes: 1024 ** 3, totalBytes: 16 * 1024 ** 3, readAt: "2026-10-01T11:00:00+08:00" }, model: "Dell fixture", cpuModel: "CPU", gpuModels: ["GPU"], sampledAt: "2026-09-27T11:00:00+08:00", installedMemoryBytes: 16 * 1024 ** 3 }, documents: { inbox: inbox(), guide: { items: [{ title: "阅读重点", path: "human.md", highlights: ["重点"] }] }, references: { items: [{ id: "nodes", defaultLanguage: "zh-CN", variants: [{ language: "zh-CN", label: "中文", title: "节点参考", path: "nodes.zh.md", available: true }, { language: "en", label: "English", title: "Nodes", path: "nodes.en.md", available: true }] }] } } });
 const playlist = () => ({ playback: "phone", tracks: [{ name: "<script>One</script>", path: "local/one.mp3", type: "mp3", size: 100 }, { name: "Two", path: "album/two.m4a", type: "m4a", size: 200 }, { name: "三首", path: "album/three.mp3", type: "mp3", lyrics: true, lyricsLanguage: "zh", lyricsLanguages: [{ code: "zh", label: "Chinese" }, { code: "en", label: "English" }] }], truncated: false });
-function harness(script = source, initialUrl = "http://192.0.2.1:8899/mobile.html?workView=ideas", { loadedVersion = "1.0.14", session = new Map(), dialogue = null } = {}) {
+const phoneScripts = ["mobile.js", "mobile-dialogue.js", "mobile-handoff.js", "mobile-api.js", "plan-inbox.js",
+  "console-ai-voice.js", "workflow-panel.js", "codex-work-panel.js", "incubator-panel.js", "conversations-panel.js"];
+const retired = {
+  "mobile-dialogue.js": "CodexMobileDialogue", "workflow-panel.js": "CodexWorkflowPanel",
+  "codex-work-panel.js": "CodexWorkPanel", "incubator-panel.js": "CodexIncubatorPanel",
+  "conversations-panel.js": "CodexConversationsPanel"
+};
+function harness(script = source, initialUrl = "http://192.0.2.1:8899/mobile.html", { loadedVersion = "1.0.14", session = new Map() } = {}) {
   class Element {
     constructor(tag = "div") { this.tagName = tag.toUpperCase(); this.children = []; this.listeners = new Map(); this.listenerOptions = new Map(); this.dataset = {}; this.attributes = {}; this._text = ""; this.hidden = false; this.value = ""; this.style = { setProperty(key, value) { this[key] = value; } }; }
     append(...items) { for (const item of items) { if (item.parentElement) item.parentElement.children = item.parentElement.children.filter(value => value !== item); this.children.push(item); item.parentElement = this; } }
@@ -40,36 +47,66 @@ function harness(script = source, initialUrl = "http://192.0.2.1:8899/mobile.htm
   }
   const nodes = new Map(), calls = [], answers = [], saved = new Map(), timers = new Map(); let nextTimer = 1;
   const get = id => { if (!nodes.has(id)) nodes.set(id, new Element()); return nodes.get(id); };
-  get("phoneWorkflowDetails").append(get("phoneWorkflowPanel"));
-  get("appScreen").append(...["work", "transfer", "music", "documents"].map(tab => get(`${tab}Panel`)));
+  get("phonePlanTools").append(get("tasksPanel"));
+  get("phonePlanInbox").querySelector = selector => selector === ".plan-heading" ? get("planHeading") : null;
+  get("appScreen").append(...["work", "transfer", "music", "documents", "more"].map(tab => get(`${tab}Panel`)));
   get("pairRemember").checked = true;
   const audio = get("musicAudio"); audio.paused = true; audio.currentTime = 0; audio.duration = NaN; audio.src = ""; audio.playCalls = 0; audio.pauseCalls = 0; audio.loadCalls = 0; const mediaEvents = [];
   audio.pause = () => { audio.paused = true; audio.pauseCalls++; mediaEvents.push("pause"); };
   audio.load = () => { audio.loadCalls++; audio.duration = NaN; audio.currentTime = 0; mediaEvents.push("load"); };
   audio.play = () => { audio.playCalls++; mediaEvents.push("play"); if (audio.playError) return Promise.reject(audio.playError); audio.paused = false; return Promise.resolve(); };
-  const tabs = ["work", "transfer", "tasks", "music", "device", "documents"].map(tab => { const button = new Element("button"); button.dataset.tab = tab; return button; });
-  const workTabs = ["dialogue", "plan", "api", "ideas", "agents", "conversations", "workflow"].map(view => { const button = new Element("button"); button.dataset.workView = view; return button; });
+  const tabs = Array.from(html.matchAll(/<button\b[^>]*data-tab="([^"]+)"/g), ([, tab]) => { const button = new Element("button"); button.dataset.tab = tab; return button; });
+  get("bottomNav").append(...tabs);
+  get("morePanel").append(get("openDocuments"));
   const listTabs = ["inbox", "later", "archive"].map(tab => { const button = new Element("button"); button.dataset.inbox = tab; return button; });
   const tierTabs = ["", "first", "second", "third"].map(tier => { const button = new Element("button"); button.dataset.musicTier = tier; return button; });
   const documentEvents = new Map(), windowEvents = new Map();
-  const scripts = ["mobile.js", "mobile-dialogue.js", "mobile-handoff.js", "mobile-api.js", "plan-inbox.js", "console-ai-voice.js", "workflow-panel.js", "codex-work-panel.js", "incubator-panel.js", "conversations-panel.js"].map(name => ({ src: `http://192.0.2.1:8899/${name}?v=console-app-scripts-${loadedVersion}-20261004` })), frames = [], otherMedia = [];
-  const document = { body: new Element("body"), documentElement: new Element("html"), hidden: false, getElementById: get, createElement: tag => new Element(tag), createTextNode: value => { const text = new Element("#text"); text.textContent = value; return text; }, querySelectorAll: selector => selector === "script[src]" ? scripts : selector === "iframe" ? frames : selector === "audio,video" ? [audio, ...otherMedia] : selector === "[data-tab]" ? tabs : selector === "#workPanel [data-work-view]" ? workTabs : selector === "[data-inbox]" ? listTabs : selector === "button[data-music-tier]" ? tierTabs : [], addEventListener(name, callback) { documentEvents.set(name, callback); } };
+  const scripts = phoneScripts.map(name => ({ src: `http://192.0.2.1:8899/${name}?v=console-app-scripts-${loadedVersion}-20261004` })), frames = [], otherMedia = [];
+  const document = { body: new Element("body"), documentElement: new Element("html"), hidden: false, getElementById: get, createElement: tag => new Element(tag), createTextNode: value => { const text = new Element("#text"); text.textContent = value; return text; }, querySelectorAll: selector => selector === "script[src]" ? scripts : selector === "iframe" ? frames : selector === "audio,video" ? [audio, ...otherMedia] : selector === "[data-tab]" ? tabs : selector === "[data-inbox]" ? listTabs : selector === "button[data-music-tier]" ? tierTabs : [], addEventListener(name, callback) { documentEvents.set(name, callback); } };
   const replacedUrls = [];
   const history = { state: null, replaceState(value, unused, url) { this.state = value; replacedUrls.push(url); runtime.window.location.href = url; }, pushState(value) { this.state = value; }, back() { this.state = null; } };
   const reloads = [];
-  const runtime = { URL, URLSearchParams, AbortController, TypeError, Blob, structuredClone, document, history, navigator: {}, DOMParser: class { parseFromString(text) { const entries = [...text.matchAll(/<script\s+src="([^"]+)"/g)].map(match => ({ getAttribute: () => match[1] })); return { querySelectorAll: () => entries }; } }, sessionStorage: { getItem: key => session.get(key) || null, setItem: (key, value) => session.set(key, value), removeItem: key => session.delete(key) }, localStorage: { getItem: key => saved.get(key) || null, setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) }, window: { innerWidth: 390, innerHeight: 844, visualViewport: { height: 844, scale: 1 }, getComputedStyle: node => node.style, getSelection: () => ({ isCollapsed: true }), setTimeout(fn, delay) { const id = nextTimer++; timers.set(id, { fn, delay }); return id; }, clearTimeout(id) { timers.delete(id); }, location: { href: initialUrl, replace(url) { reloads.push(url); } }, addEventListener(name, callback) { windowEvents.set(name, callback); } }, async fetch(url, options) { mediaEvents.push(`fetch:${url}`); calls.push({ url, options }); const response = answers.shift(); assert.ok(response, `Unexpected fetch ${url}`); return typeof response === "function" ? response() : await response; } };
+  const runtime = { URL, URLSearchParams, AbortController, TypeError, Blob, structuredClone, document, history, navigator: {}, DOMParser: class { parseFromString(text) { const entries = [...text.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(match => ({ getAttribute: () => match[1] })); return { querySelectorAll: () => entries }; } }, sessionStorage: { getItem: key => session.get(key) || null, setItem: (key, value) => session.set(key, value), removeItem: key => session.delete(key) }, localStorage: { getItem: key => saved.get(key) || null, setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) }, window: { innerWidth: 390, innerHeight: 844, visualViewport: { height: 844, scale: 1 }, getComputedStyle: node => node.style, getSelection: () => ({ isCollapsed: true }), setTimeout(fn, delay) { const id = nextTimer++; timers.set(id, { fn, delay }); return id; }, clearTimeout(id) { timers.delete(id); }, location: { href: initialUrl, replace(url) { reloads.push(url); } }, addEventListener(name, callback) { windowEvents.set(name, callback); } }, async fetch(url, options) { mediaEvents.push(`fetch:${url}`); calls.push({ url, options }); const response = answers.shift(); assert.ok(response, `Unexpected fetch ${url}`); return typeof response === "function" ? response() : await response; } };
+  runtime.window.scrollTo = ({ top }) => { runtime.window.scrollY = top; };
   const panels = {};
-  for (const [name, apiName] of [["workflow", "CodexWorkflowPanel"], ["agents", "CodexWorkPanel"], ["incubator", "CodexIncubatorPanel"], ["conversations", "CodexConversationsPanel"], ["transfer", "CodexTransferPanel"]]) runtime.window[apiName] = { create(root, options) { const panel = { root, options, active: false, activity: [], clears: 0, targets: [], reloadReady: true, draft: false, taskOpen: false, taskContext: null, openReady: true, clearReady: true, refreshes: 0, refresh() { this.refreshes++; }, hasDraft() { return this.draft; }, canReload() { return this.reloadReady; }, async prepareReload() { return this.reloadReady; }, setActive(value) { this.active = Boolean(value); this.activity.push(this.active); }, clear() { this.active = false; this.taskOpen = false; this.taskContext = null; this.clears++; }, async useTarget(value) { this.targets.push(value); return true; }, async openTask(value) { if (!this.openReady) return false; this.taskContext = value; return true; }, clearTask() { if (!this.clearReady) return false; this.taskContext = null; return true; }, getTaskContext() { return this.taskContext; }, hasOpenTask() { return this.taskOpen; }, closeTask() { if (options.onTaskLeave?.() === false) return false; this.taskOpen = false; options.onTaskStateChange?.(); return true; } }; panels[name] = panel; return panel; } };
-  if (dialogue) runtime.window.CodexMobileDialogue = { create(root, options) { dialogue.options = options; return dialogue; } };
+  // Even a stale asset cache that still exposes the old factories must not mount them.
+  for (const name of Object.values(retired)) {
+    runtime.window[name] = { create() { assert.fail("Unexpected legacy panel: " + name); } };
+  }
+  for (const [name, apiName] of [["api", "ConsoleMobileApi"], ["plan", "ConsolePlan"], ["transfer", "CodexTransferPanel"]]) {
+    runtime.window[apiName] = { create(root, callback, options) {
+      assert.ok(!panels[name], "only one instance of " + name);
+      const panel = {
+        root, options: name === "plan" ? options : callback, openTask: name === "plan" ? callback : undefined,
+        active: false, clears: 0, draft: false, refreshes: 0, refresh() { this.refreshes++; },
+        hasDraft() { return Boolean(this.draft); },
+        setActive(value, selected) { this.active = Boolean(value); this.selected = selected; },
+        clear() { this.active = false; this.selected = false; this.draft = false; this.clears++; }
+      };
+      panels[name] = panel;
+      return panel;
+    } };
+  }
+  const handoff = { busy: false, isBusy() { return this.busy; }, activate() {} };
+  runtime.window.CodexMobileHandoff = {
+    createReceiver(options) { handoff.options = options; return handoff; },
+    async decodePack() { assert.fail("Unexpected idea file read"); },
+    async importExported() { assert.fail("Unexpected idea import"); }
+  };
   const names = "state,livePlan,validateLivePlan,pollLivePlan,savePlanSnapshot,api,bootstrap,refreshDashboard,renderPlan,renderDevice,renderDocuments,renderInbox,openDocument,moveReader,closeReader,showPair,showOffline,pathValue,appendLink,renderMarkdown,setFont,selectTab,selectWorkView,syncWorkPanelActivity,loadMusic,musicTrackList,selectMusicTrack,playMusic,advanceMusic,parseMusicLyrics,syncMusicLyrics,stopMusicPlayback,clearMusic,musicAudioError,loadMusicLyrics,renderMusicTracks,uiUpdate,versionNotice,renderVersion,scriptVersion,loadedUiVersion,maybeReloadConnectedUi,checkConnectedVersion";
   const normalized = normalizeScript(script), footer = "  void bootstrap();\n})();";
   assert.equal(normalized.split(footer).length, 2, "test export insertion must match only bootstrap footer");
   runInNewContext(normalized.replace(footer, `  globalThis.PHONE_TEST = {${names}};\n})();`), runtime);
   const api = runtime.PHONE_TEST;
-  return { api, runtime, get, document, calls, answers, saved, session, scripts, frames, otherMedia, reloads, history, replacedUrls, tabs, workTabs, panels, listTabs, tierTabs, audio, mediaEvents, timers, documentEvents, windowEvents, respond(body, status = 200) { answers.push(result(body, status)); }, ready() { api.state.paired = true; api.uiUpdate.trusted = true; api.state.dashboard = dashboard(); get("pairScreen").hidden = true; get("appScreen").hidden = false; api.renderDocuments(); }, all(root, tag) { const found = []; const visit = item => { if (item.tagName === tag.toUpperCase()) found.push(item); for (const child of item.children) visit(child); }; visit(root); return found; } };
+  return { api, runtime, get, document, calls, answers, saved, session, scripts, frames, otherMedia, reloads, history, replacedUrls, tabs, handoff, panels, listTabs, tierTabs, audio, mediaEvents, timers, documentEvents, windowEvents, respond(body, status = 200) { answers.push(result(body, status)); }, ready() { api.state.paired = true; api.uiUpdate.trusted = true; api.state.dashboard = dashboard(); get("pairScreen").hidden = true; get("appScreen").hidden = false; api.renderDocuments(); }, all(root, tag) { const found = []; const visit = item => { if (item.tagName === tag.toUpperCase()) found.push(item); for (const child of item.children) visit(child); }; visit(root); return found; } };
 }
 let count = 0;
 async function test(name, run) { await run(); console.log(`PASS ${name}`); count += 1; }
+function tapTab(h, name) {
+  const button = h.tabs.find(item => item.dataset.tab === name);
+  button.listeners.get("click")();
+  assert.deepEqual(h.tabs.filter(item => item.attributes["aria-pressed"] === "true").map(item => item.dataset.tab), [name]);
+}
 function tabStroke(h, { target = h.get(`${h.api.state.tab}Panel`), dx = 90, dy = 4, x = 140, afterStart = null, moveTouches = null, cancel = false, duration = 180 } = {}) {
   const host = h.get("appScreen"), first = { identifier: 7, clientX: x, clientY: 260 };
   host.listeners.get("touchstart")({ target, touches: [first], timeStamp: 100 });
@@ -82,72 +119,123 @@ function tabStroke(h, { target = h.get(`${h.api.state.tab}Panel`), dx = 90, dy =
   return prevented;
 }
 
-await test("dialogue connection label follows actual host receipts and pairing state", () => {
-  const receipts = [], dialogue = { setActive() {}, clear() {}, setConnectionStatus(text, connected) { receipts.push({ text, connected }); } };
-  const h = harness(source, "http://192.0.2.1:8899/mobile.html", { dialogue });
-  dialogue.options.onConnectionState(true);
-  assert.equal(receipts.length, 0, "an unpaired page cannot claim a computer connection");
-  h.ready(); dialogue.options.onConnectionState(true);
+await test("transfer connection label follows actual host receipts and pairing state", () => {
+  const h = harness(), connection = h.panels.transfer.options.onConnectionState;
+  connection(true);
+  assert.notEqual(h.get("connectionLabel").dataset.connected, "true", "unpaired pages cannot claim a connection");
+  h.ready(); connection(true);
   assert.equal(h.get("connectionLabel").textContent, "已连接");
-  assert.equal(receipts.at(-1).connected, true);
-  assert.equal(dialogue.options.getConnectionStatus().connected, true);
-  dialogue.options.onConnectionState(false);
+  assert.equal(h.get("connectionLabel").dataset.connected, "true");
+  connection(false);
   assert.equal(h.get("connectionLabel").textContent, "连接中断");
-  assert.equal(receipts.at(-1).text, "连接中断");
-  assert.equal(dialogue.options.getConnectionStatus().connected, false);
+  assert.equal(h.get("connectionLabel").dataset.connected, "false");
   h.api.showPair();
-  assert.equal(receipts.at(-1).text, "未连接");
-  assert.equal(receipts.at(-1).connected, false);
-  assert.equal(h.calls.length, 0, "showing connection state cannot send or run a task");
+  assert.equal(h.get("connectionLabel").textContent, "未连接");
+  assert.equal(h.get("connectionLabel").dataset.connected, "false");
+  assert.equal(h.calls.length, 0, "receiving connection status cannot send or run a task");
 });
-await test("Default dialogue preserves an explicit legacy picture and dispatch workspace", () => {
-  assert.deepEqual([...html.matchAll(/data-work-view="([^"]+)"/g)].map(match => match[1]), ["dialogue", "plan", "api", "ideas", "agents", "conversations", "workflow"]); assert.match(html, /data-work-view="workflow"[^>]*>独立工作记录/); assert.match(html, /<summary>其它入口<\/summary>/); assert.match(html, /id="phoneWorkflowDetails"[^>]*hidden/); assert.equal([...html.matchAll(/id="phoneWorkflowPanel"/g)].length, 1);
-  const h = harness(); h.ready(); h.api.selectTab("work"); assert.equal(h.get("phoneWorkflowDetails").hidden, true); assert.equal(h.panels.incubator.active, true); assert.equal(h.panels.workflow.active, false); assert.match(h.get("phoneWorkNotice").textContent, /点确认发布/);
+await test("Plan keeps its read-only checklist and the API history has no legacy navigation", () => {
+  assert.doesNotMatch(html, /data-(?:open-work|work-view)=|id="phone(?:DialoguePanel|WorkIdeas|IncubatorPanel|CodexWorkPanel|ConversationsPanel|WorkflowDetails|WorkflowPanel|TaskList)"/);
+  assert.doesNotMatch(html.split('id="morePanel"')[1].split('</section>')[0], /tasksPanel/);
+  assert.match(html, /<details id="phonePlanTools"[^>]*>\s*<summary>[^<]*清单[^<]*<\/summary>[\s\S]*id="tasksPanel"[\s\S]*id="planNotice"[^>]*>[^<]*只读[\s\S]*<\/details>\s*<section id="phonePlanInbox"/);
+  assert.match(html, /id="morePanel"/); assert.match(html, /id="openDocuments"/);
+  assert.match(html, /id="phoneApiDrawer"[\s\S]*id="phoneApiChats"/);
+  const h = harness();
+  assert.equal(h.get("phonePlanTools").parentElement, h.get("planHeading"));
+  assert.equal(h.panels.plan.options.phone, true);
+  assert.equal(h.panels.plan.openTask, null);
+  assert.deepEqual(Object.keys(h.panels).sort(), ["api", "plan", "transfer"]);
 });
-await test("a plain mobile launch starts in dialogue without opening legacy task forms", () => {
+await test("legacy scripts are version markers only and the ten component tags still agree", () => {
+  const scripts = Array.from(html.matchAll(/<script\b[^>]*\bsrc="\/([^"?]+)\?v=([^"]+)"[^>]*>/g));
+  const h = harness();
+  for (const name of phoneScripts) {
+    const tags = scripts.filter(([, file]) => file === name);
+    assert.equal(tags.length, 1, name);
+    assert.equal(/\bnomodule\b/.test(tags[0][0]), Object.hasOwn(retired, name), name);
+  }
+  h.scripts.splice(0, h.scripts.length, ...scripts.map(([, file, version]) => ({ src: "/" + file + "?v=" + version })));
+  assert.match(h.api.loadedUiVersion(), /^\d+\.\d+\.\d+$/);
+});
+await test("plain launch opens ChatGPT API and Plan switches in place without losing either draft", () => {
   const h = harness(source, "http://192.0.2.1:8899/mobile.html"); h.ready(); h.api.selectTab("work");
-  assert.equal(h.document.body.dataset.workView, "dialogue"); assert.equal(h.get("phoneDialoguePanel").hidden, false); assert.equal(h.get("phoneWorkIdeas").hidden, true); assert.equal(h.get("phoneWorkflowDetails").hidden, true); assert.equal(h.panels.incubator.active, false); assert.equal(h.panels.workflow.active, false); assert.equal(h.calls.length, 0);
+  const check = view => {
+    assert.equal(h.api.state.tab, "work");
+    assert.equal(h.document.body.dataset.workView, view);
+    assert.equal(h.get("workPanel").hidden, false);
+    assert.equal(h.get("phoneApiPanel").hidden, view !== "api");
+    assert.equal(h.get("phonePlanInbox").hidden, view !== "plan");
+    assert.equal(h.panels.api.active, view === "api");
+    assert.equal(h.panels.plan.active, view === "plan");
+    assert.equal(h.tabs.find(tab => tab.dataset.tab === view).attributes["aria-pressed"], "true");
+    assert.equal(h.get("phonePlanTools").hidden, view !== "plan");
+    assert.equal(h.get("tasksPanel").parentElement, h.get("phonePlanTools"));
+    if (view === "plan") assert.equal(h.get("tasksPanel").hidden, false);
+  };
+  check("api"); h.panels.api.draft = true;
+  tapTab(h, "plan"); check("plan"); h.panels.plan.draft = true;
+  tapTab(h, "more"); assert.equal(h.get("morePanel").hidden, false);
+  assert.equal(h.panels.api.active, false); assert.equal(h.panels.plan.active, false);
+  h.get("openDocuments").listeners.get("click")();
+  assert.equal(h.api.state.tab, "documents"); assert.equal(h.get("documentsPanel").hidden, false); assert.equal(h.get("morePanel").hidden, true);
+  tapTab(h, "api"); check("api"); tapTab(h, "plan"); check("plan");
+  for (const panel of [h.panels.api, h.panels.plan]) { assert.equal(panel.clears, 0); assert.ok(panel.hasDraft()); }
+  assert.equal(h.calls.length, 0);
 });
-await test("picture dispatch selection opens the existing panel with its own explanation", () => {
-  const h = harness(); h.ready(); h.workTabs.find(tab => tab.dataset.workView === "workflow").listeners.get("click")(); assert.equal(h.get("phoneWorkflowDetails").hidden, false); assert.equal(h.get("phoneWorkflowDetails").open, true); assert.equal(h.get("phoneWorkIdeas").hidden, true); assert.equal(h.get("phoneConversationsPanel").hidden, true); assert.equal(h.panels.workflow.active, true); assert.equal(h.panels.incubator.active, false); assert.equal(h.panels.conversations.active, false); assert.match(h.get("phoneWorkNotice").textContent, /新的 Work Agent 可从更多里的 Work 进入/); assert.doesNotMatch(h.get("phoneWorkNotice").textContent, /发布|聊天/); assert.equal(h.calls.length, 0);
+await test("Plan and API links wait for pairing and cannot keep an active panel after revocation", () => {
+  for (const view of ["plan", "api"]) {
+    for (const query of [`?tab=${view}`, `?workView=${view}`, `?tab=work&workView=${view}`]) {
+      const h = harness(source, "http://192.0.2.1:8899/mobile.html" + query);
+      assert.equal(h.document.body.dataset.workView, view); assert.equal(h.panels[view].active, false);
+      h.ready(); h.api.selectTab(h.api.state.tab);
+      assert.equal(h.panels[view].active, true);
+      h.document.hidden = true; h.api.syncWorkPanelActivity(); assert.equal(h.panels[view].active, false);
+      h.document.hidden = false; h.api.syncWorkPanelActivity(); assert.equal(h.panels[view].active, true);
+      h.api.showPair("配对撤销");
+      assert.equal(h.panels[view].active, false); assert.equal(h.panels[view].clears, 1); assert.equal(h.calls.length, 0);
+    }
+  }
 });
-await test("switching Work views or phone tabs deactivates picture dispatch", () => {
-  const h = harness(); h.ready(); h.api.selectWorkView("workflow"); h.api.selectWorkView("conversations"); assert.equal(h.panels.workflow.active, false); assert.equal(h.panels.conversations.active, true); assert.equal(h.get("phoneWorkflowDetails").hidden, true); h.get("phoneWorkflowDetails").listeners.get("toggle")(); assert.equal(h.panels.workflow.active, false); h.api.selectWorkView("workflow"); h.api.selectTab("documents"); assert.equal(h.panels.workflow.active, false); h.get("phoneWorkflowDetails").listeners.get("toggle")(); assert.equal(h.panels.workflow.active, false); h.api.selectTab("work"); assert.equal(h.panels.workflow.active, true);
+await test("old Work bookmarks open only Plan or API, without task dispatch or stale panel activation", () => {
+  for (const [legacy, view] of Object.entries({ ideas: "plan", agents: "plan", workflow: "plan", dialogue: "api", conversations: "api" })) {
+    for (const prefix of ["?", "?tab=work&"]) {
+      const h = harness(source, "http://192.0.2.1:8899/mobile.html" + prefix + "workView=" + legacy);
+      const panel = h.panels[view];
+      assert.equal(h.document.body.dataset.workView, view, legacy);
+      assert.equal(panel.active, false);
+      h.ready(); h.api.selectTab("work");
+      assert.equal(panel.active, true);
+      assert.equal(h.panels[view === "api" ? "plan" : "api"].active, false);
+      assert.equal(h.tabs.find(tab => tab.dataset.tab === view).attributes["aria-pressed"], "true");
+      h.document.hidden = true; h.api.syncWorkPanelActivity(); assert.equal(panel.active, false);
+      if (view === "plan") assert.equal(panel.selected, true, "backgrounding must not discard a recording");
+      h.document.hidden = false; h.api.syncWorkPanelActivity(); assert.equal(panel.active, true);
+      h.api.selectTab("documents"); assert.equal(panel.active, false);
+      h.api.selectTab("work"); assert.equal(panel.active, true);
+      h.api.showPair("配对撤销"); h.api.syncWorkPanelActivity();
+      assert.equal(panel.active, false); assert.equal(panel.clears, 1);
+      assert.equal(h.saved.size, 0); assert.equal(h.calls.length, 0);
+    }
+  }
 });
-await test("explicit phone workflow URL waits for pairing before activating", () => {
-  const h = harness(source, "http://192.0.2.1:8899/mobile.html?tab=work&workView=workflow"); assert.equal(h.get("phoneWorkflowDetails").hidden, false); assert.equal(h.get("phoneWorkflowDetails").open, true); assert.equal(h.panels.workflow.active, false); h.ready(); h.api.selectTab("work"); assert.equal(h.panels.workflow.active, true); assert.equal(h.workTabs.find(tab => tab.dataset.workView === "workflow").attributes["aria-pressed"], "true"); assert.equal(h.calls.length, 0);
-});
-await test("phone Agent entry binds the cached current discussion and returns without starting work", () => {
-  const sourceFrame = { recordId: "fixture-record", clientId: "fixture-client", sessionId: "fixture-session", expectedRevision: 7, text: "仍未发送的当前草稿", attachmentIds: ["fixture-image"] };
-  let cached = sourceFrame;
-  const scope = { recordId: sourceFrame.recordId, clientId: sourceFrame.clientId, sessionId: sourceFrame.sessionId }, focusCalls = [];
-  const dialogue = { setActive(value) { this.active = Boolean(value); }, getWorkSource() { return cached; }, getWorkScope() { return scope; }, focusComposer(expected) { assert.equal(this.active, true); assert.equal(h.get("phoneDialoguePanel").hidden, false); focusCalls.push(expected); }, canReload: () => true, hasDraft: () => false, prepareReload: async () => true };
-  const h = harness(source, "http://192.0.2.1:8899/mobile.html", { dialogue }); h.ready(); h.api.selectTab("work");
-  assert.equal(dialogue.active, true); assert.equal(h.panels.agents.options.phone, true); assert.equal(h.panels.agents.options.getSource(), sourceFrame);
-  dialogue.options.onModule("workflow");
-  assert.equal(h.get("phoneCodexWorkPanel").hidden, false); assert.equal(h.panels.agents.active, true); assert.equal(dialogue.active, false);
-  assert.equal(h.panels.workflow.active, false); assert.equal(h.panels.incubator.active, false); assert.equal(h.panels.conversations.active, false);
-  assert.equal(h.workTabs.find(tab => tab.dataset.workView === "agents").attributes["aria-pressed"], "true");
-  cached = null; assert.equal(h.panels.agents.options.getSource(), null);
-  h.panels.agents.options.onBack(); assert.equal(h.get("phoneDialoguePanel").hidden, false); assert.equal(dialogue.active, true); assert.equal(h.panels.agents.active, false);
-  h.api.selectWorkView("agents"); h.panels.agents.options.onEditSource(); assert.deepEqual(focusCalls, [scope]); assert.equal(h.panels.agents.active, false);
-  assert.equal(sourceFrame.text, "仍未发送的当前草稿"); assert.deepEqual(sourceFrame.attachmentIds, ["fixture-image"]); assert.equal(h.calls.length, 0);
-});
-await test("phone Agent URL is inactive before pairing and while hidden or outside Work", () => {
-  const h = harness(source, "http://192.0.2.1:8899/mobile.html?tab=work&workView=agents");
-  assert.equal(h.get("phoneCodexWorkPanel").hidden, false); assert.equal(h.panels.agents.active, false); h.ready(); h.api.selectTab("work"); assert.equal(h.panels.agents.active, true);
-  h.document.hidden = true; h.api.syncWorkPanelActivity(); assert.equal(h.panels.agents.active, false); h.document.hidden = false; h.api.syncWorkPanelActivity(); assert.equal(h.panels.agents.active, true);
-  h.api.selectTab("documents"); assert.equal(h.panels.agents.active, false); h.api.selectTab("work"); assert.equal(h.panels.agents.active, true);
-  h.api.showPair("配对撤销"); assert.equal(h.panels.agents.active, false); assert.equal(h.panels.agents.clears, 1); assert.equal(h.calls.length, 0);
+await test("legacy task bookmarks expand the Plan checklist and leaving Plan closes it", () => {
+  for (const key of ["tab", "view"]) {
+    const h = harness(source, "http://192.0.2.1:8899/mobile.html?" + key + "=tasks");
+    assert.equal(h.document.body.dataset.workView, "plan");
+    assert.equal(h.panels.plan.active, false);
+    h.ready(); h.api.selectTab(h.api.state.tab);
+    assert.ok(h.panels.plan.active); assert.equal(h.get("tasksPanel").hidden, false);
+    assert.equal(h.get("phonePlanTools").open, true);
+    tapTab(h, "api"); assert.equal(h.get("phonePlanTools").open, false);
+    assert.equal(h.calls.length, 0);
+  }
 });
 await test("unknown work view falls back safely without persisting a new navigation preference", () => {
-  const h = harness(source, "http://192.0.2.1:8899/mobile.html?tab=work&workView=%3Cscript%3E"); h.ready(); h.api.selectTab("work"); assert.equal(h.document.body.dataset.workView, "dialogue"); assert.equal(h.panels.incubator.active, false); assert.equal(h.panels.workflow.active, false); assert.equal(h.get("phoneWorkflowDetails").hidden, true); assert.equal(h.saved.size, 0);
-});
-await test("pair revocation and hidden phone document prevent workflow activation", () => {
-  const h = harness(); h.ready(); h.api.selectWorkView("workflow"); h.document.hidden = true; h.api.syncWorkPanelActivity(); assert.equal(h.panels.workflow.active, false); h.document.hidden = false; h.api.syncWorkPanelActivity(); assert.equal(h.panels.workflow.active, true); h.api.showPair("配对撤销"); assert.equal(h.panels.workflow.active, false); assert.equal(h.panels.workflow.clears, 1); h.get("phoneWorkflowDetails").listeners.get("toggle")(); assert.equal(h.panels.workflow.active, false); h.ready(); h.api.selectTab("work"); assert.equal(h.panels.workflow.active, true);
-});
-await test("using a cached conversation returns to ideas and only binds the selected target", async () => {
-  const h = harness(); h.ready(); h.api.selectWorkView("workflow"); h.api.selectWorkView("conversations"); const target = { id: "existing", kind: "codex", title: "原会话标题" }; await h.panels.conversations.options.onTarget(target); assert.equal(h.panels.incubator.active, true); assert.equal(h.panels.workflow.active, false); assert.equal(h.panels.conversations.active, false); assert.deepEqual(h.panels.incubator.targets, [target]); assert.equal(h.calls.length, 0);
+  const h = harness(source, "http://192.0.2.1:8899/mobile.html?tab=work&workView=%3Cscript%3E");
+  h.ready(); h.api.selectTab("work");
+  assert.equal(h.document.body.dataset.workView, "api");
+  assert.ok(h.panels.api.active && !h.panels.plan.active);
+  assert.equal(h.saved.size, 0); assert.equal(h.calls.length, 0);
 });
 
 await test("visible version follows the connected computer and rejects malformed values", async () => {
@@ -161,38 +249,43 @@ await test("visible version follows the connected computer and rejects malformed
   assert.equal(h.get("versionLabel").textContent, "电脑版 · 版本暂不可读");
 });
 
-await test("iPhone install entry, safe areas, touch sizes and four grouped tabs", () => {
+await test("iPhone install entry, safe areas, touch sizes and five primary tabs", () => {
   assert.equal(manifest.start_url, "/mobile.html"); assert.equal(manifest.scope, "/"); assert.equal(manifest.display, "standalone");
   assert.match(html, /apple-mobile-web-app-capable/); assert.match(html, /apple-touch-icon[^>]+phone-icon-180/); assert.match(html, /viewport-fit=cover/);
-  assert.deepEqual([...html.matchAll(/data-tab="([^"]+)"/g)].map(match => match[1]), ["work", "transfer", "music", "documents"]);
-  assert.match(html, /id="phoneIncubatorPanel"/);
+  assert.deepEqual([...html.matchAll(/data-tab="([^"]+)"/g)].map(match => match[1]), ["api", "plan", "music", "transfer", "more"]);
+  assert.match(html, /id="phonePlanInbox"/); assert.match(html, /id="phoneApiPanel"/);
   assert.match(css, /env\(safe-area-inset-bottom\)/); assert.match(css, /min-height:44px/); assert.match(css, /font-size:24px/); assert.match(css, /reader-table-scroll\{overflow-x:auto/);
   assert.doesNotMatch(source, /serviceWorker\??\.(?:register|unregister)|\.innerHTML|document\.cookie/); assert.doesNotMatch(html, /onclick=|<script[^>]*>\s*[^<\s]/);
   const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
   for (const match of source.matchAll(/\bel\("([^"]+)"\)/g)) assert.ok(ids.has(match[1]), `Missing phone element ${match[1]}`);
 });
-await test("rightward stroke selects the right-hand existing area while hidden navigation preserves the same dialogue and draft", () => {
-  const dialogue = { active: false, clears: 0, session: { id: "original-session", recordId: "original-record", revision: 9 }, draft: "中文草稿，不发送", files: [{ id: "image-one" }],
-    setActive(value) { this.active = value; }, clear() { this.clears++; }, hasDraft() { return true; }, canReload() { return true; } };
-  const h = harness(source, "http://192.0.2.1:8899/mobile.html", { dialogue }); h.ready(); h.api.state.music.loaded = true; h.api.selectTab("work");
-  const session = dialogue.session, files = dialogue.files, dashboard = h.api.state.dashboard, generation = h.api.state.generation;
-  h.get("bottomNav").hidden = true;
+await test("swiping across all five areas keeps both drafts and the active pairing", () => {
+  const h = harness(); h.ready(); h.api.state.music.loaded = true; h.api.selectTab("work");
+  const dashboard = h.api.state.dashboard, generation = h.api.state.generation;
+  const apiDraft = "中文草稿，不发送", planDraft = { text: "想法", files: [{ id: "image-one" }] };
+  h.panels.api.draft = apiDraft; h.panels.plan.draft = planDraft;
+  assert.ok(h.panels.api.active);
+  assert.equal(tabStroke(h), true); assert.equal(h.api.state.tab, "work"); assert.equal(h.document.body.dataset.workView, "plan"); assert.equal(h.panels.plan.active, true);
+  assert.equal(tabStroke(h), true); assert.equal(h.api.state.tab, "music"); assert.equal(h.panels.plan.active, false);
   assert.equal(tabStroke(h), true); assert.equal(h.api.state.tab, "transfer");
-  assert.equal(h.panels.transfer.active, true); assert.equal(dialogue.active, false);
-  tabStroke(h); assert.equal(h.api.state.tab, "music"); tabStroke(h); assert.equal(h.api.state.tab, "documents");
-  assert.equal(tabStroke(h), false); assert.equal(h.api.state.tab, "documents", "last area does not wrap");
-  tabStroke(h, { dx: -90 }); assert.equal(h.api.state.tab, "music");
+  assert.equal(h.panels.transfer.active, true); assert.equal(h.panels.api.active, false);
+  tabStroke(h); assert.equal(h.api.state.tab, "more"); assert.equal(h.panels.transfer.active, false);
+  assert.equal(tabStroke(h), false); assert.equal(h.api.state.tab, "more", "last area does not wrap");
   tabStroke(h, { dx: -90 }); assert.equal(h.api.state.tab, "transfer");
-  tabStroke(h, { dx: -90 }); assert.equal(h.api.state.tab, "work"); assert.equal(dialogue.active, true);
-  assert.equal(tabStroke(h, { dx: -90 }), false); assert.equal(h.api.state.tab, "work", "first area does not wrap");
-  assert.equal(h.document.body.dataset.workView, "dialogue"); assert.equal(dialogue.session, session); assert.equal(dialogue.files, files);
-  assert.equal(dialogue.draft, "中文草稿，不发送"); assert.equal(dialogue.clears, 0);
+  tabStroke(h, { dx: -90 }); assert.equal(h.api.state.tab, "music");
+  tabStroke(h, { dx: -90 }); assert.equal(h.api.state.tab, "work"); assert.equal(h.document.body.dataset.workView, "plan");
+  tabStroke(h, { dx: -90 }); assert.equal(h.document.body.dataset.workView, "api"); assert.equal(h.panels.api.active, true);
+  assert.equal(tabStroke(h, { dx: -90 }), false); assert.equal(h.document.body.dataset.workView, "api", "first area does not wrap");
+  assert.equal(h.tabs.find(item => item.dataset.tab === "api").attributes["aria-pressed"], "true");
+  assert.equal(h.api.state.tab, "work"); assert.equal(h.get("morePanel").hidden, true);
+  assert.equal(h.panels.api.draft, apiDraft); assert.equal(h.panels.plan.draft, planDraft);
+  assert.equal(h.panels.api.clears, 0); assert.equal(h.panels.plan.clears, 0);
   assert.equal(h.api.state.dashboard, dashboard); assert.equal(h.api.state.generation, generation); assert.equal(h.api.state.paired, true);
   assert.equal(h.calls.length, 0); assert.equal(h.audio.pauseCalls, 0); assert.equal(h.audio.playCalls, 0);
 });
 await test("inputs, controls, horizontal attachments, browser edges and open keyboard keep their own gestures", () => {
   for (const kind of ["textarea", "input", "select", "button", "link", "summary", "slider", "attachment", "keyboard", "focused_input", "selected_text", "edge"]) {
-    const h = harness(); h.ready(); h.api.selectTab("work");
+    const h = harness(); h.ready(); tapTab(h, "api");
     const target = h.document.createElement(({ link: "a", attachment: "div", keyboard: "div", focused_input: "div", selected_text: "div", edge: "div", slider: "div" })[kind] || kind);
     h.get("workPanel").append(target);
     if (kind === "slider") target.setAttribute("role", "slider");
@@ -201,30 +294,33 @@ await test("inputs, controls, horizontal attachments, browser edges and open key
     if (kind === "focused_input") h.document.activeElement = h.document.createElement("textarea");
     if (kind === "selected_text") h.runtime.window.getSelection = () => ({ isCollapsed: false });
     assert.equal(tabStroke(h, { target, x: kind === "edge" ? 10 : 140 }), false, kind);
-    assert.equal(h.api.state.tab, "work", kind); assert.equal(h.calls.length, 0);
+    assert.equal(h.api.state.tab, "work", kind); assert.equal(h.document.body.dataset.workView, "api", kind); assert.equal(h.calls.length, 0);
   }
 });
 await test("vertical scrolling, short/slow strokes, multiple fingers and cancelled touches do not switch areas", () => {
   for (const options of [{ dx: 10, dy: 110 }, { dx: 45, dy: 4 }, { dx: 90, duration: 1100 },
     { moveTouches: [{ identifier: 7, clientX: 230, clientY: 264 }, { identifier: 8, clientX: 300, clientY: 280 }] }, { cancel: true }]) {
-    const h = harness(); h.ready(); h.api.selectTab("work");
+    const h = harness(); h.ready(); tapTab(h, "api");
     const scroller = h.document.createElement("div"); scroller.style.overflowY = "auto"; scroller.scrollHeight = 1500; scroller.clientHeight = 400;
     h.get("workPanel").append(scroller); tabStroke(h, { target: scroller, ...options });
-    assert.equal(h.api.state.tab, "work"); assert.equal(h.calls.length, 0);
+    assert.equal(h.api.state.tab, "work"); assert.equal(h.document.body.dataset.workView, "api"); assert.equal(h.calls.length, 0);
   }
-  const h = harness(); h.ready(); h.api.selectTab("work");
+  const h = harness(); h.ready(); tapTab(h, "api");
   const vertical = h.document.createElement("div"); vertical.style.overflowY = "auto"; vertical.scrollHeight = 1500; vertical.clientHeight = 400;
   h.get("workPanel").append(vertical); assert.equal(tabStroke(h, { target: vertical, dx: 10, dy: 110 }), false);
-  assert.equal(tabStroke(h, { target: vertical }), true); assert.equal(h.api.state.tab, "transfer", "clear horizontal intent in the dialogue scroller still navigates");
+  assert.equal(tabStroke(h, { target: vertical }), true); assert.equal(h.document.body.dataset.workView, "plan", "clear horizontal intent in the chat scroller still navigates");
 });
 await test("IME, new keyboard, pairing/view changes and reader opening invalidate an unfinished swipe", () => {
   for (const change of [h => { h.documentEvents.get("compositionstart")(); h.documentEvents.get("compositionend")(); },
     h => { h.runtime.window.visualViewport.height = 500; }, h => { h.api.state.generation++; }, h => { h.api.state.paired = false; },
-    h => { h.document.hidden = true; }, h => { h.api.state.reader = { path: "reports/one.md" }; }, h => { h.api.selectWorkView("conversations"); },
+    h => { h.document.hidden = true; }, h => { h.api.state.reader = { path: "reports/one.md" }; },
     h => { h.api.uiUpdate.preparing = true; }]) {
-    const h = harness(); h.ready(); h.api.selectTab("work");
-    assert.equal(tabStroke(h, { afterStart: () => change(h) }), false); assert.equal(h.api.state.tab, "work"); assert.equal(h.calls.length, 0);
+    const h = harness(); h.ready(); tapTab(h, "api");
+    assert.equal(tabStroke(h, { afterStart: () => change(h) }), false); assert.equal(h.api.state.tab, "work"); assert.notEqual(h.document.body.dataset.workView, "plan"); assert.equal(h.calls.length, 0);
   }
+  const switched = harness(); switched.ready(); tapTab(switched, "api");
+  assert.equal(tabStroke(switched, { afterStart: () => tapTab(switched, "plan") }), false);
+  assert.equal(switched.document.body.dataset.workView, "plan"); assert.equal(switched.calls.length, 0);
   const h = harness(); h.ready(); h.api.selectTab("work");
   tabStroke(h, { afterStart: () => h.api.selectTab("documents") }); assert.equal(h.api.state.tab, "documents");
   assert.equal(h.get("appScreen").listenerOptions.get("touchstart").passive, true);
@@ -315,19 +411,19 @@ await test("reader supports heading navigation, nested lists and scrollable four
   h.api.renderMarkdown("| A\\|B | C |\n| --- | --- |\n| 一 | 二 |", target); assert.equal(h.all(target, "th").length, 2); assert.equal(h.all(target, "th")[0].textContent, "A|B");
   const long = "a".repeat(513000); h.api.renderMarkdown(long, target); assert.equal(h.all(target, "pre").length, 1); assert.match(target.textContent, /纯文本显示/); assert.ok(target.textContent.includes(long));
 });
-await test("dialogue renderer preserves message blocks and newlines without changing an open document reader", () => {
-  const dialogue = { setActive() {} }, h = harness(source, "http://192.0.2.1:8899/mobile.html", { dialogue }); h.api.state.reader = { path: "reports/one.md" }; h.get("readerTitle").textContent = "共同标题";
+await test("message renderer preserves message blocks and newlines without changing an open document reader", () => {
+  const h = harness(); h.api.state.reader = { path: "reports/one.md" }; h.get("readerTitle").textContent = "共同标题";
   h.api.renderMarkdown("# 共同标题\n\n## 文档目录", h.get("readerContent")); const headings = [...h.api.state.headings], documentText = h.get("readerContent").textContent, reader = h.api.state.reader;
   const code = 'if (value < 3) {\n  return "<script>literal</script>";\n}', message = h.document.createElement("div");
   const content = ["# 共同标题", "", "第一句话", "第二句话", "", "**重要**和 `原样代码`", "", "- 第一项", "  - 子项", "", "> ## 引用标题", "> 第一行", "> 第二行", "", "```js", code, "```", "", "| **列一** | 列二 |", "| --- | --- |", "| 一\\|二 | 三 |"].join("\n");
-  dialogue.options.renderMessage(content, message); assert.equal(h.all(message, "h1").length, 1); assert.equal(h.all(message, "h2").length, 1); assert.ok([...h.all(message, "h1"), ...h.all(message, "h2")].every(item => !item.id)); assert.equal(h.all(message, "strong").length, 2); assert.equal(h.all(message, "ul").length, 2); assert.equal(h.all(message, "blockquote").length, 1); assert.equal(h.all(message, "pre")[0].textContent, code); assert.equal(h.all(message, "table").length, 1); assert.equal(h.all(message, "td")[0].textContent, "一|二");
+  h.api.renderMarkdown(content, message, 0, true); assert.equal(h.all(message, "h1").length, 1); assert.equal(h.all(message, "h2").length, 1); assert.ok([...h.all(message, "h1"), ...h.all(message, "h2")].every(item => !item.id)); assert.equal(h.all(message, "strong").length, 2); assert.equal(h.all(message, "ul").length, 2); assert.equal(h.all(message, "blockquote").length, 1); assert.equal(h.all(message, "pre")[0].textContent, code); assert.equal(h.all(message, "table").length, 1); assert.equal(h.all(message, "td")[0].textContent, "一|二");
   const paragraph = message.children.find(item => item.tagName === "P" && item.textContent === "第一句话第二句话"); assert.equal(h.all(paragraph, "br").length, 1); assert.equal(h.all(h.all(message, "blockquote")[0], "br").length, 1);
-  dialogue.options.renderMessage("# 共同标题\n\n后续回答", h.document.createElement("div")); assert.deepEqual([...h.api.state.headings], headings); assert.equal(h.get("readerContent").textContent, documentText); assert.equal(h.get("readerTitle").textContent, "共同标题"); assert.equal(h.api.state.reader, reader); assert.equal(h.calls.length, 0); assert.equal(h.saved.size, 0);
+  h.api.renderMarkdown("# 共同标题\n\n后续回答", h.document.createElement("div"), 0, true); assert.deepEqual([...h.api.state.headings], headings); assert.equal(h.get("readerContent").textContent, documentText); assert.equal(h.get("readerTitle").textContent, "共同标题"); assert.equal(h.api.state.reader, reader); assert.equal(h.calls.length, 0); assert.equal(h.saved.size, 0);
   const documentParagraph = h.document.createElement("div"); h.api.renderMarkdown("文档第一行\n文档第二行", documentParagraph); assert.equal(documentParagraph.textContent, "文档第一行 文档第二行"); assert.equal(h.all(documentParagraph, "br").length, 0);
 });
-await test("dialogue renderer keeps dangerous markup images and reader links inert through nested blocks", () => {
-  const dialogue = { setActive() {} }, h = harness(source, "http://192.0.2.1:8899/mobile.html", { dialogue }); h.api.state.reader = { path: "reports/one.md" }; const target = h.document.createElement("div");
-  dialogue.options.renderMessage('<script>alert(1)</script> <img src=x onerror=alert(1)>\n\n[bad](javascript:alert) [data](data:text/html,bad) [file](file:///secret) [relative](later.md) [fragment](#标题) [control](https://example.test/a\u0001) ![pixel](https://example.test/pixel.png) [okay](https://example.test/docs) [http](http://example.test/page)\n\n> ## 引用目录\n> [nested](later.md) ![nested-image](../screenshots/elevator.png)\n\n- **[list](later.md)**\n\n| [cell](#标题) | ![cell-image](../screenshots/elevator.png) |\n| --- | --- |\n| 文字 | 文字 |', target);
+await test("message renderer keeps dangerous markup images and reader links inert through nested blocks", () => {
+  const h = harness(); h.api.state.reader = { path: "reports/one.md" }; const target = h.document.createElement("div");
+  h.api.renderMarkdown('<script>alert(1)</script> <img src=x onerror=alert(1)>\n\n[bad](javascript:alert) [data](data:text/html,bad) [file](file:///secret) [relative](later.md) [fragment](#标题) [control](https://example.test/a\u0001) ![pixel](https://example.test/pixel.png) [okay](https://example.test/docs) [http](http://example.test/page)\n\n> ## 引用目录\n> [nested](later.md) ![nested-image](../screenshots/elevator.png)\n\n- **[list](later.md)**\n\n| [cell](#标题) | ![cell-image](../screenshots/elevator.png) |\n| --- | --- |\n| 文字 | 文字 |', target, 0, true);
   assert.equal(h.all(target, "script").length, 0); assert.equal(h.all(target, "img").length, 0); const links = h.all(target, "a"); assert.deepEqual(links.map(item => item.href), ["https://example.test/docs", "http://example.test/page"]); assert.ok(links.every(item => item.target === "_blank" && item.rel === "noopener noreferrer")); assert.match(target.textContent, /<script>alert\(1\)<\/script>/); assert.match(target.textContent, /图片：nested-image/); assert.equal(h.api.state.headings.size, 0); assert.equal(h.calls.length, 0); assert.equal(h.answers.length, 0);
 });
 await test("a late reader response cannot replace a newer document", async () => {
@@ -363,7 +459,7 @@ await test("music loads lazily without autoplay and existing tabs remain availab
   h.respond(playlist()); h.api.selectTab("music"); await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(h.calls.length, 1); assert.equal(h.calls[0].url, "/api/phone/music"); assert.equal(h.audio.playCalls, 0); assert.equal(h.audio.src, ""); assert.equal(h.all(h.get("musicTracks"), "button").length, 3);
   assert.equal(h.all(h.get("musicTracks"), "script").length, 0); assert.match(h.get("musicTracks").textContent, /<script>One<\/script>/);
-  h.api.selectTab("tasks"); assert.equal(h.get("tasksPanel").hidden, false); assert.equal(h.get("musicPanel").hidden, true); h.api.selectTab("device"); assert.equal(h.get("devicePanel").hidden, false);
+  h.api.selectTab("tasks"); assert.equal(h.get("tasksPanel").hidden, false); assert.equal(h.get("phonePlanTools").hidden, false); assert.equal(h.get("phonePlanTools").open, true); assert.equal(h.get("musicPanel").hidden, true); h.api.selectTab("device"); assert.equal(h.get("devicePanel").hidden, false);
   assert.match(html, /<audio id="musicAudio" preload="none" playsinline>/);
 });
 await test("tapping a registered track plays directly before any lyric request", async () => {
@@ -562,14 +658,14 @@ await test("invalid task data never marks working transfer disconnected", async 
   assert.equal(h.get("connectionLabel").textContent, "已连接"); assert.equal(h.get("connectionLabel").dataset.connected, "true");
   assert.match(h.get("planNotice").textContent, /其他功能仍可使用/); assert.equal(h.api.state.paired, true); assert.equal(h.get("transferPanel").hidden, false);
 });
-const newShell = (version = "1.0.15") => ["mobile.js", "mobile-dialogue.js", "mobile-handoff.js", "mobile-api.js", "plan-inbox.js", "console-ai-voice.js", "workflow-panel.js", "codex-work-panel.js", "incubator-panel.js", "conversations-panel.js"].map(name => `<script src="/${name}?v=console-app-scripts-${version}-20261004"></script>`).join("\n");
+const newShell = (version = "1.0.15") => phoneScripts.map(name => `<script src="/${name}?v=console-app-scripts-${version}-20261004"${Object.hasOwn(retired, name) ? " nomodule" : ""}></script>`).join("\n");
 await test("loaded UI baseline comes from all core cache tags and never from the first newer runtime badge", async () => {
   const h = harness(); h.ready(); h.api.renderVersion("1.0.15");
   assert.equal(h.api.uiUpdate.loaded, "1.0.14"); assert.match(h.get("versionLabel").textContent, /电脑版 v1.0.15.*界面 v1.0.14/);
   assert.equal(h.api.scriptVersion("/mobile.js?v=console-workflow-1.0.35-20261004"), "1.0.35");
   assert.equal(h.api.scriptVersion("/mobile.js?v=console-app-scripts-1.0.36-20261004"), "1.0.36");
   assert.equal(h.api.scriptVersion("https://evil.test/mobile.js?v=1.0.15"), "");
-  h.scripts[1].src = "/workflow-panel.js?v=older-1.0.13"; assert.equal(h.api.loadedUiVersion(), "");
+  h.scripts.find(item => item.src.includes("/workflow-panel.js?")).src = "/workflow-panel.js?v=older-1.0.13"; assert.equal(h.api.loadedUiVersion(), "");
 });
 await test("older backend never downgrades a newer loaded UI", async () => {
   const h = harness(source, undefined, { loadedVersion: "1.0.37" }); h.ready(); h.api.renderVersion("1.0.36"); await h.api.maybeReloadConnectedUi(); assert.equal(h.reloads.length, 0); assert.equal(h.calls.length, 0); assert.match(h.get("versionLabel").textContent, /电脑版 v1.0.36.*界面 v1.0.37/); assert.match(h.api.versionNotice.textContent, /不会自动退回/);
@@ -578,51 +674,84 @@ await test("a missing or malformed latest version invalidates an earlier pending
   const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); h.api.renderVersion("bad"); await h.api.maybeReloadConnectedUi(); assert.equal(h.api.uiUpdate.actual, ""); assert.equal(h.calls.length, 0); assert.equal(h.reloads.length, 0);
 });
 await test("safe version upgrade reads fresh same-origin shell then reloads once preserving the active Work destination", async () => {
-  const h = harness(); h.ready(); h.api.selectWorkView("workflow"); h.respond({ paired: true, version: "1.0.15" }); h.respond(newShell()); await h.api.checkConnectedVersion();
-  assert.equal(h.reloads.length, 1); const address = new URL(h.reloads[0]); assert.equal(address.origin, "http://192.0.2.1:8899"); assert.equal(address.pathname, "/mobile.html"); assert.equal(address.searchParams.get("tab"), "work"); assert.equal(address.searchParams.get("workView"), "workflow");
-  assert.deepEqual(h.calls.map(call => call.options.method), ["GET", "GET"]); assert.ok(h.calls.every(call => call.options.cache === "no-store" && call.options.redirect === "error")); assert.equal(JSON.parse(h.session.get("codexPhone.connectedUiUpdate.v1")).target, "1.0.15");
-  await h.api.checkConnectedVersion(); assert.equal(h.calls.length, 2); assert.equal(h.reloads.length, 1);
+  for (const view of ["api", "plan"]) {
+    const h = harness(); h.ready(); h.api.selectWorkView(view); h.respond({ paired: true, version: "1.0.15" }); h.respond(newShell()); await h.api.checkConnectedVersion();
+    assert.equal(h.reloads.length, 1); const address = new URL(h.reloads[0]); assert.equal(address.origin, "http://192.0.2.1:8899"); assert.equal(address.pathname, "/mobile.html"); assert.equal(address.searchParams.get("tab"), "work"); assert.equal(address.searchParams.get("workView"), view);
+    assert.deepEqual(h.calls.map(call => call.options.method), ["GET", "GET"]); assert.ok(h.calls.every(call => call.options.cache === "no-store" && call.options.redirect === "error")); assert.equal(JSON.parse(h.session.get("codexPhone.connectedUiUpdate.v1")).target, "1.0.15");
+    await h.api.checkConnectedVersion(); assert.equal(h.calls.length, 2); assert.equal(h.reloads.length, 1);
+  }
 });
 await test("overlapping timer and foreground reload checks share one in-flight preparation and replace once", async () => {
-  const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); const shell = defer(), saved = defer(); let prepared = 0;
-  h.answers.push(shell.promise); h.panels.workflow.prepareReload = () => { prepared++; return saved.promise; };
+  const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); const shell = defer(), body = defer();
+  h.answers.push(shell.promise);
   const first = h.api.maybeReloadConnectedUi(); await h.api.maybeReloadConnectedUi(); assert.equal(h.api.uiUpdate.preparing, true); assert.equal(h.calls.length, 1);
-  shell.resolve(result(newShell())); await new Promise(resolve => setImmediate(resolve)); await h.api.maybeReloadConnectedUi(); assert.equal(prepared, 1); assert.equal(h.calls.length, 1);
-  saved.resolve(true); await first; assert.equal(h.reloads.length, 1); assert.equal(h.api.uiUpdate.preparing, false); await h.api.maybeReloadConnectedUi(); assert.equal(h.reloads.length, 1);
+  shell.resolve({ ok: true, text: () => body.promise }); await new Promise(resolve => setImmediate(resolve));
+  await h.api.maybeReloadConnectedUi(); assert.equal(h.api.uiUpdate.preparing, true); assert.equal(h.calls.length, 1);
+  body.resolve(newShell()); await first; assert.equal(h.reloads.length, 1); assert.equal(h.api.uiUpdate.preparing, false); await h.api.maybeReloadConnectedUi(); assert.equal(h.reloads.length, 1);
 });
 await test("navigation receipt or target changes during asynchronous preparation prevent a late duplicate replace", async () => {
-  for (const change of [h => h.session.set("codexPhone.connectedUiUpdate.v1", JSON.stringify({ target: "1.0.15" })), h => { h.api.uiUpdate.reloading = true; }, h => h.api.renderVersion("1.0.16")]) {
-    const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); const saved = defer(); h.panels.workflow.prepareReload = () => saved.promise; h.respond(newShell()); const first = h.api.maybeReloadConnectedUi(); await new Promise(resolve => setImmediate(resolve)); change(h); saved.resolve(true); await first; assert.equal(h.reloads.length, 0); assert.equal(h.api.uiUpdate.preparing, false);
+  for (const change of [h => h.session.set("codexPhone.connectedUiUpdate.v1", JSON.stringify({ target: "1.0.15" })), h => { h.api.uiUpdate.reloading = true; }, h => h.api.renderVersion("1.0.16"), h => { h.runtime.navigator.serviceWorker = { controller: {} }; }]) {
+    const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); const shell = defer();
+    h.answers.push(shell.promise); const first = h.api.maybeReloadConnectedUi(); assert.equal(h.calls.length, 1);
+    change(h); shell.resolve(result(newShell())); await first; assert.equal(h.reloads.length, 0); assert.equal(h.api.uiUpdate.preparing, false);
   }
 });
 await test("failed shell preparation releases its in-flight lock for a safe later check", async () => {
   const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); h.respond("unavailable", 503); await h.api.maybeReloadConnectedUi(); assert.equal(h.api.uiUpdate.preparing, false); assert.equal(h.reloads.length, 0); h.respond(newShell()); await h.api.maybeReloadConnectedUi(); assert.equal(h.reloads.length, 1);
 });
-await test("saved draft readiness, editor focus, music and other panel operations delay reload without stopping them", async () => {
-  for (const block of [h => { h.panels.workflow.reloadReady = false; }, h => { h.api.state.busy = true; }, h => { h.api.state.mutationBusy = true; }, h => { h.audio.paused = false; }, h => { h.otherMedia.push({ paused: false }); }, h => { h.frames.push({}); }, h => { h.document.activeElement = { tagName: "TEXTAREA" }; }, h => { h.panels.transfer.draft = true; }, h => { h.panels.incubator.draft = true; }, h => { h.panels.conversations.reloadReady = false; }, h => { h.panels.agents.draft = true; }, h => { h.panels.agents.reloadReady = false; }]) {
-    const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); block(h); h.respond(newShell()); await h.api.maybeReloadConnectedUi(); assert.equal(h.reloads.length, 0); assert.match(h.api.versionNotice.textContent, /等待|保持当前页/); assert.equal(h.audio.pauseCalls, 0); assert.equal(h.calls.filter(call => call.options.method === "POST").length, 0);
+await test("drafts, editor focus, music and other panel operations delay reload without stopping them", async () => {
+  for (const block of [
+    h => { h.api.state.busy = true; }, h => { h.api.state.mutationBusy = true; }, h => { h.document.hidden = true; },
+    h => { h.audio.paused = false; }, h => { h.api.state.music.loading = true; }, h => { h.otherMedia.push({ paused: false }); },
+    h => { h.frames.push({}); }, h => { h.document.activeElement = { tagName: "TEXTAREA" }; },
+    h => { h.document.activeElement = { tagName: "INPUT" }; }, h => { h.document.activeElement = { isContentEditable: true }; },
+    h => { h.panels.transfer.draft = true; }, h => { h.panels.plan.draft = true; }, h => { h.panels.api.draft = true; },
+    h => { h.handoff.busy = true; }, h => { h.get("phoneIdeaImport").disabled = true; }
+  ]) {
+    const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); block(h); h.respond(newShell()); await h.api.maybeReloadConnectedUi();
+    assert.equal(h.reloads.length, 0); assert.match(h.api.versionNotice.textContent, /等待|保持当前页/); assert.equal(h.audio.pauseCalls, 0); assert.equal(h.calls.length, 0);
   }
 });
 await test("open document or full-size image waits for reading to finish", async () => {
   const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); h.api.state.reader = { path: "reading.md" }; await h.api.maybeReloadConnectedUi(); assert.equal(h.calls.length, 0); assert.equal(h.reloads.length, 0);
-  h.api.state.reader = null; const query = h.document.querySelectorAll; h.document.querySelectorAll = selector => selector === ".workflow-lightbox" ? [{ hidden: false }] : query(selector); await h.api.maybeReloadConnectedUi(); assert.equal(h.reloads.length, 0);
+  h.api.state.reader = null; const query = h.document.querySelectorAll; h.document.querySelectorAll = selector => selector === "dialog[open]" ? [{ hidden: false }] : query(selector); await h.api.maybeReloadConnectedUi(); assert.equal(h.calls.length, 0); assert.equal(h.reloads.length, 0);
 });
 await test("initial never-connected offline page does not guess pairing or replay a launch QR", async () => {
   const h = harness(source, "http://192.0.2.1:8899/#qrToken=" + "x".repeat(32)); await h.api.checkConnectedVersion(); assert.equal(h.calls.length, 0); assert.equal(h.api.uiUpdate.trusted, false); assert.equal(h.reloads.length, 0);
 });
-await test("workflow storage becomes safe later and the next version poll resumes a single reload", async () => {
-  const h = harness(); h.ready(); h.panels.workflow.reloadReady = false; h.respond({ paired: true, version: "1.0.15" }); h.respond(newShell()); await h.api.checkConnectedVersion(); assert.equal(h.reloads.length, 0); assert.ok([...h.timers.values()].some(timer => timer.delay === 15000));
-  h.panels.workflow.reloadReady = true; h.respond({ paired: true, version: "1.0.15" }); h.respond(newShell()); await h.api.checkConnectedVersion(); assert.equal(h.reloads.length, 1);
+await test("only the next poll after a draft clears can resume a single reload", async () => {
+  for (const name of ["api", "plan", "transfer"]) {
+    const h = harness(); h.ready(); h.panels[name].draft = true;
+    h.respond({ paired: true, version: "1.0.15" }); await h.api.checkConnectedVersion();
+    assert.equal(h.reloads.length, 0); assert.equal(h.calls.length, 1); assert.equal(h.panels[name].clears, 0);
+    assert.equal(h.panels[name].draft, true); assert.ok([...h.timers.values()].some(timer => timer.delay === 15000));
+    h.panels[name].draft = false; h.respond({ paired: true, version: "1.0.15" }); h.respond(newShell());
+    await h.api.checkConnectedVersion(); assert.equal(h.reloads.length, 1);
+  }
 });
 await test("component mismatch or foreign shell cannot reload; old service worker is not removed or bypassed blindly", async () => {
-  for (const shell of [newShell().replace("workflow-panel.js?v=console-app-scripts-1.0.15", "workflow-panel.js?v=console-app-scripts-1.0.14"), newShell().replace("/workflow-panel.js", "https://evil.test/workflow-panel.js"), newShell().replace(/<script src="\/mobile.js[^\n]+/, ""), newShell().replace("codex-work-panel.js?v=console-app-scripts-1.0.15", "codex-work-panel.js?v=console-app-scripts-1.0.14"), newShell().replace(/<script src="\/codex-work-panel.js[^\n]+/, "")]) {
-    const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); h.respond(shell); await h.api.maybeReloadConnectedUi(); assert.equal(h.reloads.length, 0); assert.match(h.api.versionNotice.textContent, /尚未一致/);
+  for (const name of phoneScripts) {
+    const page = newShell(), tag = page.split("\n").find(line => line.includes("/" + name + "?"));
+    for (const shell of [page.replace(tag, tag.replace("1.0.15", "1.0.14")), page.replace(tag, tag.replace('src="/', 'src="https://evil.test/')), page.replace(tag, ""), page + tag]) {
+      const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); h.respond(shell); await h.api.maybeReloadConnectedUi();
+      assert.equal(h.reloads.length, 0); assert.match(h.api.versionNotice.textContent, /尚未一致/);
+    }
   }
   const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); h.runtime.navigator.serviceWorker = { controller: {}, unregister() { throw new Error("Must not unregister"); } }; await h.api.maybeReloadConnectedUi(); assert.equal(h.calls.length, 0); assert.equal(h.reloads.length, 0); assert.match(h.api.versionNotice.textContent, /缓存仍在接管/);
 });
 await test("late user edits during fresh-shell or storage verification cancel reload", async () => {
-  const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); const pending = defer(); h.answers.push(pending.promise); const task = h.api.maybeReloadConnectedUi(); h.audio.paused = false; pending.resolve(result(newShell())); await task; assert.equal(h.reloads.length, 0);
-  const other = harness(); other.ready(); other.api.renderVersion("1.0.15"); const saving = defer(); other.panels.workflow.prepareReload = () => saving.promise; other.respond(newShell()); const reload = other.api.maybeReloadConnectedUi(); await new Promise(resolve => setImmediate(resolve)); other.panels.transfer.draft = true; saving.resolve(true); await reload; assert.equal(other.reloads.length, 0);
+  for (const change of [
+    h => { h.audio.paused = false; }, h => { h.panels.transfer.draft = true; }, h => { h.panels.api.draft = true; },
+    h => { h.panels.plan.draft = true; }, h => h.api.showPair("配对撤销")
+  ]) {
+    const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); const pending = defer();
+    h.answers.push(pending.promise); const task = h.api.maybeReloadConnectedUi(); assert.equal(h.calls.length, 1);
+    change(h); pending.resolve(result(newShell())); await task;
+    assert.equal(h.reloads.length, 0); assert.equal(h.session.has("codexPhone.connectedUiUpdate.v1"), false);
+  }
+  const h = harness(); h.ready(); h.api.renderVersion("1.0.15"); h.respond(newShell());
+  h.runtime.sessionStorage.setItem = (key, value) => { h.session.set(key, value); h.panels.plan.draft = true; };
+  await h.api.maybeReloadConnectedUi(); assert.equal(h.panels.plan.draft, true); assert.equal(h.reloads.length, 0);
 });
 await test("a still-old shell after a previous navigation cannot create a reload loop, and failed session storage never navigates", async () => {
   const session = new Map([["codexPhone.connectedUiUpdate.v1", JSON.stringify({ target: "1.0.15", loaded: "1.0.14" })]]); const h = harness(source, undefined, { session }); h.ready(); h.api.renderVersion("1.0.15"); await h.api.maybeReloadConnectedUi(); assert.equal(h.reloads.length, 0); assert.equal(h.calls.length, 0); assert.match(h.api.versionNotice.textContent, /避免反复闪动/);
@@ -633,25 +762,56 @@ await test("trusted offline page without a plan snapshot reconnects by reads onl
   const h = harness(); h.ready(); h.api.showOffline(new Error("offline")); assert.equal(h.api.livePlan.snapshot, null); h.respond({ paired: true, version: "1.0.14" }); h.respond(dashboard()); h.respond(snapshot()); await h.api.checkConnectedVersion(); assert.equal(h.api.state.paired, true); assert.ok(h.calls.every(call => call.options.method === "GET")); assert.equal(h.calls.some(call => /discuss|submit|upload/.test(call.url)), false);
   const expired = harness(); expired.ready(); expired.api.showOffline(new Error("offline")); expired.respond({ paired: false, version: "1.0.14" }); await expired.api.checkConnectedVersion(); assert.equal(expired.api.uiUpdate.trusted, false); const countBefore = expired.calls.length; await expired.api.checkConnectedVersion(); assert.equal(expired.calls.length, countBefore); assert.equal(expired.get("pairScreen").hidden, false);
 });
-await test("version probe outage leaves a working record alone and foreground resumes only safe reads", async () => {
-  const h = harness(); h.ready(); h.api.selectWorkView("workflow"); h.answers.push(Promise.reject(new TypeError("offline"))); await h.api.checkConnectedVersion(); assert.equal(h.api.state.paired, true); assert.equal(h.panels.workflow.clears, 0); assert.equal(h.reloads.length, 0); assert.ok([...h.timers.values()].some(timer => timer.delay === 15000));
-  h.document.hidden = true; const before = h.calls.length; await h.api.checkConnectedVersion(); assert.equal(h.calls.length, before);
+await test("version probe outage leaves both drafts alone and background checks send nothing", async () => {
+  for (const view of ["api", "plan"]) {
+    const h = harness(); h.ready(); h.api.selectWorkView(view); h.panels[view].draft = true;
+    h.answers.push(Promise.reject(new TypeError("offline"))); await h.api.checkConnectedVersion();
+    assert.equal(h.api.state.paired, true); assert.equal(h.panels[view].clears, 0); assert.equal(h.panels[view].draft, true);
+    assert.equal(h.reloads.length, 0); assert.ok([...h.timers.values()].some(timer => timer.delay === 15000));
+    assert.deepEqual(h.calls.map(call => call.options.method), ["GET"]);
+    h.document.hidden = true; await h.api.checkConnectedVersion(); assert.equal(h.calls.length, 1);
+  }
 });
-await test("paired task workspace reuses one workflow DOM and follows task foreground activity", async () => {
-  const h = harness(); h.ready(); h.api.selectTab("work"); const task = { ideaId: "exact-idea", recordId: "exact-record", revision: 3, title: "底稿", body: "不打开手机 ChatGPT" }, host = h.document.createElement("section");
-  assert.equal(await h.panels.incubator.options.onTaskOpen(task), true); assert.equal(h.panels.incubator.options.getTaskContext(), task); h.panels.incubator.options.onTaskMount(host); h.panels.incubator.taskOpen = true; h.panels.incubator.options.onTaskStateChange(); assert.equal(h.get("phoneWorkflowPanel").parentElement, host); assert.equal(h.panels.workflow.active, true); assert.equal(h.panels.incubator.active, true); assert.equal(h.get("phoneWorkflowDetails").hidden, true); assert.equal(h.calls.length, 0);
-  h.api.selectWorkView("conversations"); assert.equal(h.panels.workflow.active, false); h.api.selectWorkView("ideas"); assert.equal(h.panels.workflow.active, true); assert.equal(h.get("phoneWorkflowPanel").parentElement, host); h.api.selectTab("documents"); assert.equal(h.panels.workflow.active, false); h.api.selectTab("work"); assert.equal(h.panels.workflow.active, true);
+await test("paired idea handoff refreshes only Plan without clearing drafts or opening a retired panel", async () => {
+  const h = harness(), receiver = h.handoff.options;
+  assert.equal(receiver.isPaired(), false); await receiver.onImported(); assert.equal(h.panels.plan.refreshes, 0);
+  h.ready(); h.api.selectTab("api"); h.panels.api.draft = true; h.panels.plan.draft = true;
+  assert.equal(receiver.isPaired(), true); await receiver.onImported();
+  assert.equal(h.panels.plan.active, true); assert.equal(h.panels.api.active, false);
+  assert.equal(h.panels.plan.refreshes, 1); assert.equal(h.panels.api.draft, true); assert.equal(h.panels.plan.draft, true);
+  h.api.showPair(); assert.equal(receiver.isPaired(), false); await receiver.onImported();
+  assert.equal(h.panels.plan.refreshes, 1); assert.equal(h.panels.plan.active, false); assert.equal(h.calls.length, 0);
 });
-await test("busy task cannot detach its panel into independent records until workflow saves are safe", () => {
-  const h = harness(); h.ready(); h.api.selectTab("work"); const host = h.document.createElement("section"); h.panels.incubator.options.onTaskMount(host); h.panels.incubator.taskOpen = true; h.panels.incubator.options.onTaskStateChange(); h.panels.workflow.clearReady = false;
-  assert.equal(h.api.selectWorkView("workflow"), false); assert.equal(h.get("phoneWorkIdeas").hidden, false); assert.equal(h.get("phoneWorkflowDetails").hidden, true); assert.equal(h.get("phoneWorkflowPanel").parentElement, host); assert.equal(h.panels.incubator.taskOpen, true);
-  h.panels.workflow.clearReady = true; assert.equal(h.api.selectWorkView("workflow"), true); assert.equal(h.get("phoneWorkflowPanel").parentElement, h.get("phoneWorkflowDetails")); assert.equal(h.panels.incubator.taskOpen, false); assert.equal(h.panels.workflow.active, true); assert.equal(h.calls.length, 0);
+await test("manual idea import cannot overlap a reload, duplicate an import or outlive a pairing", async () => {
+  for (const revoked of [false, true]) {
+    const h = harness(), input = h.get("phoneIdeaImport"), change = input.listeners.get("change"), decoded = defer();
+    const pack = { title: "本地测试" }, file = {}; let reads = 0, imports = 0;
+    h.runtime.window.CodexMobileHandoff.decodePack = value => { assert.equal(value, file); reads++; return decoded.promise; };
+    h.runtime.window.CodexMobileHandoff.importExported = async value => { assert.equal(value, pack); imports++; };
+    input.files = [file]; await change(); assert.equal(reads, 0);
+    h.ready(); h.api.renderVersion("1.0.15"); const importing = change(); assert.equal(input.disabled, true);
+    await change(); assert.equal(reads, 1); await h.api.maybeReloadConnectedUi(); assert.equal(h.calls.length, 0);
+    if (revoked) { h.api.showPair(); h.ready(); }
+    decoded.resolve(pack); await importing;
+    assert.equal(imports, revoked ? 0 : 1); assert.equal(input.disabled, false); assert.equal(h.reloads.length, 0);
+    assert.equal(h.get("phoneIdeaImportStatus").textContent.includes("已导入 Plan"), !revoked);
+  }
 });
-await test("task open rejection and pairing expiry preserve exact activity and private clearing boundaries", async () => {
-  const h = harness(); h.ready(); h.api.selectTab("work"); h.panels.workflow.openReady = false; assert.equal(await h.panels.incubator.options.onTaskOpen({ ideaId: "one" }), false); assert.equal(h.get("phoneWorkflowPanel").parentElement, h.get("phoneWorkflowDetails")); assert.equal(h.panels.workflow.active, false);
-  h.panels.incubator.taskOpen = true; h.panels.incubator.options.onTaskStateChange(); assert.equal(h.panels.workflow.active, true); h.api.showPair("配对撤销"); assert.equal(h.panels.workflow.active, false); assert.equal(h.panels.workflow.taskContext, null); assert.equal(h.panels.incubator.taskOpen, false); assert.equal(h.panels.workflow.clears, 1); assert.equal(h.panels.incubator.clears, 1); assert.equal(h.calls.length, 0);
-});
-await test("computer task source change refreshes the same phone task list without navigating or sending", () => {
-  const h = harness(); h.ready(); h.api.selectTab("work"); h.panels.workflow.options.onTaskChange({ ideaId: "one", revision: 2 }); assert.equal(h.panels.incubator.refreshes, 1); assert.equal(h.get("phoneWorkIdeas").hidden, false); assert.equal(h.calls.length, 0); assert.equal(h.reloads.length, 0); assert.equal(h.panels.workflow.active, false);
+await test("expired pairing in a remaining panel or idea import clears all private state", async () => {
+  for (const source of ["api", "plan", "transfer", 401, 403]) {
+    const h = harness(); h.ready(); h.api.selectTab("plan"); h.panels.plan.draft = true; h.panels.api.draft = true;
+    if (typeof source === "number") {
+      const input = h.get("phoneIdeaImport"); input.files = [{}];
+      h.runtime.window.CodexMobileHandoff.decodePack = async () => ({});
+      h.runtime.window.CodexMobileHandoff.importExported = async () => { throw Object.assign(new Error("expired"), { status: source }); };
+      await input.listeners.get("change")(); assert.equal(input.disabled, false);
+    } else if (source === "api") h.panels.api.options();
+    else h.panels[source].options.onAuth();
+    assert.equal(h.api.state.paired, false); assert.equal(h.api.uiUpdate.trusted, false); assert.equal(h.get("pairScreen").hidden, false);
+    assert.equal(h.get("phoneIdeaImportStatus").textContent, ""); assert.equal(h.api.state.dashboard, null); assert.equal(h.calls.length, 0);
+    for (const panel of Object.values(h.panels)) {
+      assert.equal(panel.active, false); assert.equal(panel.hasDraft(), false); assert.equal(panel.clears, 1);
+    }
+  }
 });
 console.log(`PASS phone UI ${count} checks`);

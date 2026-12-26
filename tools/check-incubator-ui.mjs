@@ -38,7 +38,12 @@ function harness({ phone = true, ideas = [], server = { ideas, receipts: new Map
     const result = backend(path, payload); if (failPath === path) { failPath = ""; throw new TypeError("Lost response"); } return result;
   } };
   function backend(path, payload) {
-    if (path === "incubator") return response({ ideas: server.ideas, targets: server.targets || [], dispatches: server.dispatches || [], refinements: server.refinements || [], revision: `r${server.ideas.reduce((sum, item) => sum + item.revision, 0)}` });
+    if (path.startsWith("incubator?revision=")) {
+      assert.ok(!phone && !offline && !payload);
+      if (path === "incubator?revision=" + server.revision) return response({ unchanged: true, revision: server.revision });
+      path = "incubator";
+    }
+    if (path === "incubator") return response({ ideas: server.ideas, targets: server.targets || [], dispatches: server.dispatches || [], refinements: server.refinements || [], revision: server.revision ?? `r${server.ideas.reduce((sum, item) => sum + item.revision, 0)}` });
     assert.deepEqual(Object.keys(payload).filter(key => !["requestId", "id", "expectedRevision", "title", "body", "stage", "priority", "parentId", "targetKind", "targetThreadId", "targetName", ...(path === "incubator/publish" ? ["targetMode", "purpose", "roundLimit"] : [])].includes(key)), []);
     if (server.receipts.has(payload.requestId)) return response({ ...server.receipts.get(payload.requestId), duplicate: true });
     if (path === "incubator/refinement/pause") {
@@ -75,6 +80,81 @@ function harness({ phone = true, ideas = [], server = { ideas, receipts: new Map
 let count = 0;
 async function test(name, action) { await action(); count++; console.log(`PASS ${name}`); }
 
+await test("desktop editing keeps all cards, saves immediately and skips redundant inactive writes", async () => {
+  const ideas = Array.from({length:150}, (_, i) => idea(String(i), {body:"X".repeat(1200)}));
+  const h = harness({phone:false, server:{ideas, revision:"42"}});
+  await h.start();
+  const cards = h.cards(), create = h.runtime.document.createElement, store = h.runtime.localStorage.setItem;
+  let created = 0, writes = 0;
+  h.runtime.document.createElement = tag => { created++; return create(tag); };
+  h.runtime.localStorage.setItem = (key, value) => { writes++; store(key, value); };
+  h.type("想法与任务内容", "Edit");
+  assert.equal(JSON.parse([...h.storage.values()][0]).drafts["0"].body, "Edit");
+  assert.match(cards.find(card => card.dataset.selected === "true").textContent, /本地草稿/);
+  h.change("想法与任务内容", "Edit");
+  await h.poll();
+  assert.equal(h.calls.at(-1).path, "incubator?revision=42");
+  assert.ok(h.cards().every((card, index) => card === cards[index]));
+  h.panel.setActive(false);
+  h.panel.setActive(false);
+  assert.equal(created, 0);
+  assert.equal(writes, 1);
+  assert.ok(h.calls.every(call => !call.payload));
+});
+await test("desktop updates only the selected card until its priority or parent changes", async () => {
+  const h = harness({phone:false, ideas:[idea("a"), idea("b", {imageCount:3})]});
+  await h.start();
+  h.panel.selectIdea("b");
+  const card = h.cards()[1];
+  h.type("标题", "新标题");
+  assert.equal(h.cards()[1], card);
+  assert.match(card.textContent, /新标题.*本地草稿.*3 张图片/);
+  h.type("标题", "想法 b");
+  assert.doesNotMatch(card.textContent, /本地草稿/);
+  h.change("优先级", "high");
+  assert.equal(h.cards()[0].dataset.ideaId, "b");
+  h.change("查看", "tree");
+  h.change("归属想法", "a");
+  const child = h.cards().find(el => el.dataset.ideaId === "b");
+  assert.equal(child.style.values["--incubator-depth"], "1");
+  h.type("标题", "子任务");
+  assert.match(child.textContent, /子任务/);
+});
+await test("desktop conditional sync preserves local edits and reconciles a changed source after undo", async () => {
+  const server = {ideas:[idea("a")], revision:"7"};
+  const h = harness({phone:false, server});
+  await h.start();
+  h.type("标题", "Local");
+  server.revision = "8";
+  Object.assign(server.ideas[0], {title:"Remote", revision:2});
+  await h.poll();
+  assert.equal(h.calls.at(-1).path, "incubator?revision=7");
+  assert.equal(h.field("标题").value, "Local");
+  h.type("标题", "想法 a");
+  await h.poll();
+  assert.equal(h.field("标题").value, "Remote");
+  await h.panel.refresh();
+  assert.equal(h.calls.at(-1).path, "incubator");
+  h.panel.clear();
+  await h.start();
+  assert.equal(h.calls.at(-1).path, "incubator");
+  const phone = harness({server});
+  await phone.start();
+  await phone.poll();
+  assert.equal(phone.calls.at(-1).path, "incubator");
+});
+await test("desktop retries the same draft after a failed storage write", async () => {
+  const h = harness({phone:false, ideas:[idea("a")]});
+  await h.start();
+  const store = h.runtime.localStorage.setItem;
+  h.runtime.localStorage.setItem = () => { throw new Error("Quota reached"); };
+  h.type("标题", "Retain me");
+  assert.equal(h.panel.canReload(), false);
+  h.runtime.localStorage.setItem = store;
+  h.change("标题", "Retain me");
+  assert.equal(h.panel.canReload(), true);
+  assert.equal(JSON.parse([...h.storage.values()][0]).drafts.a.title, "Retain me");
+});
 await test("image badges follow server attachments while local task edits stay intact and unsent", async () => {
   const h = harness({ ideas: [idea("pictures", { imageCount: 2 }), idea("text", { imageCount: 0 })] }); await h.start();
   const card = id => h.cards().find(item => item.dataset.ideaId === id);

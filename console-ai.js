@@ -7,19 +7,16 @@
     apiLeft: ["接口预计剩余", "Est. API balance"], ledger: ["用量与余额明细", "Usage and balance details"],
     showUsd: ["点击显示美元余额", "Click to show US dollars"],
     showPct: ["点击显示剩余百分比", "Click to show percentage remaining"],
-    sendingHelp: ["发送与计费说明", "Sending & API costs"],
     web: ["联网搜索", "Web search"], searchSend: ["搜索", "Search"],
     searching: ["正在搜索公开网页…", "Searching the web…"],
     notion: ["Notion", "Notion"], stopNotion: ["本次不查 Notion", "Skip Notion this time"],
     readingNotion: ["正在查阅 Notion 并准备回答…", "Consulting Notion and preparing a reply…"],
-    notionScope: ["只读查阅，相关文字会随本次消息发给 OpenAI。", "Read only. Relevant text goes to OpenAI with this message."],
     notionSource: ["Notion 来源", "Notion sources"],
     ai_notion_unavailable: ["未能读取 Notion。请检查 Codex 的 Notion 连接和页面权限。", "Could not read Notion. Check the Notion connection in Codex and page access."],
     ai_notion_missing: ["没有找到可用的 Notion 正文。请附上页面链接或用引号标出标题。", "No matching Notion text. Paste a page link or put the title in quotes."],
     ai_notion_index: ["未找到 Random Realm 下的 Agent.md。请贴出 Notion 页面链接。", "Could not locate Agent.md under Random Realm. Paste the Notion page link."],
     ai_notion_ambiguous: ["匹配到多个 Notion 页面。请贴出具体链接或用引号标出完整标题。", "Multiple Notion matches. Paste a link or quote the exact page title."],
     searched: ["已联网搜索", "Searched the web"],
-    webScope: ["仅本次联网，仅使用输入框里的文字。搜索服务可能收到查询内容，按用量计费。", "This search uses only the current message. Search providers may receive queries. Usage charges apply."],
     noSources: ["搜索已完成，接口未提供可点击的来源。", "Search completed without linked sources."],
     ai_web_incomplete: ["未确认联网搜索完成。请先核对用量，未自动重发。", "Web search was not confirmed. Check usage before retrying. No automatic retry."],
     ai_web_unsupported: ["当前模型或项目不支持此搜索请求。可更换模型或关闭联网搜索。", "This model or project could not run the search. Change models or turn off web search."],
@@ -55,7 +52,8 @@
     disconnected: ["尚未连接", "Not connected"],
     threads: ["历史对话", "Chats"], findChat: ["搜索对话标题", "Search chat titles"],
     noChats: ["没有匹配的对话", "No matching chats"], untitled: ["新对话", "New chat"],
-    rename: ["重命名", "Rename"], remove: ["删除对话", "Delete chat"], draft: ["草稿", "Draft"],
+    chatActions: ["对话操作", "Chat actions"], rename: ["重命名", "Rename"],
+    remove: ["移入归档", "Archive chat"], draft: ["草稿", "Draft"],
     older: ["加载更早的消息", "Load earlier messages"], total: ["本对话", "This chat"],
     archive: ["归档", "Archive"], archived: ["已移入归档", "Moved to archive"],
     knowledge: ["个人知识库", "Personal knowledge"], knowledgeOn: ["已开启", "On"], knowledgeOff: ["已关闭", "Off"],
@@ -77,19 +75,22 @@
     purgeOne: ["永久删除这条归档对话及其附件？此操作无法撤销。", "Permanently delete this archived chat and its files? This cannot be undone."],
     purgeAll: ["永久删除全部归档对话及其附件？此操作无法撤销。", "Permanently delete all archived chats and their files? This cannot be undone."],
     archivePolicy: ["保留 7 天，最多 25 条。超过 256 MiB 时从最早的开始清理，保留最新一条。", "Kept for 7 days, up to 25 chats. Above 256 MiB, older chats are removed first. The newest is kept."],
-    savedDraft: ["草稿已保存", "Draft saved"], savingDraft: ["正在保存草稿…", "Saving draft…"],
     draftFailed: ["草稿未保存，请保留当前页面并重试。", "Draft not saved. Keep this page open and retry."],
     saveAgain: ["重试保存", "Retry save"], reload: ["重新读取对话", "Reload chat"],
     chat_changed: ["另一窗口已更改此对话。请先复制本页草稿，再重新读取。", "This chat changed in another window. Copy your draft before reloading."],
     reloadConfirm: ["重新读取将替换本页未保存的草稿，继续吗？", "Reloading replaces the unsaved draft in this window. Continue?"],
     unsaved: ["回复未能存入历史，请先复制或下载。不要重复发送。", "Reply not saved. Copy or download it before leaving. Do not resend."],
     attach: ["添加附件", "Add files"], drop: ["松开以添加到当前对话", "Drop to attach to this chat"],
+    voiceAttach: ["添加图片", "Add images"],
+    voiceImageOnly: ["录音时可添加 PNG、JPEG、WebP 或静态 GIF 图片。", "While speaking, add PNG, JPEG, WebP or still GIF images."],
     attaching: ["正在保存附件…", "Saving files…"], detach: ["移除附件", "Remove file"],
-    imagesReady: ["张图片已添加", "images attached"], imageReady: ["张图片已添加", "image attached"],
-    readImages: ["点「发送」可一起分析", "Choose Send to analyze together"],
     uploadCount: ["正在保存第", "Saving file"],
-    autoScope: ["「发送」可根据对话生图，每次最多一张。生图工具会增加输入用量，图片另计费。", "Send can generate one image on request. The image tool adds input tokens. Image charges apply."],
-    fileHint: ["可拖放文件或粘贴截图 · 最多 8 个，单个 12 MB，合计 20 MB", "Drop files or paste screenshots · 8 files, 12 MB each, 20 MB total"],
+    batchCost: ["逐张生成，分别计费", "Generated and billed individually"],
+    batchLimit: ["每批最多 6 张，分别计费", "Up to 6 per batch, billed individually"],
+    singleImage: ["改为单张", "Use one image"],
+    batchImage: ["图片", "Image"], batchDrawing: ["正在生成", "Generating image"],
+    ai_batch_no_image: ["本次未返回图片，已停止后续任务。", "No image was returned. The remaining tasks were stopped."],
+    batchHalted: ["已保留完成的图片，其余任务已停止。", "Completed images have been kept. Remaining tasks stopped."],
     chat_file_limit: ["最多 8 个附件，单个不超过 12 MB，合计不超过 20 MB。", "Up to 8 files, 12 MB each and 20 MB total."],
     chat_file_type: ["文件格式无效。支持静态图片、PDF、Office、UTF-8 文本和代码。", "Use a still image, PDF, Office document, UTF-8 text or code file."],
     fileError: ["未添加", "Not added"],
@@ -98,12 +99,6 @@
     code: ["代码", "Code"], truncated: ["仅预览文件开头，下载可查看全文。", "Preview truncated. Download to read the entire file."],
     describe: ["请分析所附内容并概括重点。", "Analyze the attachments and summarize the key points."],
     retryFile: ["重新加载图片", "Reload image"], reuseText: ["再次编辑", "Edit prompt"],
-    template: ["常用提示", "Prompts"], summarize: ["总结文档", "Summarize"], compare: ["对比文件", "Compare files"],
-    analyze: ["分析图片", "Analyze image"], reviewCode: ["检查代码", "Review code"],
-    summarizePrompt: ["请概括附件的主要内容，列出关键结论、依据和待办事项。", "Summarize the attachments, including conclusions, evidence and next steps."],
-    comparePrompt: ["请对比附件，用表格列出差异、影响及需要核对的地方。", "Compare the attachments in a table with differences, impact and points to verify."],
-    analyzePrompt: ["请描述图片中的内容，识别可见文字，并指出值得关注的细节。", "Describe the image, transcribe visible text and point out notable details."],
-    reviewCodePrompt: ["请检查这段代码的逻辑和边界情况，指出具体位置并给出修改建议。", "Review the code for logic and edge cases. Identify specific locations and suggest fixes."],
     saved: ["已保存", "Saved"], setup: ["待设置", "Set up"], loading: ["正在读取…", "Loading…"],
     keys: ["管理密钥 ↗", "Manage keys ↗"], key: ["项目密钥", "Project API key"],
     keep: ["留空使用已保存的密钥", "Leave blank to keep saved key"],
@@ -113,10 +108,12 @@
     more: ["其他模型", "Other models"], text: ["常用文本模型", "Text models"],
     effort: ["推理强度", "Reasoning"], auto: ["模型默认", "Default"], low: ["低", "Low"], medium: ["中", "Medium"], high: ["高", "High"],
     xhigh: ["极高", "XHigh"], max: ["最高", "Max"],
-    voice: ["语音音色", "Voice"], interrupted: ["已打断", "Interrupted"],
-    voiceHelp: ["最小化后，录音和通话会继续。听写会将录音发给 OpenAI，文字可编辑。实时通话会发送语音和近期聊天文字，自动保存文字记录。语音按 API 计费。", "Recording and calls continue when minimized. Dictation sends audio to OpenAI for editable text. Live calls send audio and recent chat text, and save transcripts. API charges apply."],
+    interrupted: ["已打断", "Interrupted"],
     voice_repo: ["请说出要查询的本地仓库名称。", "Please name the local repository to look up."],
     limit: ["输出上限（词元）", "Output cap · tokens"], save: ["保存设置", "Save settings"],
+    allLimits: ["全部", "All"], commonLimits: ["常用", "Fewer"],
+    unsavedOptions: ["未保存", "Not saved"],
+    optionsFailed: ["设置保存失败，请重试或撤销。", "Settings were not saved. Retry or cancel your changes."],
     limitHelp: ["推理和正文共用这个上限。按实际用量计费，回复可能提前结束。", "Reasoning and visible text share this cap. Usage is billed as generated. Replies can finish sooner."],
     outputCapped: ["已达输出上限，回复不完整", "Output cap reached, partial reply"],
     ai_output_cap: ["已达输出上限，未收到正文。请提高上限或拆分问题，未自动重发。", "Output cap reached before any text was returned. Raise the cap or split the task. No automatic retry."],
@@ -124,13 +121,10 @@
     confirm: ["移除本机密钥、连接设置和余额估算？加密历史仍在本机，重新连接相同密钥后可查看。", "Remove this key, settings and balance estimate? Encrypted local history will be available when you reconnect the same key."],
     billing: ["赠额与到期日 ↗", "Credit grants ↗"], usage: ["接口用量 ↗", "API usage ↗"],
     plan: ["订阅用量 ↗", "Plan usage ↗"],
-    cost: ["按接口用量计费，赠额用完后可能使用付费余额。", "Billed to your API project. Paid credits may be used when grants run out."],
     newChat: ["新对话", "New chat"], empty: ["今天有什么安排？", "What’s on your mind?"],
-    tools: ["添加附件和工具", "Add files and tools"], liveChat: ["实时语音对话", "Live voice"],
     stopWeb: ["关闭联网搜索", "Turn off web search"],
     steps: ["填写密钥，获取模型，选好后保存。", "Enter a key, fetch models, then select one and save."],
     placeholder: ["有问题，尽管问", "Ask anything"], send: ["发送", "Send"],
-    history: ["发送时最多包含最近 20 轮对话。附件和生成图合计最多 8 个、20 MB，优先本次上传和最近的图片。", "Send includes up to 20 recent turns. Uploads and generated images share an 8-file, 20 MB limit. Current uploads and recent images take priority."],
     generating: ["正在生成图片…", "GPT Image is creating your picture…"],
     savePng: ["保存 PNG", "Save PNG"],
     copyImage: ["复制图片", "Copy image"], copyText: ["复制原文", "Copy original"],
@@ -231,9 +225,14 @@
       </form>
     </dialog>
     <div id="aiThreadMenu" popover="auto">
+      <button id="aiRename" type="button">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m4 12 9-9 4 4-9 9-5 1zM11 5l4 4"/>
+        </svg><span data-label="rename"></span>
+      </button>
       <button id="aiThreadRemove" type="button">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M3 5h14M7 5V2.5h6V5M5 5l1 12h8l1-12M8.5 8.5v5M11.5 8.5v5"/>
+          <path d="M2 3h16v4H2zM3.5 7v10h13V7M8 10.5h4"/>
         </svg><span data-label="remove"></span>
       </button>
     </div>
@@ -264,7 +263,7 @@
       <details id="aiSettings">
       <summary><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
         <path d="M2.5 6H6m5 0h6.5m-15 8H10m5 0h2.5"/><circle cx="8.5" cy="6" r="2.4"/><circle cx="12.5" cy="14" r="2.4"/>
-      </svg><span data-label="connection"></span><span class="ai-chip" id="aiState"></span></summary>
+      </svg><span data-label="connection"></span><span class="ai-chip" id="aiState" role="status"></span></summary>
       <div class="ai-connection">
       <details id="aiCredentials">
         <summary><svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -284,17 +283,12 @@
         <select id="aiModel"></select>
       </div>
       <div class="ai-options">
-        <label><span data-label="effort"></span><select id="aiEffort">
-          <option value="" data-label="auto"></option><option value="low" data-label="low"></option>
-          <option value="medium" data-label="medium"></option><option value="high" data-label="high"></option>
-          <option value="xhigh" data-label="xhigh" hidden disabled></option><option value="max" data-label="max" hidden disabled></option>
-        </select></label>
-        <label><span data-label="limit"></span><select id="aiLimit"></select></label>
+        <div class="ai-limit-field">
+          <div><label for="aiLimit" data-label="limit"></label>
+            <button type="button" id="aiLimitToggle" aria-controls="aiLimit"></button></div>
+          <select id="aiLimit"></select>
+        </div>
       </div>
-      <label class="ai-row ai-voice-choice"><span data-label="voice"></span><select id="aiVoiceName">
-        <option value="marin">Marin</option><option value="cedar">Cedar</option><option value="alloy">Alloy</option>
-        <option value="coral">Coral</option><option value="sage">Sage</option><option value="verse">Verse</option>
-      </select></label>
       <div class="ai-row ai-links">
         <button type="button" id="aiCancel" data-label="cancel"></button>
         <button type="button" id="aiRetry" data-label="retry"></button>
@@ -304,8 +298,11 @@
     </aside>
     <div class="panel ai-chat" id="aiChat">
       <div class="ai-row ai-heading"><div><h2 id="aiTitle"></h2><div id="aiActive"></div></div>
-        <div class="ai-row"><button type="button" id="aiRename" data-label="rename"></button>
-          <button type="button" id="aiDelete" data-label="remove"></button></div>
+        <button type="button" id="aiChatActions" popovertarget="aiThreadMenu" aria-expanded="false" aria-controls="aiThreadMenu">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
+            <circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="16" cy="10" r="1.6"/>
+          </svg>
+        </button>
         <div id="aiBudget">
           <button type="button" id="aiUnit" aria-describedby="aiBudgetTip">
             <svg viewBox="0 0 28 28" width="25" height="25" aria-hidden="true">
@@ -383,30 +380,37 @@
         <button type="button" id="aiReload" data-label="reload" hidden></button>
         <a id="aiTimeoutUsage" href="https://platform.openai.com/usage" target="_blank" rel="noopener noreferrer" data-label="usage" hidden></a></div>
       <div class="ai-compose">
+        <div id="aiBatchBar" hidden>
+          <span id="aiBatchLabel"></span><span id="aiBatchCost"></span>
+          <button type="button" id="aiSingleImage" data-label="singleImage"></button>
+        </div>
         <div id="aiQueueBar" hidden><span role="status" data-label="queued"></span>
           <button type="button" id="aiUnqueue" data-label="unqueue"></button></div>
         <input id="aiPicker" hidden multiple type="file">
         <div id="aiWriteBox">
           <div id="aiFiles"></div>
-          <button type="button" id="aiMore" popovertarget="aiToolbox">
+          <button type="button" id="aiMore" aria-controls="aiPicker">
             <svg width="22" height="22" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg>
           </button>
-          <button type="button" id="aiWebChip" hidden><span data-label="web"></span> ×</button>
-          <button type="button" id="aiNotionChip" hidden><span>Notion</span> ×</button>
+          <button type="button" id="aiWebChip" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4">
+                <circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.5" ry="8"/><path d="M2 10h16"/>
+              </svg><span data-label="web"></span> ×</button>
+          <button type="button" id="aiNotionChip" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
+                <rect x="2" y="2" width="16" height="16" rx="3"/><path d="M7 15V5.5l6 9V5"/>
+              </svg><span>Notion</span> ×</button>
           <div id="aiMeasure" aria-hidden="true"></div>
           <textarea id="aiPrompt" rows="1" maxlength="24000" autocomplete="off"></textarea>
           <div id="aiVoiceButtons">
             <label id="aiQuickChoice"><span id="aiQuickLabel" aria-hidden="true"></span>
-              <select id="aiQuickEffort"></select>
+              <select id="aiQuickEffort">
+                <option value="" data-label="auto"></option><option value="low" data-label="low"></option>
+                <option value="medium" data-label="medium"></option><option value="high" data-label="high"></option>
+                <option value="xhigh" data-label="xhigh" hidden disabled></option><option value="max" data-label="max" hidden disabled></option>
+              </select>
             </label>
             <button type="button" id="aiDictate" disabled>
               <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" aria-hidden="true">
                 <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>
-              </svg>
-            </button>
-            <button type="button" id="aiVoiceCall" disabled>
-              <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" aria-hidden="true">
-                <path d="M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"/>
               </svg>
             </button>
             <button type="button" id="aiStop" hidden>
@@ -420,14 +424,15 @@
           </div>
         </div>
         <section id="aiVoicePanel" hidden>
+          <div id="aiVoiceDraft" dir="auto" hidden><span id="aiVoiceOriginal"></span><span id="aiVoiceInterim"></span><span id="aiVoiceTail"></span></div>
           <div class="ai-row">
             <button type="button" class="ghost-button" id="aiVoiceCancel">
               <svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
             </button>
+            <button type="button" class="ghost-button" id="aiVoiceAttach" aria-controls="aiPicker" hidden></button>
             <canvas id="aiWave" width="150" height="52" aria-hidden="true"></canvas>
             <strong id="aiVoiceState" role="status"></strong><span id="aiVoiceTime"></span>
             <div class="ai-voice-actions">
-              <button type="button" class="ghost-button" id="aiMute"></button>
               <button type="button" class="ghost-button" id="aiVoiceStop">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
                 <span></span>
@@ -435,67 +440,18 @@
               <button type="button" class="ghost-button" id="aiVoiceSend"></button>
             </div>
           </div>
-          <div id="aiVoiceHeard" dir="auto"></div><div id="aiVoiceSaid" dir="auto"></div>
         </section>
         <div id="aiVoiceError" role="alert"></div>
-        <div id="aiToolbox" popover="auto">
-            <button type="button" id="aiAttach">
-              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
-                <path d="m20 11-8.7 8.7a5.65 5.65 0 0 1-8-8l9-9A4 4 0 0 1 18 8.4l-9 9a2 2 0 0 1-2.8-2.8l8.4-8.4"/>
-              </svg><span data-label="attach"></span>
-            </button>
-            <button type="button" class="ghost-button" id="aiWeb" aria-pressed="false" aria-describedby="aiWebHint">
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4">
-                <circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.5" ry="8"/><path d="M2 10h16"/>
-              </svg><span data-label="web"></span>
-            </button>
-            <button type="button" id="aiNotion" aria-pressed="false" aria-describedby="aiWebHint">
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
-                <rect x="2" y="2" width="16" height="16" rx="3"/><path d="M7 15V5.5l6 9V5"/>
-              </svg><span data-label="notion"></span>
-            </button>
-            <button type="button" id="aiLiveShortcut"><span data-label="liveChat"></span></button>
-            <select id="aiTemplates">
-              <option value="" data-label="template"></option><option value="summarize" data-label="summarize"></option>
-              <option value="compare" data-label="compare"></option><option value="analyze" data-label="analyze"></option>
-              <option value="reviewCode" data-label="reviewCode"></option>
-            </select>
-          <button type="button" id="aiHelp" aria-expanded="false" aria-controls="aiHelpText" data-label="sendingHelp"></button>
-          <div class="ai-note" id="aiHelpText" hidden>
-            <div data-label="history"></div><div id="aiToolInfo"></div><div data-label="cost"></div>
-            <div data-label="voiceHelp"></div>
-          </div>
-          <div class="ai-note" id="aiFileHint" role="status"></div>
-          <div class="ai-note" id="aiDraft" role="status"></div>
-        </div>
         <div class="ai-note" id="aiWebHint" hidden></div>
       </div>
       <div class="ai-drop" data-label="drop" hidden id="aiDrop"></div>
     </div>`;
   const el = Object.fromEntries([...root.querySelectorAll("[id]")].map(node => [node.id.slice(2), node]));
   el.VoiceSend.append(el.Send.querySelector("svg").cloneNode(true));
-  el.LiveShortcut.prepend(el.VoiceCall.querySelector("svg").cloneNode(true));
-  el.WebChip.prepend(el.Web.querySelector("svg").cloneNode(true));
-  el.NotionChip.prepend(el.Notion.querySelector("svg").cloneNode(true));
+  el.VoiceAttach.append(el.More.querySelector("svg").cloneNode(true));
   el.WriteBox.onclick = event => {
     if (event.target === el.WriteBox) el.Prompt.focus({ preventScroll: true });
   };
-  const closeTools = () => el.Toolbox.hidePopover();
-  function positionTools() {
-    if (!el.Toolbox.matches(":popover-open")) return;
-    const rect = el.More.getBoundingClientRect();
-    const above = rect.top - 16, below = innerHeight - rect.bottom - 16;
-    const box = el.Toolbox;
-    box.style.maxHeight = Math.max(above, below, 120) + "px";
-    box.style.left = Math.max(8, Math.min(rect.left, innerWidth - box.offsetWidth - 8)) + "px";
-    box.style.top = Math.max(8, above >= box.offsetHeight || above >= below
-      ? rect.top - box.offsetHeight - 8 : rect.bottom + 8) + "px";
-  }
-  el.Toolbox.ontoggle = positionTools;
-  new ResizeObserver(positionTools).observe(el.Toolbox);
-  new MutationObserver(() => { if (root.hidden) closeTools(); }).observe(root, { attributes: true, attributeFilter: ["hidden"] });
-  window.addEventListener("resize", positionTools);
-  window.addEventListener("scroll", positionTools);
   // Measure the compact lane even when the editor spans the full row. Measuring
   // the expanded textarea itself would make near-threshold lines oscillate.
   function fitComposer() {
@@ -656,10 +612,6 @@
   };
   el.Unit.onpointerenter = renderBalance;
   el.Breakdown.onclick = () => setLedger(el.Ledger.hidden);
-  el.Help.onclick = () => {
-    el.HelpText.hidden = !el.HelpText.hidden;
-    el.Help.setAttribute("aria-expanded", String(!el.HelpText.hidden));
-  };
   document.addEventListener("pointerdown", event => {
     if (!el.Ledger.hidden && !editing && !el.Budget.contains(event.target)) setLedger(false);
   });
@@ -734,13 +686,14 @@
   const activeBase = () => pending.get(current?.id)?.base ?? current?.activeBase;
   const atBottom = () => el.Body.scrollHeight - el.Body.scrollTop - el.Body.clientHeight < 16;
   const options = () => current || config;
+  let allLimits = false, modelTask = null, modelFailed = false;
   const changed = () => Boolean(config && (el.Key.value || options().model !== el.Model.value ||
-    options().limit !== Number(el.Limit.value) || options().effort !== el.Effort.value));
+    options().limit !== Number(el.Limit.value) || options().effort !== el.QuickEffort.value));
   const waiting = (chat = current) => pending.get(chat?.id)?.kind || chat?.busy;
   const fromNotion = kind => kind === "notion" || kind === "notion-project";
   const waitLabel = kind => fromNotion(kind) ? "readingNotion" : kind === "web" ? "searching" : kind === "image" ? "generating" : "thinking";
   const chatTitle = chat => chat.title || pending.get(chat.id)?.prompt.slice(0, 48) || chat.preview || t("untitled");
-  let sourceChoice = null, lastProject = false;
+  let sourceChoice = null, lastProject = false, singleImage = false;
   function projectQuestion(prompt) {
     // Keep code and repository requests on the local read-only path.
     if (/(?:版本|发[布行]|發[布行]|推出|更新日志|更新日誌|哪一?版|几版|标签|標籤|\b(?:versions?|releases?|released|tags?|changelog)\b|\bv?\d+\.\d+(?:\.\d+)?\b)/i.test(prompt) &&
@@ -764,21 +717,17 @@
     if (!skip && projectQuestion(prompt)) return "notion-project";
     return "";
   }
-  function toggleSource(source) {
-    closeTools();
-    const active = sourceForTurn();
-    sourceChoice = active === source || (source === "notion" && fromNotion(active)) ? "" : source;
+  function skipSource() {
+    sourceChoice = "";
     if (notice === "ai_web_unsupported" || notice.startsWith("ai_notion_")) { notice = ""; error = false; }
     render();
     el.Prompt.focus({ preventScroll: true });
   }
-  el.Web.onclick = () => toggleSource("web");
-  el.Notion.onclick = () => toggleSource("notion");
-  el.WebChip.onclick = () => el.Web.click();
-  el.NotionChip.onclick = () => el.Notion.click();
+  el.WebChip.onclick = el.NotionChip.onclick = skipSource;
   const unflushed = () => !!current && el.Prompt.value !== savedDraft;
   let voice, recent = [];
-  const unavailable = () => Boolean(busy || !config || editing || savingBalance || voice?.active);
+  const unavailable = (allowDictation = false) => Boolean(busy || !config || editing || savingBalance ||
+    (voice?.active && !(allowDictation && voice.recording)));
   const costSummary = chat => (chat.spentNano ? "≈" + costLabel(chat.spentNano) : chat.unpriced ? "—" : "$0.00") +
     (chat.unpriced ? " · " + chat.unpriced + " " + t("unpriced") : "");
   function renderChats() {
@@ -800,19 +749,22 @@
         button.append(document.createElement("strong"), document.createElement("span"));
         let opening;
         button.onclick = () => {
-          if (current?.id !== id && !unavailable()) opening = navigate("open", { id });
+          if (current?.id !== id && (!unavailable() || modelTask)) opening = navigate("open", { id });
         };
         button.ondblclick = async () => {
           await opening;
-          if (current?.id === id && button.isConnected) el.Rename.click();
+          if (current?.id === id && button.isConnected) void renameChat(current);
         };
       }
-      button.setAttribute("aria-current", String(current?.id === chat.id));
-      button.title = title;
-      button.firstElementChild.textContent = title;
+      const selected = String(current?.id === chat.id);
+      if (button.getAttribute("aria-current") !== selected) button.setAttribute("aria-current", selected);
+      if (button.title !== title) button.title = title;
+      if (button.firstElementChild.textContent !== title) button.firstElementChild.textContent = title;
       const state = waiting(chat);
-      const status = state ? t(waitLabel(state)) : chat.hasDraft ? t("draft") : "";
-      button.lastElementChild.textContent = [status, chat.model, costSummary(chat)].filter(Boolean).join(" · ");
+      const batch = chat.batch || pending.get(chat.id)?.batch;
+      const status = state ? batch ? batchProgress(batch) : t(waitLabel(state)) : chat.hasDraft ? t("draft") : "";
+      const detail = [status, chat.model, costSummary(chat)].filter(Boolean).join(" · ");
+      if (button.lastElementChild.textContent !== detail) button.lastElementChild.textContent = detail;
       button.oncontextmenu = event => {
         event.preventDefault();
         openThreadMenu(chat, button, event);
@@ -833,16 +785,35 @@
   function canRemove(chat) {
     return chat && !unavailable() && !changed() && !waiting(chat) && !recoveries.has(chat.id);
   }
+  async function renameChat(chat) {
+    if (!canRemove(chat)) return;
+    const id = chat.id;
+    if (id !== current?.id) await navigate("open", { id });
+    if (id !== current?.id || !canRemove(current)) return;
+    const title = await ask("nameChat", "rename", current.title || current.preview || "");
+    if (title && id === current?.id) await navigate("rename", { title });
+  }
   function openThreadMenu(chat, button, event) {
     const menu = el.ThreadMenu, bounds = button.getBoundingClientRect();
-    el.ThreadRemove.disabled = !canRemove(chat);
+    el.Rename.disabled = el.ThreadRemove.disabled = !canRemove(chat);
+    el.Rename.onclick = () => { menu.hidePopover(); void renameChat(chat); };
     el.ThreadRemove.onclick = () => { menu.hidePopover(); removeChat(chat); };
     menu.showPopover();
-    const x = event.clientX || bounds.left + 12, y = event.clientY || bounds.bottom;
+    el.ChatActions.setAttribute("aria-expanded", String(!event));
+    const x = event ? event.clientX || bounds.left + 12 : bounds.right - menu.offsetWidth;
+    const y = event?.clientY || bounds.bottom + 4;
     menu.style.left = Math.max(6, Math.min(x, innerWidth - menu.offsetWidth - 6)) + "px";
     menu.style.top = Math.max(6, Math.min(y, innerHeight - menu.offsetHeight - 6)) + "px";
-    el.ThreadRemove.focus({ preventScroll: true });
+    el.Rename.focus({ preventScroll: true });
   }
+  el.ThreadMenu.addEventListener("toggle", event => {
+    if (event.newState === "closed") el.ChatActions.setAttribute("aria-expanded", "false");
+  });
+  el.ChatActions.onclick = event => {
+    event.preventDefault();
+    if (el.ThreadMenu.matches(":popover-open")) el.ThreadMenu.hidePopover();
+    else openThreadMenu(current, el.ChatActions);
+  };
   let archive = [], undoId, undoTimer, archiveRevision = 0;
   function archiveButton(action, title, onClick) {
     const button = document.createElement("button");
@@ -855,7 +826,9 @@
       ? `<svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
           <path d="M3 3v5h5M3 8a7 7 0 1 1 .7 6"/>
         </svg>`
-      : el.ThreadRemove.querySelector("svg").outerHTML;
+      : `<svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 5h14M7 5V2.5h6V5M5 5l1 12h8l1-12M8.5 8.5v5M11.5 8.5v5"/>
+        </svg>`;
     button.onclick = onClick;
     return button;
   }
@@ -953,17 +926,23 @@
     const limits = known ? config.outputLimits[family] : config?.defaultLimits;
     if (limits && (family || !el.Limit.options.length)) {
       const maximum = limits.at(-1);
-      el.Limit.replaceChildren(...limits.map(value => new Option(
+      const selected = limits.filter(value => value <= limit).at(-1) ?? limits[0];
+      // Keep an older chat's exact cap visible, even when it isn't a preset.
+      const presets = new Set([4096, maximum > 16384 ? 16384 : 8192, maximum, selected]);
+      const visible = allLimits ? limits : limits.filter(value => presets.has(value));
+      el.Limit.replaceChildren(...visible.map(value => new Option(
         value.toLocaleString(chinese() ? "zh-CN" : "en-US") + (known && value === maximum ? " · " + t("max") : ""), String(value))));
-      el.Limit.value = String(limits.filter(value => value <= limit).at(-1) ?? limits[0]);
+      el.Limit.value = String(selected);
+      el.LimitToggle.hidden = !allLimits && visible.length === limits.length;
     }
+    el.LimitToggle.textContent = t(allLimits ? "commonLimits" : "allLimits");
+    el.LimitToggle.setAttribute("aria-pressed", String(allLimits));
     el.Limit.title = t("limitHelp");
     for (const level of ["xhigh", "max"]) {
-      const option = el.Effort.querySelector('option[value="' + level + '"]');
+      const option = el.QuickEffort.querySelector('option[value="' + level + '"]');
       option.disabled = option.hidden = !config?.extraEfforts?.[level]?.includes(family);
     }
-    if (family && el.Effort.selectedOptions[0]?.disabled) el.Effort.value = "";
-    el.QuickEffort.replaceChildren(...Array.from(el.Effort.options, option => option.cloneNode(true)));
+    if (family && el.QuickEffort.selectedOptions[0]?.disabled) el.QuickEffort.value = "";
   }
   function showModels(selection, limit) {
     const query = el.Search.value.trim().toLowerCase();
@@ -980,90 +959,106 @@
     el.Count.textContent = loaded ? visible.length + " / " + ids.length : "";
     el.Search.hidden = !loaded || ids.length < 6;
   }
+  function renderState() {
+    const connected = config?.connected, dirty = changed(), locked = unavailable(), sending = waiting();
+    const applying = busy === "options";
+    const blocked = locked || !current || !!sending || recoveries.has(current?.id);
+    const inFlight = !!sending && !sending.startsWith("voice-") && Number.isInteger(activeBase());
+    return {connected, dirty, locked, sending, applying, blocked, inFlight};
+  }
   function render() {
     renderBalance();
-    const connected = config?.connected, dirty = changed(), locked = unavailable(), sending = waiting();
-    const blocked = locked || !current || !!sending || recoveries.has(current?.id);
-    el.State.textContent = t(connected ? "saved" : config || error ? "setup" : "loading");
-    el.State.classList.toggle("ready", Boolean(connected));
+    const state = renderState();
+    const {connected, dirty, locked, sending, applying, blocked, inFlight} = state;
+    el.State.textContent = t(applying || busy === "save" ? "saving" : !connected ? config || error ? "setup" : "loading"
+      : dirty ? "unsavedOptions" : "saved");
+    el.State.classList.toggle("ready", Boolean(connected && !dirty && !applying));
     el.Key.placeholder = connected ? t("keep") : "sk-…";
     el.KeyMask.hidden = !connected || !!el.Key.value;
     el.Fetch.textContent = t(busy === "catalog" ? "fetching" : "fetch");
-    for (const input of [el.Key, el.Effort, el.Limit, el.Search, el.Forget, el.Cancel]) input.disabled = locked || !!sending;
+    for (const input of [el.Key, el.Search, el.Forget, el.Cancel]) input.disabled = locked || !!sending;
+    for (const input of [el.Limit, el.LimitToggle]) input.disabled = (locked && !applying) || !!sending;
     el.Fetch.disabled = locked || !!sending || (!el.Key.value.trim() && !connected);
-    el.Model.disabled = locked || !!sending || !ids.length;
+    el.Model.disabled = (locked && !applying) || !!sending || !ids.length;
     el.Save.disabled = locked || !!sending || !dirty || !el.Model.value || (pending.size > 0 && !!el.Key.value);
-    el.Save.hidden = !!connected && !dirty;
+    el.Save.hidden = !!connected && !!current && !(el.Key.value || (modelFailed && dirty));
+    el.Save.textContent = t(modelFailed && !el.Key.value ? "saveAgain" : "save");
     el.Forget.disabled = locked || pending.size > 0;
-    el.Cancel.hidden = !dirty && !el.Search.value;
+    el.Cancel.hidden = applying || (!dirty && !el.Search.value);
     el.Forget.hidden = !connected;
     el.Retry.hidden = Boolean(config || busy || !error);
-    el.New.disabled = locked || dirty || !connected;
+    el.New.disabled = (!applying && (locked || dirty)) || !connected;
     el.Knowledge.hidden = !connected;
     el.Knowledge.disabled = locked || dirty || knowledgeLoading;
     el.Undo.disabled = locked;
     for (const button of el.Archive.querySelectorAll("button")) button.disabled = locked;
-    el.Delete.disabled = el.Rename.disabled = blocked || dirty;
+    el.ChatActions.disabled = blocked || dirty;
     el.Older.disabled = locked;
-    el.Attach.disabled = el.Templates.disabled = blocked;
-    el.Prompt.disabled = !current || (locked && busy !== "refresh" && busy !== "stop") || recoveries.has(current?.id);
+    el.More.disabled = unavailable(true) || !current || !!sending || recoveries.has(current?.id);
+    el.Prompt.disabled = !current || (locked && !applying && busy !== "refresh" && busy !== "stop") || recoveries.has(current?.id);
     el.Prompt.readOnly = !!queued;
     el.QueueBar.hidden = !queued;
     voice?.render(blocked || dirty || !connected || current?.error === "uncertain", files.length, current?.id);
-    el.More.title = t("tools");
-    el.More.setAttribute("aria-label", t("tools"));
-    el.Toolbox.setAttribute("aria-label", t("tools"));
+    const speaking = voice?.recording || voice?.inCall;
+    if (voice?.active && el.Files.parentNode === el.WriteBox) el.VoicePanel.before(el.Files);
+    if (!voice?.active && el.Files.parentNode !== el.WriteBox) el.WriteBox.prepend(el.Files);
+    el.Files.inert = !!voice?.active && !speaking;
+    el.VoiceAttach.hidden = !speaking;
+    el.VoiceAttach.title = t("voiceAttach");
+    el.VoiceAttach.setAttribute("aria-label", t("voiceAttach"));
+    el.VoiceAttach.disabled = !canAttach();
+    if (voice?.recording && (busy === "files" || uploadFailed)) el.VoiceSend.disabled = true;
+    el.More.title = t("attach");
+    el.More.setAttribute("aria-label", el.More.title);
     el.QuickChoice.title = t("effort");
     el.QuickEffort.setAttribute("aria-label", t("effort"));
-    el.QuickEffort.value = current?.effort || "";
-    el.QuickEffort.disabled = blocked || dirty;
-    el.QuickLabel.textContent = t(current?.effort || "auto");
-    const inFlight = !!sending && !sending.startsWith("voice-") && Number.isInteger(activeBase());
+    el.QuickEffort.disabled = (locked && !applying) || !!sending || recoveries.has(current?.id);
+    el.QuickLabel.textContent = t(el.QuickEffort.value || "auto");
     el.Stop.hidden = !inFlight;
     el.Stop.disabled = locked || !inFlight;
     el.Stop.title = t(busy === "stop" ? "stopping" : "stopReply");
     el.Stop.setAttribute("aria-label", el.Stop.title);
     el.Dictate.hidden = !!sending;
-    el.Send.hidden = !!queued || (!el.Prompt.value.trim() && !files.length);
-    el.VoiceCall.hidden = !!sending || !el.Send.hidden;
-    el.LiveShortcut.hidden = !el.VoiceCall.hidden;
-    el.LiveShortcut.disabled = el.VoiceCall.disabled;
-    el.LiveShortcut.title = el.VoiceCall.title;
-    el.Prompt.placeholder = t(sending ? "nextDraft" : "placeholder");
-    const source = sourceForTurn(), web = source === "web", notion = fromNotion(source);
-    el.Notion.disabled = el.NotionChip.disabled = blocked || dirty;
-    el.Notion.setAttribute("aria-pressed", String(notion));
-    el.NotionChip.hidden = !notion;
-    el.NotionChip.setAttribute("aria-label", t("stopNotion"));
-    el.Web.disabled = blocked || dirty;
-    el.Web.setAttribute("aria-pressed", String(web));
-    el.WebChip.hidden = !web;
-    el.WebChip.disabled = el.Web.disabled;
-    el.WebChip.setAttribute("aria-label", t("stopWeb"));
-    el.WebHint.hidden = !web && !notion;
-    el.WebHint.textContent = t(notion ? "notionScope" : files.length ? "ai_web_files" : "webScope");
-    el.ToolInfo.textContent = !web && current?.imageTool ? t("autoScope") : "";
-    const pictures = files.filter(f => f.mime.startsWith("image/")).length;
-    el.FileHint.textContent = pictures
-      ? pictures + " " + t(pictures === 1 ? "imageReady" : "imagesReady") + " · " + t("readImages")
-      : t("fileHint");
-    el.Send.disabled = locked || !current || !!queued || recoveries.has(current?.id) || (!!sending && !inFlight)
-      || dirty || (web && !!files.length) || !(el.Prompt.value.trim() || files.length);
-    el.Send.title = t(sending ? "queueNext" : web ? "searchSend" : "send");
-    el.Send.setAttribute("aria-label", el.Send.title);
     el.Title.textContent = current ? chatTitle(current) : t("chat");
     el.Active.textContent = current ? [current.model, t(current.effort || "auto"), current.limit.toLocaleString(chinese() ? "zh-CN" : "en-US") + " " + t("tokens"),
       t("total") + " " + costSummary(current)].join(" · ") : t(connected ? "loading" : "disconnected");
     el.Guide.textContent = connected ? "" : t("steps");
     el.Empty.hidden = el.Log.childElementCount > 0;
-    el.Draft.textContent = !current || error || !(el.Prompt.value || files.length) ? "" : t(unflushed() ? "savingDraft" : "savedDraft");
-    const kept = error && current?.error === notice && !current.busy &&
+    renderPrompt(state);
+  }
+  // Typing changes source detection, image count and send readiness, but
+  // does not require refreshing account, archive or model controls.
+  function renderPrompt({connected, dirty, locked, sending, applying, blocked, inFlight}) {
+    el.Send.hidden = !!queued || (!el.Prompt.value.trim() && !files.length);
+    el.Prompt.placeholder = t(sending ? "nextDraft" : "placeholder");
+    const source = sourceForTurn(), web = source === "web", notion = fromNotion(source);
+    const quantity = imageQuantity(source);
+    el.BatchBar.hidden = quantity < 2 || !!voice?.active;
+    el.SingleImage.disabled = locked || dirty || !!queued || web;
+    el.BatchLabel.textContent = chinese() ? "生成 " + Math.min(quantity, 6) + " 张" : "Generate " + Math.min(quantity, 6) + " images";
+    el.BatchCost.textContent = t(quantity > 6 ? "batchLimit" : "batchCost");
+    el.NotionChip.disabled = el.WebChip.disabled = blocked || dirty;
+    el.NotionChip.hidden = !notion;
+    el.WebChip.hidden = !web;
+    for (const [button, key] of [[el.NotionChip, "stopNotion"], [el.WebChip, "stopWeb"]]) {
+      button.title = t(key);
+      button.setAttribute("aria-label", button.title);
+    }
+    el.WebHint.hidden = !web || !files.length;
+    el.WebHint.textContent = el.WebHint.hidden ? "" : t("ai_web_files");
+    el.Send.disabled = (!applying && (locked || dirty)) || !current || !!queued || recoveries.has(current?.id) || (!!sending && !inFlight)
+      || (web && !!files.length) || !(el.Prompt.value.trim() || files.length);
+    el.Send.title = t(sending ? "queueNext" : web ? "searchSend" : "send") + (quantity > 1 ? " · " + el.BatchLabel.textContent : "");
+    el.Send.setAttribute("aria-label", el.Send.title);
+    const partial = error && current?.error === notice && !current.busy && current.partialBatch;
+    const kept = !partial && error && current?.error === notice && !current.busy &&
       ["ai_timeout", "ai_connect_timeout", "ai_read_timeout", "ai_request_timeout", "ai_gateway_timeout", "ai_stream_interrupted"].includes(notice);
     el.TimeoutUsage.hidden = !kept || notice === "ai_connect_timeout";
     el.Reload.hidden = kept || !error || !connected;
     el.Reload.textContent = t(notice === "draftFailed" ? "saveAgain" : "reload");
     el.Notice.classList.toggle("is-error", error);
-    el.Notice.textContent = notice ? t(notice) : dirty && connected ? t("pending") : "";
+    el.Notice.textContent = notice ? t(notice) : dirty && connected && !applying ? t("pending") : "";
+    if (partial && notice !== "ai_batch_no_image") el.Notice.append(" " + t("batchHalted"));
     if (kept) el.Notice.append(" " + t("keptMessage"));
     if (notice === "chat_file_type" && rejectedNames) el.Notice.append(" " + t("fileError") + " · " + rejectedNames);
     if (batch && notice === "attaching") el.Notice.textContent = t("uploadCount") + " " + (batch.index + 1) + " / " + batch.queue.length;
@@ -1076,20 +1071,23 @@
       field.placeholder = t(name); field.setAttribute("aria-label", t(name));
     }
     showModels(el.Model.value);
-    el.Templates.setAttribute("aria-label", t("template"));
     el.ChatName.setAttribute("aria-label", t("nameChat"));
     el.ChatName.placeholder = t("nameChat");
+    el.ChatActions.title = t("chatActions");
+    el.ChatActions.setAttribute("aria-label", t("chatActions"));
     renderChats();
     renderArchive();
     renderUsage();
     render();
   }
   function resetForm() {
+    modelFailed = false;
+    allLimits = false;
     el.Key.value = el.Search.value = "";
     el.Credentials.open = !config?.connected;
     loaded = false;
     ids = [...new Set([options().model, config.model].filter(Boolean))];
-    el.Effort.value = options().effort;
+    el.QuickEffort.value = options().effort;
     showModels(options().model, options().limit);
   }
   function clearChat() {
@@ -1105,13 +1103,13 @@
     node.textContent = t(name);
     return node;
   }
-  function picture(blob, alt) {
+  function picture(blob, alt, batch) {
     const box = document.createElement("div"), img = new Image();
     box.className = "ai-picture";
     if (alt) img.alt = alt;
     else localized(img, () => { img.alt = t("artwork"); });
     img.src = URL.createObjectURL(blob);
-    const filename = "console-" + Date.now() + ".png";
+    const filename = "console-" + Date.now() + (batch ? "-" + batch.index + "-of-" + batch.total : "") + ".png";
     function controls() {
       const row = document.createElement("div"), copy = label("button", "copyImage"), save = label("a", "savePng");
       const status = document.createElement("span");
@@ -1308,6 +1306,12 @@
       const { input_tokens: input, output_tokens: output } = result.usage;
       if (result.localRepo) message(meta, result.github ? "githubSource" : "repoSource");
       else meta.textContent = [result.model, result.imageModel].filter(Boolean).join(" · ");
+      if (result.batch) {
+        const badge = document.createElement("span");
+        badge.className = "ai-batch-index";
+        badge.append(label("span", "batchImage"), " " + result.batch.index + " / " + result.batch.total);
+        meta.prepend(badge, " ");
+      }
       if (result.interrupted) meta.append(" · ", label("span", "interrupted"));
       if (result.outputCapped) meta.append(" · ", label("span", "outputCapped"));
       if (result.searched) meta.append(" · ", label("span", "searched"));
@@ -1352,7 +1356,40 @@
     }
     target.append(item);
   }
-  // A hint only. A guess must never initiate a billable image request.
+  // Match instructions to produce multiple outputs, never count uploaded
+  // references, objects in one picture, or a number in the chat history.
+  function requestedImages(text) {
+    if (!text || text.length > 1800) return 1;
+    // An automatic batch incurs multiple charges. Count only explicit drawing
+    // instructions, not questions about this feature or descriptions of inputs.
+    const prompt = text.normalize("NFKC").replace(/\s+/g, " ").trim();
+    const skip = /(?:不要|不用|不需要|别|別|暂时不|先不)\s*(?:再|给我|給我|继续)?\s*(?:画|畫|生[成图圖]|出[图圖]|做|制作|多[张張])|不能|不支持|没法|无法|翻[译譯]|提示[词詞]|代[码碼]|[矢向]量|只[要画畫需]一[张張]|拼[成在]|合[成并]一[张張]|[放在到]一[张張][图圖]里/;
+    if (skip.test(prompt) || /\b(?:do not|don['’]t|never|instead of|rather than|only one|prompts?|translate|code|svg|collage|contact sheet)\b/i.test(prompt)) return 1;
+    for (const part of prompt.split(/(?<=[。.!?！,，;；])/)) {
+      const clause = part.trim();
+      if (/[?吗嗎]|[行好]不[行好]|可以[吧嘛]/.test(clause)) continue;
+      const zh = clause.match(/^(?:请|請|帮我|幫我|麻烦|给我|給我|我想让你|我希望你|我想请你|你|当然|當然|可以|我们|也|再|先|接着|继续|依次|分别|分別|连续|一次性?|同时|直接|试着|用参考图|用这[张張幅][图圖]|用附件|按参考图|\s){0,12}(画|畫|绘制|繪製|生成|制作|製作|创作|創作|出图|出圖|做)(?:出|上|个|給我|给我|一下|一共|另外|不同风格的|不同風格的|\s){0,6}(\d{1,3}|[一二两兩三四五六七八九十多几幾])\s*[张張幅](.*)$/);
+      if (zh) {
+        if (/^\s*(?:参考|參考|原图|原圖|表|清单|清單|数据表|图表说明|卡片文案)|多少[钱錢]|的[话話]|多久|怎么|如何|收费|要[花几幾]|的意思|行吗|不行|太多/.test(zh[3])) return 1;
+        if (!/[画畫绘繪图圖]/.test(zh[1]) && /[\p{L}\p{N}]/u.test(zh[3]) && !/[图圖画畫照像稿帧幀]|壁纸|壁紙|海报|海報|封面|风格|風格|界面/.test(zh[3])) return 1;
+        return Number(zh[2]) || ({二:2,两:2,兩:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10,多:3,几:3,幾:3})[zh[2]] || 1;
+      }
+      const en = clause.match(/^(?:please\s+)?(?:draw|paint|generate|create|render|make)\s+(?:me\s+)?(?:another\s+)?(\d{1,3}|two|three|four|five|six|seven|eight|nine|ten|several|multiple|a few)\s+(?:(?:separate|different|more|distinct|unique|individual|new|alternative|independent)\s+){0,3}(?:images|pictures|photos|illustrations|posters|wallpapers|portraits|avatars|icons|renders|mockups|logos)\b/i);
+      if (en) return Number(en[1]) || ({two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,several:3,multiple:3,"a few":3})[en[1].toLowerCase()] || 1;
+    }
+    return 1;
+  }
+  function imageQuantity(source) {
+    if (!current?.imageTool || source === "web") return 1;
+    return singleImage ? 1 : requestedImages(el.Prompt.value);
+  }
+  function batchProgress({ total, done }) {
+    return t("batchDrawing") + " " + Math.min(done + 1, total) + " / " + total + "…";
+  }
+  el.SingleImage.onclick = () => {
+    singleImage = true; render(); el.Prompt.focus({ preventScroll: true });
+  };
+  // This separate capability hint never initiates a request.
   function looksLikeImage(prompt) {
     if (/\b(?:svg|html|xml)\b|代码|代碼|矢量|向量圖/i.test(prompt)) return false;
     return /^(?:(?:请|請|麻烦|幫我|帮我|给我|給我|你|能不能|可以|用\s*GPT\s*Image)\s*)*(?:画|畫|绘制|繪製|生图|生圖|(?:生成|制作|做|创作|创建).{0,36}(?:图|圖|画|畫|照片|海报|海報|壁纸|壁紙))/i.test(prompt)
@@ -1446,6 +1483,7 @@
   }
   async function flushDraft() {
     clearTimeout(draftTimer);
+    if (modelTask) await modelTask;
     if (draftTask) await draftTask;
     if (!unflushed() || busy === "prepare" || busy === "refresh") return;
     if (notice === "chat_changed" || notice === "ai_changed") throw new Error(notice);
@@ -1464,11 +1502,16 @@
     finally { draftTask = null; render(); }
   }
   const saveDraft = () => flushDraft().catch(e => report(e, "draftFailed"));
-  function onInput() {
+  function onInput(promptOnly = false) {
+    if (!el.Prompt.value.trim() && !queued) {
+      singleImage = false;
+      sourceChoice = null;
+    }
     if (!["chat_changed", "ai_changed"].includes(notice)) { notice = ""; error = false; }
     clearTimeout(draftTimer);
     draftTimer = setTimeout(saveDraft, 300);
-    render();
+    if (promptOnly) renderPrompt(renderState());
+    else render();
   }
   function insertPrompt(text) {
     if (el.Prompt.disabled || el.Prompt.readOnly) return;
@@ -1515,6 +1558,7 @@
     for (const item of node.querySelectorAll(".ai-file-preview")) previews.unobserve(item);
   }
   async function fileBlob(id, file) {
+    if (file.local instanceof File) return file.local;
     const result = await chatPost("file", { id, file: file.id });
     return new Blob([bytesOf(result.data)], { type: file.mime });
   }
@@ -1581,7 +1625,13 @@
           remove.title = t("detach");
           remove.setAttribute("aria-label", t("detach") + " " + file.name);
         });
-        remove.onclick = () => changeFiles([], file.id);
+        remove.onclick = () => {
+          if (file.local instanceof File) {
+            if (!voice.inCall) return;
+            callImages = callImages.filter(item => item !== file);
+            renderFiles(files);
+          } else changeFiles([], file.id);
+        };
         chip.append(remove);
       }
       group.append(chip);
@@ -1591,20 +1641,39 @@
   function renderFiles(items) {
     revoke(el.Files);
     files = items;
-    el.Files.replaceChildren(...(files.length ? [chips(files, true)] : []));
+    const visible = [...files, ...callImages];
+    el.Files.replaceChildren(...(visible.length ? [chips(visible, true)] : []));
   }
-  let batch = null;
+  let batch = null, fileTask = null, uploadFailed = false, callImages = [];
+  function canAttach() {
+    if (voice?.active && !voice.recording) return voice.inCall;
+    return !el.More.disabled || !!batch;
+  }
   function attachFiles(incoming) {
     const list = Array.from(incoming);
-    if (!list.length || (el.Attach.disabled && !batch)) return;
+    if (!list.length || !canAttach()) return;
     rejectedNames = "";
+    if (voice?.active && list.some(file => !file.size || !/^image\/(jpeg|png|webp|gif)$/.test(file.type))) {
+      uploadFailed = true;
+      return report(new Error("voiceImageOnly"));
+    }
     // Files already accepted by the server are rendered once at the end. Include
     // all queued files in the budget, including the current in-flight upload.
-    const combined = [...files, ...(batch?.queue || []), ...list];
+    const combined = [...files, ...callImages, ...(batch?.queue || []), ...list];
     const size = combined.reduce((sum, file) => sum + file.size, 0);
     if (combined.length > 8 || size > 20 * 1048576 || list.some(f => f.size > 12 * 1048576)) {
       if (batch) { batch.overLimit = true; return; }
+      uploadFailed = true;
       return report(new Error("chat_file_limit"));
+    }
+    if (voice?.inCall) {
+      // A live turn can save itself at any time. Keep its draft images out
+      // of that transaction and attach them only after the final voice turn.
+      callImages.push(...list.map(local => ({local, name: local.name, mime: local.type, size: local.size})));
+      renderFiles(files);
+      if (notice === "chat_file_limit" || notice === "voiceImageOnly") { notice = ""; error = false; }
+      render();
+      return;
     }
     if (batch) {
       batch.queue.push(...list);
@@ -1613,8 +1682,12 @@
     }
     return changeFiles(list);
   }
-  async function changeFiles(list, remove) {
-    if (el.Attach.disabled) return;
+  function changeFiles(list, remove) {
+    if (el.More.disabled) return;
+    fileTask = persistFiles(list, remove);
+    return fileTask;
+  }
+  async function persistFiles(list, remove) {
     if (!remove) batch = { queue: list, index: 0 };
     busy = "files"; notice = "attaching"; error = false; render();
     const rejected = [];
@@ -1638,10 +1711,12 @@
       error = !!notice;
     } catch (e) { report(e); }
     finally {
-      batch = null;
+      batch = fileTask = null;
+      uploadFailed = error;
       if (accepted) renderFiles(accepted);
       rejectedNames = rejected.join(", ");
-      busy = ""; render(); el.Prompt.focus({ preventScroll: true });
+      busy = ""; render();
+      if (!voice?.active) el.Prompt.focus({ preventScroll: true });
     }
   }
 
@@ -1651,13 +1726,17 @@
     user.append(paragraph(turn.prompt));
     append("user", user, null, turn.prompt, target);
   }
-  function drawOutgoing(turn, status) {
-    drawPrompt(turn);
+  function drawOutgoing(turn, status, batch = turn.batch) {
+    if (!batch?.done) drawPrompt(turn);
     const line = document.createElement("div");
     line.requestBase = turn.base ?? current.activeBase;
+    line.batchDone = batch?.done || 0;
     line.className = status === "unanswered" ? "ai-unanswered" : "ai-thinking";
     line.setAttribute("role", "status");
-    line.append(label("span", status));
+    const text = document.createElement("span");
+    if (batch) localized(text, () => { text.textContent = batchProgress(batch); });
+    else message(text, status);
+    line.append(text);
     el.Log.append(line);
     el.Empty.hidden = true;
     el.Body.scrollTop = el.Body.scrollHeight;
@@ -1700,8 +1779,8 @@
     return link.href;
   }
   function drawTurn(turn, target = el.Log, keepPrompt = false) {
-    if (!keepPrompt) drawPrompt(turn, target);
     const result = turn.reply, id = current.id;
+    if (!keepPrompt && !(result.batch?.index > 1)) drawPrompt(turn, target);
     if (result.stopped) {
       append("assistant", label("p", "stopped"), result, "", target);
       return;
@@ -1716,7 +1795,7 @@
       lazy(holder, async () => {
         const data = result.png || (await chatPost("png", { id, seq: turn.seq })).png;
         if (!holder.isConnected) return;
-        const box = picture(new Blob([bytesOf(data)], { type: "image/png" }), turn.prompt);
+        const box = picture(new Blob([bytesOf(data)], { type: "image/png" }), turn.prompt, result.batch);
         const img = box.querySelector("img");
         try { await img.decode(); }
         catch (e) { revoke(box); throw e; }
@@ -1724,7 +1803,8 @@
         const follow = atBottom();
         holder.replaceChildren(box);
         holder.classList.remove("ai-picture-space");
-        if (follow && holder.closest("article") === el.Log.lastChild) el.Body.scrollTop = el.Body.scrollHeight;
+        const next = holder.closest("article").nextElementSibling;
+        if (follow && (!next || next.classList.contains("ai-thinking"))) el.Body.scrollTop = el.Body.scrollHeight;
       });
     } else {
       const body = result.searched ? webReply(result) : formatReply(result.text);
@@ -1747,10 +1827,15 @@
   }
   function scheduleRead() {
     clearTimeout(refreshTimer);
-    if (!current || pending.has(current.id) || (!current.busy && !el.Log.querySelector(".ai-thinking"))) return;
+    if (!current || (pending.has(current.id) && !pending.get(current.id).batch) ||
+        (!current.busy && !el.Log.querySelector(".ai-thinking"))) return;
     const id = current.id, base = activeBase();
+    const line = el.Log.querySelector(".ai-thinking");
+    const batch = pending.get(id)?.batch || current.batch;
+    const stale = () => root.hidden || document.hidden || current?.id !== id ||
+      activeBase() !== base || (line && !line.isConnected);
     refreshTimer = setTimeout(async () => {
-      if (current?.id !== id) return;
+      if (current?.id !== id || root.hidden || document.hidden) return;
       if (unavailable() || changed() || draftTask) return scheduleRead();
       // After reload or switching back, the sending page may be gone. A
       // progress check must never reload images, change focus or scroll.
@@ -1758,20 +1843,38 @@
         let state;
         try { state = await chatPost("progress", { id }); }
         catch (e) {
-          if (current?.id === id && activeBase() === base && !unavailable()) {
+          if (pending.get(id)?.batch && !stale()) return scheduleRead();
+          if (!stale() && !unavailable()) {
             queued = null; report(e, "uncertain");
           }
+          if (!stale()) scheduleRead();
           return;
         }
-        if (current?.id !== id || pending.has(id)) return;
-        if (state.activeBase === base || activeBase() !== base || unavailable() || draftTask) return scheduleRead();
+        if (stale()) return;
+        if (unavailable() || draftTask) return scheduleRead();
+        if (state.activeBase === base && state.batch?.done > (line?.batchDone || 0)) {
+          // A new PNG is durable. Reuse previous image nodes and do not
+          // replace the text being typed while the next task is running.
+          let view;
+          try { view = await chatPost("read", { id }); }
+          catch { if (!stale()) scheduleRead(); return; }
+          if (stale()) return;
+          if (unavailable() || draftTask || view.current.activeBase !== base ||
+              view.current.version < current.version) return scheduleRead();
+          if (pending.has(id)) pending.get(id).batch = view.current.batch;
+          show(view, true, true);
+          void loadBalance();
+          return;
+        }
+        if (state.activeBase === base || pending.has(id)) return scheduleRead();
       }
       await refreshReply(id);
-    }, 2400);
+    }, batch ? 1200 : 2400);
   }
   function show(view, preserveInput = false, refresh = false) {
     const same = refresh && view?.current.id === current?.id &&
       (!newestSeq || view.turns.some(turn => turn.seq === newestSeq));
+    const keepOptions = same && ["model", "limit", "effort"].every(key => current[key] === view.current[key]);
     const follow = !same || atBottom(), top = el.Body.scrollTop;
     const line = same && el.Log.querySelector(".ai-thinking");
     const additions = same ? view.turns.filter(turn => turn.seq > newestSeq) : view?.turns || [];
@@ -1779,9 +1882,10 @@
     if (!same) {
       clearChat();
       sourceChoice = null;
+      singleImage = false;
       queued = null;
     } else if (line) {
-      if (!keepPrompt) {
+      if (!keepPrompt && !line.batchDone && line.previousElementSibling?.classList.contains("user")) {
         const user = line.previousElementSibling;
         revoke(user); user.remove();
       }
@@ -1789,6 +1893,9 @@
     }
     newestSeq = view?.turns.at(-1)?.seq || 0;
     current = view?.current;
+    const lastTurn = view?.turns.at(-1);
+    if (current?.error && lastTurn?.image && lastTurn.reply.batch?.index < lastTurn.reply.batch?.total &&
+        (line?.requestBase === lastTurn.base || (!line && !view.outgoing && !view.draft))) current.partialBatch = true;
     lastProject = Array.isArray(view?.turns.at(-1)?.reply?.notionProject);
     recent = (view?.turns || []).filter(turn => !turn.reply.localRepo && !turn.reply.interrupted).slice(-6);
     chats = view?.chats || [];
@@ -1798,7 +1905,8 @@
     const active = current?.busy || (outgoing && current.version <= outgoing.base);
     savedDraft = active && !current.busy ? "" : view?.draft || "";
     if (!preserveInput && el.Prompt.value !== savedDraft) el.Prompt.value = savedDraft;
-    renderFiles(active ? [] : view?.files || []);
+    const nextFiles = active ? [] : view?.files || [];
+    if (!same || files.length !== nextFiles.length || files.some((file, i) => file.id !== nextFiles[i].id)) renderFiles(nextFiles);
     if (!same) {
       olderThan = view?.turns[0]?.seq;
       el.Older.hidden = !view?.older;
@@ -1807,13 +1915,13 @@
     const recovery = recoveries.get(current?.id);
     if (recovery) drawTurn(recovery);
     else if (active) drawOutgoing(outgoing || { prompt: view.outgoing || view.draft, files: view.files },
-      waitLabel(waiting()));
+      waitLabel(waiting()), current.batch || outgoing?.batch);
     else if (view?.outgoing) drawOutgoing({ prompt: view.outgoing, files: [] }, "unanswered");
     notice = recovery ? "unsaved" : current?.error || "";
     if (notice && !Object.hasOwn(copy, notice)) notice = "uncertain";
     error = !!notice;
     renderChats();
-    resetForm();
+    if (!keepOptions) resetForm();
     render();
     el.Body.scrollTop = follow ? el.Body.scrollHeight : top;
     scheduleRead();
@@ -1859,12 +1967,13 @@
     } finally {
       busy = ""; render();
       if (next && !error && next.id === current?.id && next.text === el.Prompt.value && !waiting() &&
-          !el.Send.disabled && sourceForTurn() === next.source) void send();
+          !el.Send.disabled && sourceForTurn() === next.source && imageQuantity(next.source) === next.quantity) void send();
       else if (unflushed() && !["chat_changed", "ai_changed", "uncertain"].includes(notice)) void saveDraft();
     }
   }
   function restoreRequest(request) {
     const line = el.Log.querySelector(".ai-thinking");
+    if (line?.batchDone) { line.remove(); return; }
     if (line) {
       if (!el.Prompt.value) {
         const user = line.previousElementSibling;
@@ -1880,6 +1989,7 @@
     renderChats();
   }
   async function navigate(action, extra = {}, discard = false) {
+    if (modelTask && !await modelTask) return;
     if (unavailable()) return;
     if (!discard && changed()) { el.Settings.open = true; return report(new Error("pending")); }
     if (!discard && recoveries.has(current?.id) && !await ask("unsaved")) return;
@@ -1907,13 +2017,18 @@
 
   async function send() {
     if (el.Send.disabled) return;
+    if (modelTask) {
+      const id = current.id, text = el.Prompt.value;
+      if (!await modelTask || el.Send.disabled || id !== current?.id || text !== el.Prompt.value) return;
+    }
     const prompt = el.Prompt.value.trim() || t("describe");
-    const kind = sourceForTurn() || (current.imageTool ? "auto" : "send");
+    const source = sourceForTurn(), quantity = imageQuantity(source);
+    const kind = source || (current.imageTool ? "auto" : "send");
     if (kind !== "web" && !current.imageTool && looksLikeImage(prompt)) return report(new Error("ai_tool_unsupported"));
     if (waiting()) {
       // Queue only by explicit action. The text is persisted as a normal
       // draft; leaving the thread or restarting cannot send it later.
-      queued = { id: current.id, base: activeBase(), text: el.Prompt.value, source: sourceForTurn() };
+      queued = { id: current.id, base: activeBase(), text: el.Prompt.value, source, quantity };
       render();
       return;
     }
@@ -1921,7 +2036,9 @@
     // an already-running draft write needs to finish before we can dispatch.
     clearTimeout(draftTimer);
     const id = current.id, request = { kind, prompt, original: el.Prompt.value, files, base: current.version };
+    if (quantity > 1) request.batch = { total: Math.min(6, quantity), done: 0 };
     pending.set(id, request);
+    singleImage = false;
     sourceChoice = null;
     el.Prompt.value = ""; renderFiles([]);
     busy = "prepare"; error = false; notice = "";
@@ -1934,12 +2051,15 @@
     request.base = current.version;
     status.parentElement.requestBase = request.base;
     savedDraft = ""; busy = "";
-    message(status, waitLabel(kind));
+    if (!request.batch) message(status, waitLabel(kind));
+    else scheduleRead();
     render();
     if (!document.hidden && !root.hidden) el.Prompt.focus({ preventScroll: true });
     let problem, result;
     try {
-      result = await chatPost("send", { ...identity(), kind, prompt });
+      const payload = { ...identity(), kind, prompt };
+      result = request.batch ? await chatPost("batch", { ...payload, count: request.batch.total })
+        : await chatPost("send", payload);
     } catch (e) { problem = e; }
     if (pending.get(id) !== request) return; // Already stopped, possibly followed by another send.
     pending.delete(id);
@@ -1996,22 +2116,53 @@
     void loadBalance();
     el.Prompt.focus({ preventScroll: true });
   };
+  // Drafts and model changes share the chat's revision. Serialize writes and
+  // read the latest selection again after each response, including reversals.
+  function applyModel() {
+    if (modelTask) { render(); return modelTask; }
+    if (unavailable() || waiting() || !current || !config.connected || el.Key.value || !el.Model.value) {
+      render(); return;
+    }
+    modelFailed = false;
+    notice = ""; error = false;
+    if (!changed()) { render(); return; }
+    const id = current.id;
+    busy = "options";
+    modelTask = (async () => {
+      try {
+        await draftTask;
+        while (changed()) {
+          if (id !== current?.id || !el.Model.value || el.Key.value) throw new Error("chat_changed");
+          const row = await chatPost("model", {
+            ...identity(), model: el.Model.value, effort: el.QuickEffort.value, limit: Number(el.Limit.value)
+          }, true);
+          if (row.id !== id || current?.id !== id) throw new Error("chat_changed");
+          updateRow(row);
+        }
+        return true;
+      } catch (e) {
+        modelFailed = true;
+        report(e, "optionsFailed");
+        return false;
+      } finally {
+        modelTask = null; busy = ""; render();
+      }
+    })();
+    render();
+    return modelTask;
+  }
   async function request(action) {
     if (busy || (!config && action !== "status")) return;
     const payload = action === "status" ? {} : { revision: config.revision };
     if (action === "catalog" || action === "save") payload.key = el.Key.value.trim();
     if (action === "save") {
       if (payload.key && config.connected && !await ask("resetKey")) return;
-      Object.assign(payload, { model: el.Model.value, limit: Number(el.Limit.value), effort: el.Effort.value });
+      Object.assign(payload, { model: el.Model.value, limit: Number(el.Limit.value), effort: el.QuickEffort.value });
     }
     busy = action; error = false; notice = action === "save" ? "saving" : ""; render();
     try {
       if (action !== "status") await flushDraft();
-      if (action === "save" && current && !payload.key) {
-        const { model, effort, limit } = payload;
-        updateRow(await chatPost("model", { ...identity(), model, effort, limit }));
-        el.Settings.open = false; notice = "done";
-      } else if (action === "catalog") {
+      if (action === "catalog") {
         const result = await post(action, payload);
         ids = result.models; loaded = true;
         el.Search.value = ""; showModels(el.Model.value || options().model); notice = "found";
@@ -2026,27 +2177,27 @@
     finally {
       if (action === "save" || action === "forget") void loadBalance();
       busy = ""; render();
+      scheduleSharedThreads();
     }
   }
   el.Key.oninput = () => {
+    modelFailed = false;
     loaded = false; ids = !el.Key.value && options().model ? [options().model] : [];
     el.Search.value = ""; showModels(options().model); notice = ""; error = false; render();
   };
   el.Filter.oninput = renderChats;
   el.Search.oninput = () => { showModels(el.Model.value); render(); };
-  for (const node of [el.Model, el.Effort, el.Limit]) node.onchange = () => { updateModelOptions(); notice = ""; error = false; render(); };
+  el.LimitToggle.onclick = () => { allLimits = !allLimits; updateModelOptions(); };
+  for (const node of [el.Model, el.Limit]) node.onchange = () => {
+    updateModelOptions();
+    void applyModel();
+  };
   el.Fetch.onclick = () => request("catalog");
-  el.Save.onclick = () => request("save");
-  el.QuickEffort.onchange = async () => {
-    const effort = el.QuickEffort.value;
-    if (el.QuickEffort.disabled || effort === current?.effort) return;
-    busy = "effort"; render();
-    try {
-      await flushDraft();
-      updateRow(await chatPost("model", { ...identity(), model: current.model, limit: current.limit, effort }));
-      el.Effort.value = current.effort;
-    } catch (e) { report(e); }
-    finally { busy = ""; render(); el.Prompt.focus({ preventScroll: true }); }
+  el.Save.onclick = () => current && !el.Key.value.trim() ? applyModel() : request("save");
+  el.QuickEffort.onchange = () => {
+    if (el.QuickEffort.disabled) return;
+    void applyModel();
+    el.Prompt.focus({ preventScroll: true });
   };
   el.Forget.onclick = async () => { if (await ask("confirm", "forget")) request("forget"); };
   el.Retry.onclick = () => request("status");
@@ -2059,14 +2210,8 @@
     if (notice === "ai_changed" || !current) request("status");
     else navigate("open", { id: notice === "chat_changed" ? "" : current.id }, true);
   };
-  el.Delete.onclick = () => removeChat(current);
-  el.Rename.onclick = async () => {
-    const id = current.id, title = await ask("nameChat", "rename", current.title || current.preview || "");
-    if (title && id === current?.id) navigate("rename", { title });
-  };
   el.Send.onclick = send;
-  el.LiveShortcut.onclick = () => { closeTools(); el.VoiceCall.click(); };
-  el.Prompt.oninput = onInput;
+  el.Prompt.oninput = () => onInput(true);
   let composing = false;
   el.Prompt.addEventListener("compositionstart", () => { composing = true; });
   el.Prompt.addEventListener("compositionend", () => { composing = false; });
@@ -2077,23 +2222,25 @@
     event.preventDefault();
     if (!event.repeat && !el.Send.disabled) el.Send.click();
   };
-  el.Templates.onchange = () => {
-    closeTools();
-    if (el.Templates.value) insertPrompt(t(el.Templates.value + "Prompt"));
-    el.Templates.value = "";
-  };
-  el.Attach.onclick = () => { closeTools(); el.Picker.click(); };
+  function chooseFiles(imagesOnly) {
+    if (!canAttach()) return;
+    el.Picker.accept = imagesOnly ? "image/png,image/jpeg,image/webp,image/gif" : "";
+    el.Picker.click();
+  }
+  el.More.onclick = () => chooseFiles(false);
+  el.VoiceAttach.onclick = () => chooseFiles(true);
   el.Picker.onchange = () => { attachFiles(el.Picker.files); el.Picker.value = ""; };
   document.addEventListener("paste", event => {
-    if (root.hidden || (!root.contains(event.target) && !(batch && event.target === document.body)) ||
-        event.target.closest("input") || !event.clipboardData?.files.length || (el.Attach.disabled && !batch)) return;
+    if (root.hidden || event.defaultPrevented || (!root.contains(event.target) &&
+        !(event.target === document.body && (batch || voice?.active))) ||
+        event.target.closest("input, dialog, [contenteditable]") || !event.clipboardData?.files.length || !canAttach()) return;
     event.preventDefault();
     attachFiles(event.clipboardData.files);
   });
   for (const type of ["dragenter", "dragover", "drop"]) root.addEventListener(type, event => {
     if (!event.dataTransfer.types.includes("Files")) return;
     event.preventDefault(); event.stopPropagation();
-    const blocked = el.Attach.disabled && !batch;
+    const blocked = !canAttach();
     el.Drop.hidden = type === "drop" || blocked;
     if (type === "drop") attachFiles(event.dataTransfer.files);
     else event.dataTransfer.dropEffect = blocked ? "none" : "copy";
@@ -2106,11 +2253,20 @@
     root, el, chinese, render, flushDraft, saveDraft, onInput, loadBalance,
     begin: () => {
       const id = current.id, revision = config.revision;
+      uploadFailed = false;
       const valid = () => current?.id === id && revision === config?.revision;
       return {
         history: recent.map(turn => [turn.prompt.slice(0, 2000), (turn.reply.text || "").slice(0, 3000)]),
         images: true,
         valid,
+        async finishAttachments() {
+          if (fileTask) await fileTask;
+          if (!callImages.length) return;
+          const queued = callImages.map(item => item.local);
+          callImages = [];
+          renderFiles(files);
+          if (valid()) await persistFiles(queued);
+        },
         submit: () => {
           if (!valid() || root.hidden || el.Send.disabled) return false;
           void send();
@@ -2130,23 +2286,65 @@
     },
     errorText: key => Object.hasOwn(copy, key) ? t(key) : ""
   });
-  // A paired phone may have added a thread or replied while this view was away.
-  let checkingThreads = false;
+  // Only the visible chat page checks the shared index. A running reply has
+  // its own progress reader and never needs a parallel history refresh.
+  let checkingThreads = false, sharedTimer, sharedEpoch = 0, pageClosed = false;
+  const sharedVisible = () => started && !pageClosed && !root.hidden && !document.hidden;
+  function scheduleSharedThreads() {
+    clearTimeout(sharedTimer);
+    if (sharedVisible() && current && !checkingThreads) sharedTimer = setTimeout(refreshSharedThreads, 5000);
+  }
   async function refreshSharedThreads() {
-    const idle = () => !root.hidden && !document.hidden && current && !waiting() &&
-      !window.ConsoleAI.hasDraft() && !draftTask && !queued && !el.Question.open;
-    if (checkingThreads || !idle()) return;
-    const {id, version} = current;
+    if (checkingThreads) return;
+    clearTimeout(sharedTimer);
+    const chat = current, epoch = sharedEpoch;
+    const idle = () => sharedVisible() && epoch === sharedEpoch && chat && chat === current && !waiting() &&
+      !window.ConsoleAI.hasDraft() && !voice?.active && !composing && !draftTask && !queued && !fileTask &&
+      !batch && !knowledgeLoading && !["ai_changed", "chat_changed"].includes(notice) &&
+      !el.ThreadMenu.matches(":popover-open");
+    if (!idle()) return scheduleSharedThreads();
     checkingThreads = true;
     try {
-      const view = await chatPost("read", {id});
-      if (!idle() || current.id !== id || current.version !== version) return;
-      if (view.current.version > version) show(view, false, true);
-      else { chats = view.chats; renderChats(); }
+      const {chats: index} = await chatPost("index");
+      if (!idle()) return;
+      const row = index.find(item => item.id === chat.id);
+      if (!row || row.version <= chat.version) {
+        if (JSON.stringify(index) !== JSON.stringify(chats)) { chats = index; renderChats(); }
+        return;
+      }
+      const id = chat.id, view = await chatPost("read", {id});
+      if (!idle() || view.current.id !== id || view.current.version < row.version) return;
+      // Don't discard a local draft for a newer revision from another window.
+      if (savedDraft && savedDraft !== view.draft) return report(new Error("chat_changed"));
+      // On return after many phone messages, fetch only the missing pages.
+      // The overlap lets show() append without revoking previously decoded PNGs.
+      while (newestSeq && view.older && view.turns[0]?.seq > newestSeq) {
+        const before = view.turns[0].seq;
+        const page = await chatPost("older", { id, before });
+        if (!idle() || !page.turns.length || page.turns[0].seq >= before) return;
+        view.turns.unshift(...page.turns);
+        view.older = page.older;
+      }
+      show(view, false, true);
+      if (chat.spentNano !== current.spentNano || chat.unpriced !== current.unpriced) void loadBalance();
     } catch { /* A failed refresh cannot replace an open draft. */ }
-    finally { checkingThreads = false; }
+    finally { checkingThreads = false; scheduleSharedThreads(); }
   }
-  window.addEventListener("focus", () => { if (started) void refreshSharedThreads(); });
+  function syncVisibility() {
+    if (!sharedVisible()) {
+      sharedEpoch++;
+      clearTimeout(sharedTimer);
+      clearTimeout(refreshTimer);
+      return;
+    }
+    if (waiting()) scheduleRead();
+    void refreshSharedThreads();
+  }
+  new MutationObserver(syncVisibility).observe(root, { attributes: true, attributeFilter: ["hidden"] });
+  document.addEventListener("visibilitychange", syncVisibility);
+  window.addEventListener("pagehide", () => { pageClosed = true; syncVisibility(); });
+  window.addEventListener("pageshow", () => { pageClosed = false; syncVisibility(); });
+  window.addEventListener("focus", () => { if (sharedVisible()) void refreshSharedThreads(); });
   window.ConsoleAI = {
     translate,
     hasDraft: () => Boolean(voice?.hasDraft || busy || el.Question.open || el.KnowledgeEditor.open || pending.size || recoveries.size || editing || savingBalance || changed() || unflushed()),

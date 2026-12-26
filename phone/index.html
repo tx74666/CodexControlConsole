@@ -3,21 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#151b29">
+  <meta name="theme-color" content="#111724">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Codex Console">
   <title>Codex Console · iPhone</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./phone-icon-180.png?v=__CONSOLE_PHONE_BUILD__" sizes="180x180">
   <link rel="icon" href="./phone-icon-192.png?v=__CONSOLE_PHONE_BUILD__" type="image/png">
   <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./incubator-panel.css">
   <link rel="stylesheet" href="./mobile-dialogue.css">
   <script src="./store.js" defer></script>
   <script src="./vendor/jsQR.js" defer></script>
   <script src="./connection-qr.js" defer></script>
-  <script src="./incubator-panel.js" defer></script>
   <script src="./mobile-dialogue.js" defer></script>
   <script src="./dialogue-local.js" defer></script>
   <script src="./mobile-handoff.js" defer></script>
@@ -34,28 +32,12 @@
       <p id="appNotice" class="notice" role="status" aria-live="polite"></p>
       <div id="transferLaunch" class="card" hidden>
         <a id="transferLaunchLink" class="task-sync-link" target="_blank" rel="noopener noreferrer" hidden>打开电脑连接页面 ↗</a>
-        <p class="muted small">电脑页面会单独打开，此 App 的离线资料、想法和草稿仍保留。</p>
+        <p class="muted small">手机草稿不会自动发送。</p>
       </div>
       <section id="workPanel" class="tab-panel" aria-labelledby="workTitle">
-        <h2 id="workTitle" class="visually-hidden">当前对话</h2>
+        <h2 id="workTitle" class="visually-hidden">ChatGPT 与 Plan</h2>
         <div id="phoneDialogue"></div>
-        <details id="phoneLegacyWork" class="document-section phone-legacy-work"><summary>原有想法与计划 · 导入、导出</summary>
-        <div class="card phone-workspace"><p>打开电脑 Console 工作区，在同一任务里查看底稿、Chat、Work 和 Output。手机不需要打开 ChatGPT。</p><button id="computerWorkOpen" type="button" class="secondary">连接 Console 工作区</button><p id="computerWorkNotice" class="muted small">下方草稿可离线编辑。此手机的想法不会自动带到电脑；可导出选中的想法，再到 Console 工作区导入。</p></div>
-        <div id="phoneIncubator"></div>
-        <details class="document-section saved-plans"><summary>已保存的计划</summary>
-      <section id="tasksPanel" aria-labelledby="tasksTitle">
-        <div class="section-title"><div><p class="eyebrow">已保存的计划</p><h2 id="tasksTitle">计划清单</h2></div><span id="planMode" class="pill" hidden>本机保存</span></div>
-        <p id="planNotice" class="muted small" hidden></p>
-        <div id="taskGroups" class="card-stack"></div>
-        <details class="task-sync" id="taskSyncSection" hidden><summary>任务同步 <span id="syncSummary" class="muted small">电脑 → 手机</span></summary>
-          <p class="muted small">同一 Wi-Fi 下，在电脑「常用 → 内置资源 → 手机任务同步」开启连接。手机只查看，修改请在电脑完成。</p>
-          <form id="syncForm"><label for="syncAddress">电脑显示的手机地址</label><input id="syncAddress" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.10:8899/" required><label for="syncCode">配对码</label><input id="syncCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6 位数字" required><div class="settings-actions"><button id="syncConnect" type="submit" class="secondary">连接并自动更新</button><button id="syncDisconnect" type="button" class="text-button" hidden>断开同步</button></div></form>
-          <p id="syncNotice" class="notice small" role="status" aria-live="polite"></p><a id="syncFallback" class="task-sync-link" hidden rel="noopener noreferrer">打开实时计划</a><p id="syncFallbackHelp" class="muted small" hidden>如果浏览器不支持直接同步，打开电脑的实时计划页面；该页面需要电脑保持开机。保存计划快照后，可在这里导入离线查看。</p>
-          <p class="muted small">连接中每 5 秒检查计划；离线时保留最后一次同步。首次连接仅在你信任的 Wi-Fi 使用，局域网连接未加密。</p>
-        </details>
-      </section>
-        </details>
-        </details>
+        <button type="button" id="openComputerPlan" class="text-button">电脑上的 Plan ↗</button>
       </section>
       <section id="musicPanel" class="tab-panel" hidden aria-labelledby="musicTitle">
         <div class="section-title"><h2 id="musicTitle">音乐</h2><button id="musicImportButton" type="button" class="text-button">添加音乐</button></div>
@@ -74,7 +56,7 @@
         <div id="musicTracks" class="music-track-list"></div><button id="musicMore" type="button" class="secondary music-more" hidden>显示更多</button>
       </section>
       <section id="materialsPanel" class="tab-panel" hidden aria-labelledby="materialsTitle">
-        <div class="section-title"><h2 id="materialsTitle">资料</h2></div>
+        <h2 class="visually-hidden" id="materialsTitle">资料</h2>
       <section id="documentsPanel" aria-labelledby="documentsTitle">
         <div class="section-title"><div><p class="eyebrow">重点先看，记录收好</p><h2 id="documentsTitle">文档</h2></div></div>
         <div class="segment" id="inboxTabs" aria-label="阅读清单">
@@ -87,6 +69,19 @@
         <details class="document-section"><summary>参考资料 <span class="muted small">给人看</span></summary><div id="referenceList" class="card-stack"></div></details>
         <details class="document-section"><summary>AI 原始记录 <span class="muted small">需要时展开</span></summary><div id="recordList" class="card-stack"></div></details>
       </section>
+        <details class="document-section saved-plans"><summary>已保存的执行清单</summary>
+          <section id="tasksPanel" aria-labelledby="tasksTitle">
+            <div class="section-title"><div><p class="eyebrow">已保存的计划</p><h2 id="tasksTitle">计划清单</h2></div><span id="planMode" class="pill" hidden>本机保存</span></div>
+            <p id="planNotice" class="muted small" hidden></p>
+            <div id="taskGroups" class="card-stack"></div>
+            <details class="task-sync" id="taskSyncSection" hidden><summary>任务同步 <span id="syncSummary" class="muted small">电脑 → 手机</span></summary>
+              <p class="muted small">同一 Wi-Fi 下，在电脑「常用 → 内置资源 → 手机任务同步」开启连接。手机只查看，修改请在电脑完成。</p>
+              <form id="syncForm"><label for="syncAddress">电脑显示的手机地址</label><input id="syncAddress" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.10:8899/" required><label for="syncCode">配对码</label><input id="syncCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6 位数字" required><div class="settings-actions"><button id="syncConnect" type="submit" class="secondary">连接并自动更新</button><button id="syncDisconnect" type="button" class="text-button" hidden>断开同步</button></div></form>
+              <p id="syncNotice" class="notice small" role="status" aria-live="polite"></p><a id="syncFallback" class="task-sync-link" hidden rel="noopener noreferrer">打开实时计划</a><p id="syncFallbackHelp" class="muted small" hidden>如果浏览器不支持直接同步，打开电脑的实时计划页面；该页面需要电脑保持开机。保存计划快照后，可在这里导入离线查看。</p>
+              <p class="muted small">连接中每 5 秒检查计划；离线时保留最后一次同步。首次连接仅在你信任的 Wi-Fi 使用，局域网连接未加密。</p>
+            </details>
+          </section>
+        </details>
         <details class="document-section"><summary>电脑设备资料 <span class="muted small">上次导入</span></summary>
       <section id="devicePanel" aria-labelledby="deviceTitle">
         <div class="section-title"><div><p class="eyebrow">上次导入</p><h2 id="deviceTitle">设备资料</h2></div></div>
@@ -97,37 +92,46 @@
         </details>
       </section>
       <section id="transferPanel" class="tab-panel" hidden aria-labelledby="transferTitle">
-        <div class="section-title"><div><p class="eyebrow">手机 ↔ 电脑</p><h2 id="transferTitle">文字与图片互传</h2></div></div>
+        <h2 id="transferTitle">互传</h2>
         <div class="card transfer-launcher">
-          <p>电脑 Console → 互传 → 连接手机，开启后用这里扫码。首次连接会记住手机，以后直接打开互传。</p>
+          <p>在同一 Wi-Fi 下，扫描电脑「互传 → 连接手机」的二维码。</p>
           <button id="transferScan" type="button" class="primary">扫码连接电脑</button>
-          <div id="transferRemembered" class="transfer-remembered" hidden><p id="transferComputerName" class="muted small"></p><div class="settings-actions"><button id="workRememberedOpen" type="button" class="primary">打开电脑工作记录</button><button id="transferRememberedOpen" type="button">打开已记住电脑的互传</button><button id="transferForget" type="button" class="text-button">忘记电脑入口</button></div></div>
+          <div id="transferRemembered" class="transfer-remembered" hidden><p id="transferComputerName" class="muted small"></p><div class="settings-actions"><button id="transferRememberedOpen" class="primary" type="button">打开互传 ↗</button><button id="transferForget" type="button" class="text-button">忘记电脑入口</button></div></div>
           <details id="transferManual"><summary>备用：手填地址或选择二维码照片</summary><button id="transferQrPhoto" type="button" class="secondary">选择二维码照片</button><input id="transferQrFile" type="file" accept="image/*" hidden>
           <form id="transferConnectForm">
             <label for="transferAddress">电脑显示的手机地址</label>
             <input id="transferAddress" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.10:8899/" required>
-            <div class="settings-actions"><button id="transferOpen" type="submit" class="secondary">用地址打开互传</button><button id="transferWorkOpen" type="button" class="secondary">用地址打开电脑工作区</button></div>
+            <div class="settings-actions"><button id="transferOpen" type="submit" class="secondary">用地址打开互传</button></div>
           </form>
           </details>
           <p id="transferNotice" class="notice small" role="status" aria-live="polite"></p>
-          <p class="muted small">同一 Wi-Fi，电脑保持开机并运行 Console。请在这个 App 内扫码，才能保存电脑入口；用系统相机扫码可直接互传，但不会替这个 App 保存入口。收发内容保存在电脑。</p>
         </div>
       </section>
-      <details id="phoneSettings" class="session-settings"><summary>资料与更新 <span class="muted small">v__CONSOLE_PHONE_VERSION__</span></summary>
+      <section class="tab-panel" id="morePanel" hidden aria-label="更多">
+        <h2>更多</h2>
+        <div class="phone-link-list"><button id="openMaterials" type="button">文档与设备概况</button></div>
+        <details id="phoneSettings" class="session-settings"><summary>资料与更新</summary>
         <p class="muted small">Safari 分享 → 添加到主屏幕。已保存的内容可离线使用。</p>
         <div class="settings-actions"><button id="importButton" type="button" class="secondary">导入电脑资料</button><button id="backupButton" type="button" class="secondary">备份资料</button><button id="restoreButton" type="button" class="text-button" hidden>恢复上次导入</button></div>
+        <details id="savedIdeaExport" class="document-section" hidden>
+          <summary>导出旧想法</summary>
+          <select id="savedIdeaChoice" aria-label="选择要导出的想法"></select>
+          <button type="button" id="saveIdeaFile" class="secondary">下载想法 JSON</button>
+        </details>
         <input id="dataFile" type="file" accept=".json,application/json" hidden>
         <div id="importReview" class="card" hidden><h3>确认导入内容</h3><p id="importCounts" class="small"></p><p id="importReviewHelp" class="muted small">更新资料并保留这台手机的任务勾选与阅读状态。不会上传到 GitHub。</p><button id="importConfirm" type="button" class="primary">导入到手机</button><button id="importCancel" type="button">取消</button></div>
-        <p id="settingsNotice" class="notice" role="status" aria-live="polite"></p><p id="storageNotice" class="muted small"></p><p class="muted small">资料备份不含音频；想法在 Work 中单独导出。请保留音乐原文件；清除网站数据会移除手机里的资料与想法。</p>
+        <p id="settingsNotice" class="notice" role="status" aria-live="polite"></p><p id="storageNotice" class="muted small"></p><p class="muted small">资料备份不含音频和想法，请单独导出并保留原文件。清除网站数据会移除手机里的资料与想法。</p>
         <button id="checkUpdate" type="button" class="secondary">检查程序更新</button><button id="applyUpdate" type="button" class="primary" hidden>更新并重开</button><p id="updateNotice" class="notice" role="status"></p>
       </details>
+      </section>
     </div>
   </main>
   <nav id="bottomNav" class="bottom-nav" aria-label="主要页面">
-    <button type="button" data-tab="work" aria-pressed="true"><span aria-hidden="true">◫</span>Work</button>
-    <button type="button" data-tab="music" aria-pressed="false"><span aria-hidden="true">♫</span>音乐</button>
-    <button type="button" data-tab="materials" aria-pressed="false"><span aria-hidden="true">▤</span>资料</button>
-    <button type="button" data-tab="transfer" aria-pressed="false"><span aria-hidden="true">⇄</span>互传</button>
+    <button type="button" data-tab="api" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 11.5a9 9 0 0 1-9 9 10 10 0 0 1-4-.9L3 21l1.4-5A9 9 0 1 1 21 11.5ZM8.5 10h7M8.5 14h4"/></svg>ChatGPT</button>
+    <button type="button" data-tab="plan" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 4h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2Zm0-1h8v4H8zM8 12h8M8 16h5"/></svg>Plan</button>
+    <button type="button" data-tab="music" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 17.5V5l12-2v12.5M9 9l12-2M9 17.5a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0Zm12-2a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0Z"/></svg>音乐</button>
+    <button type="button" data-tab="transfer" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h17l-5-5m6 13H4l5 5"/></svg>互传</button>
+    <button type="button" data-tab="more" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12a.9.9 0 1 1-1.8 0 .9.9 0 1 1 1.8 0Zm8 0a.9.9 0 1 1-1.8 0 .9.9 0 1 1 1.8 0Zm8 0a.9.9 0 1 1-1.8 0 .9.9 0 1 1 1.8 0Z"/></svg>更多</button>
   </nav>
   <dialog id="transferQrDialog" class="transfer-qr-dialog" aria-labelledby="transferQrTitle"><div class="section-title"><h2 id="transferQrTitle">扫码连接电脑</h2><button id="transferQrClose" type="button" class="text-button">关闭</button></div><video id="transferQrVideo" playsinline muted></video><canvas id="transferQrCanvas" hidden></canvas><p id="transferQrNotice" class="notice" role="status" aria-live="polite"></p><div class="settings-actions"><button id="transferQrRetry" type="button" class="secondary">重新扫码</button><button id="transferQrPhotoInDialog" type="button" class="text-button">选择二维码照片</button></div></dialog>
   <section id="readerScreen" class="reader-screen" hidden aria-labelledby="readerTitle" tabindex="-1">

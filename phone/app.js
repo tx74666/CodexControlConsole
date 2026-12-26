@@ -12,12 +12,16 @@
   const MUSIC_TIERS = [{ value: "first", number: "1", suffix: "st" }, { value: "second", number: "2", suffix: "nd" }, { value: "third", number: "3", suffix: "rd" }];
   const taskSync = { generation: 0, controller: null, timer: null, config: null, busy: false, connected: false };
   let rememberedTransferAddress = "";
+  let transferDestination = "transfer";
   let transferConnectionGeneration = 0;
   let transferPreferenceQueue = Promise.resolve();
-  let phoneIncubator = null;
-  let phoneDialogue = null;
+  let phoneDialogue = null, dialogueView = "chat";
+  function renderNavigation() {
+    const primary = state.tab === "work" ? (dialogueView === "chat" ? "api" : "plan")
+      : state.tab === "materials" ? "more" : state.tab;
+    for (const button of document.querySelectorAll("[data-tab]")) button.setAttribute("aria-pressed", String(button.dataset.tab === primary));
+  }
   let phoneHandoff = null;
-  let incubatorSaving = 0;
   const transferScanner = window.CodexPhoneQrScanner?.create({ video: el("transferQrVideo"), canvas: el("transferQrCanvas"), onResult: acceptTransferQr, onNotice: (message, error) => notice("transferQrNotice", message, error) }) || null;
   const node = (tag, text = "", className = "") => {
     const result = document.createElement(tag);
@@ -112,61 +116,48 @@
     throw new Error("离线版没有这个操作。");
   }
   const IDEA_FIELDS = ["title", "body", "stage", "priority", "parentId", "targetKind", "targetThreadId", "targetName"];
-  const IDEA_UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-  function incubatorError(message, status = 400, code = "invalid_idea", idea = null) {
-    return Object.assign(new Error(message), { status, data: { error: message, code, ...(idea ? { idea } : {}) } });
-  }
-  function cleanPhoneIdea(value, ideas, identifier) {
-    const text = (name, fallback, limit) => { const raw = Object.hasOwn(value, name) ? value[name] : fallback; if (typeof raw !== "string" || raw.length > limit || /\u0000/.test(raw)) throw incubatorError("想法内容的格式或长度无效。"); return raw; };
-    const result = { title: text("title", "新想法", 160).trim(), body: text("body", "", 20000), stage: Object.hasOwn(value, "stage") ? value.stage : "vague", priority: Object.hasOwn(value, "priority") ? value.priority : "normal", parentId: value.parentId === "" || value.parentId === undefined ? null : value.parentId, targetKind: Object.hasOwn(value, "targetKind") ? value.targetKind : "none", targetThreadId: text("targetThreadId", "", 128).trim(), targetName: text("targetName", "", 120).trim() };
-    if (!result.title || !["vague", "thinking", "ready", "queued", "published"].includes(result.stage) || !["high", "normal", "low"].includes(result.priority) || !["none", "codex", "chatgpt"].includes(result.targetKind)) throw incubatorError("请填写标题并选择有效的阶段、优先级和平台。");
-    const seen = new Set(); let parent = result.parentId;
-    while (parent !== null) {
-      if (typeof parent !== "string" || parent === identifier || seen.has(parent)) throw incubatorError("父想法不能形成循环。", 409, "idea_cycle");
-      seen.add(parent); const found = ideas.find(idea => idea.id === parent);
-      if (!found) throw incubatorError("找不到归属想法。", 404, "idea_not_found"); parent = found.parentId;
-    }
-    if (result.targetKind === "none") result.targetThreadId = result.targetName = "";
-    else if (result.targetThreadId) {
-      if (result.targetKind === "codex" && !IDEA_UUID.test(result.targetThreadId) || result.targetKind === "chatgpt" && !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(result.targetThreadId)) throw incubatorError("目标聊天标识无效。");
-      if (result.targetKind === "codex") result.targetThreadId = result.targetThreadId.toLowerCase();
-    }
-    return result;
-  }
-  async function incubatorApi(path, payload) {
-    if (path === "incubator" && payload === undefined) {
-      const saved = await PhoneStore.get("records", "incubator");
-      return { ideas: saved?.ideas || [], revision: String(saved?.revision || 0) };
-    }
-    if (!["incubator/create", "incubator/update"].includes(path) || !payload || typeof payload !== "object" || Array.isArray(payload)) throw incubatorError("此手机工作区只保存想法；不会发送到聊天。");
-    const update = path === "incubator/update", allowed = new Set([...IDEA_FIELDS, "requestId", ...(update ? ["id", "expectedRevision"] : [])]);
-    if (Object.keys(payload).some(name => !allowed.has(name)) || !IDEA_UUID.test(payload.requestId || "")) throw incubatorError("保存请求无效。");
-    if (update && (typeof payload.id !== "string" || !Number.isSafeInteger(payload.expectedRevision) || payload.expectedRevision < 1 || !IDEA_FIELDS.some(name => Object.hasOwn(payload, name)))) throw incubatorError("修改想法须提供当前版本与内容。");
-    const signature = JSON.stringify(Object.fromEntries(Object.keys(payload).sort().map(name => [name, payload[name]]))), receiptId = path + ":" + payload.requestId;
-    let duplicate = false, ideaId;
-    incubatorSaving++;
+  // Keep earlier saved ideas and unsaved edits available for local export only.
+  let exportRead = 0;
+  async function loadSavedIdeaExports() {
+    const ticket = ++exportRead;
+    const section = el("savedIdeaExport"), choice = el("savedIdeaChoice");
+    section.hidden = true;
+    choice.replaceChildren();
+    el("saveIdeaFile").onclick = null;
+    if (!el("phoneSettings").open) return;
+    const entries = [];
+    const content = idea => Object.fromEntries(IDEA_FIELDS.map(key => [key, idea[key]]));
     try {
-      const stored = await PhoneStore.mutateRecord("records", "incubator", previous => {
-        const next = structuredClone(previous || { id: "incubator", ideas: [], receipts: {}, revision: 0 }), old = next.receipts[receiptId];
-        if (old) {
-          if (old.signature !== signature) throw incubatorError("同一保存请求不能换成不同内容。", 409, "request_conflict");
-          duplicate = true; ideaId = old.ideaId; return next;
-        }
-        if (Object.keys(next.receipts).length >= 4096 || !update && next.ideas.length >= 1000) throw incubatorError("此手机保存的想法较多，请先导出备份，当前内容仍保留。", 409, "local_limit");
-        const existing = update ? next.ideas.find(idea => idea.id === payload.id) : null;
-        if (update && !existing) throw incubatorError("找不到此手机里的想法。", 404, "idea_not_found");
-        if (existing && existing.revision !== payload.expectedRevision) throw incubatorError("想法已在另一页修改；当前草稿保留，请刷新后合并。", 409, "revision_conflict", existing);
-        ideaId = existing?.id || (globalThis.crypto?.randomUUID?.() || "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, character => { const value = Math.floor(Math.random() * 16); return (character === "x" ? value : (value & 3) | 8).toString(16); })).replaceAll("-", "");
-        const now = new Date().toISOString(), idea = { ...cleanPhoneIdea({ ...existing, ...payload }, next.ideas, ideaId), id: ideaId, revision: (existing?.revision || 0) + 1, createdAt: existing?.createdAt || now, updatedAt: now };
-        next.ideas = [idea, ...next.ideas.filter(item => item.id !== ideaId)]; next.revision++;
-        next.receipts[receiptId] = { signature, ideaId }; return next;
-      });
-      return { idea: stored.ideas.find(idea => idea.id === ideaId), revision: String(stored.revision), duplicate };
-    } finally { incubatorSaving--; window.setTimeout(() => void maybeReloadUpdate(), 0); }
-  }
-  function ensurePhoneIncubator() {
-    if (!phoneIncubator) phoneIncubator = window.CodexIncubatorPanel?.create(el("phoneIncubator"), { phone: true, offline: true, storageKey: "codexIncubator.phone.v1", endpoint: incubatorApi }) || null;
-    return phoneIncubator;
+      const saved = await PhoneStore.get("records", "incubator");
+      if (ticket !== exportRead) return;
+      for (const idea of saved?.ideas || []) entries.push({ idea: content(idea), draft: false });
+    } catch { notice("settingsNotice", "旧想法暂时无法读取，请稍后重试。", true); }
+    try {
+      const previous = JSON.parse(localStorage.getItem("codexIncubator.phone.v1") || "{}");
+      for (const draft of Object.values(previous.drafts || {})) {
+        const idea = content(draft);
+        if (draft.base && JSON.stringify(idea) === JSON.stringify(content(draft.base))) continue;
+        entries.push({ idea, draft: true });
+      }
+    } catch { notice("settingsNotice", "旧草稿暂时无法读取，请稍后重试。", true); }
+    if (ticket !== exportRead || !el("phoneSettings").open || !entries.length) return;
+    const options = entries.map(({ idea, draft }, index) => {
+      const option = node("option", (draft ? "草稿 · " : "") + (idea.title || "未命名想法"));
+      option.value = String(index);
+      return option;
+    });
+    choice.replaceChildren(...options);
+    choice.value = "0";
+    section.hidden = false;
+    el("saveIdeaFile").onclick = () => {
+      const { idea } = entries[Number(choice.value)];
+      const payload = { format: "codex-incubator-idea", version: 1, idea };
+      const link = node("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
+      link.download = "codex-incubator-idea.json";
+      document.body.append(link); link.click(); link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    };
   }
   function ensurePhoneDialogue() {
     if (!phoneDialogue) phoneDialogue = window.CodexMobileDialogue?.create(el("phoneDialogue"), {
@@ -177,16 +168,13 @@
         get: async id => { const saved = await PhoneStore.get("records", `mobile-image-draft:${id}`); return saved ? { ...saved, id } : null; },
         put: value => PhoneStore.put("records", { ...value, id: `mobile-image-draft:${value.id}` })
       },
-      onConnect: () => void openComputerWork(), onModule: value => {
-        if (value === "legacy" || value === "settings") {
-          const section = el(value === "legacy" ? "phoneLegacyWork" : "phoneSettings");
-          section.hidden = false; section.open = true; section.scrollIntoView?.({ block: "start", behavior: "smooth" });
-        } else if (value === "conversations" || value === "workflow") void openComputerWork(); else selectTab(value);
-      },
+      onConnect: view => void openComputerWork(view),
+      planTools: el("openComputerPlan"),
+      onViewChange(view) { dialogueView = view; renderNavigation(); },
       onHandoffReserve: () => reserveIdeaHandoff(),
       onHandoff: (reservation, idea) => phoneHandoff.send(reservation, idea.id, idea.revision, idea.retryPending),
       onExportPack: async idea => { const exported = await window.CodexPhoneDialogueLocal.buildExport(idea.id, idea.revision, true); return { blob: await window.CodexMobileHandoff.encodePack(exported), fileName: `想法-v${idea.revision}.console-idea` }; },
-      onExecution: () => { void openComputerWork(); return false; }
+      onExecution: () => { void openComputerWork("plan"); return false; }
     }) || null;
     return phoneDialogue;
   }
@@ -196,9 +184,12 @@
     phoneHandoff ||= window.CodexMobileHandoff.createSender({ getAddress: () => rememberedTransferAddress, buildExport: window.CodexPhoneDialogueLocal.buildExport, buildPendingExport: window.CodexPhoneDialogueLocal.buildPendingExport, markAttempted: window.CodexPhoneDialogueLocal.markAttempted, saveReceipt: window.CodexPhoneDialogueLocal.saveReceipt, saveRejected: window.CodexPhoneDialogueLocal.saveRejected });
     return phoneHandoff.reserve();
   }
-  async function openComputerWork() {
-    if (rememberedTransferAddress) { await openTransferConnection(true, "work"); return; }
-    selectTab("transfer"); notice("transferNotice", "先扫描电脑 Console 的连接二维码，或填写电脑显示的手机地址；配对后打开电脑工作区。");
+  async function openComputerWork(view = "api") {
+    if (rememberedTransferAddress) { await openTransferConnection(true, view); return; }
+    selectTab("transfer");
+    transferDestination = view;
+    el("transferOpen").textContent = connectionLabel(view);
+    notice("transferNotice", "配对后" + connectionLabel(view));
   }
   function mutateLibrary(change) {
     const pending = libraryMutationQueue.then(async () => { if (!state.library) throw new Error("请先导入资料。"); const next = structuredClone(state.library); change(next); await PhoneStore.put("records", next); state.library = next; state.dashboard = next.dashboard; return next; });
@@ -240,21 +231,31 @@
     catch (error) { failure(error); } finally { setBusy(false); }
   }
   function selectTab(value) {
-    value = ({ tasks: "work", device: "materials", documents: "materials" })[value] || value;
+    const target = value;
+    value = ({ api: "work", plan: "work", tasks: "more", device: "materials", documents: "materials" })[value] || value;
+    const panels = ["work", "music", "materials", "transfer", "more"];
+    if (!panels.includes(value)) return;
     if (value !== "transfer") transferScanner?.stop();
-    if (!["work", "music", "materials", "transfer"].includes(value)) return;
+    if (value === "transfer" && state.tab !== "transfer") {
+      transferDestination = "transfer";
+      el("transferOpen").textContent = "用地址打开互传";
+      notice("transferNotice");
+    }
+    const changed = state.tab !== value;
     state.tab = value;
-    el("appToolbar").hidden = value === "music" || value === "work";
+    el("appToolbar").hidden = value !== "more";
     document.body.dataset.dialogue = String(value === "work");
-    el("bottomNav").hidden = value === "work";
-    if (value === "work") { el("phoneLegacyWork").hidden = !el("phoneLegacyWork").open; el("phoneSettings").hidden = !el("phoneSettings").open; }
-    else el("phoneSettings").hidden = false;
+    document.body.dataset.phoneTab = value;
+    el("bottomNav").hidden = false;
     el("taskSyncSection").hidden = !TASK_SYNC_ENABLED;
-    for (const tab of ["work", "music", "materials", "transfer"]) el(`${tab}Panel`).hidden = tab !== value;
-    for (const button of document.querySelectorAll("[data-tab]")) button.setAttribute("aria-pressed", String(button.dataset.tab === value));
+    for (const tab of panels) el(tab + "Panel").hidden = tab !== value;
+    if (changed) window.scrollTo({ top: 0, behavior: "auto" });
+    const dialogue = ensurePhoneDialogue();
+    dialogue?.setActive(value === "work");
+    if (target === "api") dialogue?.showCurrentDiscussion?.();
+    if (target === "plan" && dialogueView === "chat") void dialogue?.showIdeas?.();
+    renderNavigation();
     if (value === "music" && state.ready && !state.music.loaded) void loadMusic();
-    ensurePhoneDialogue()?.setActive(value === "work");
-    ensurePhoneIncubator()?.setActive(value === "work" && Boolean(el("phoneLegacyWork")?.open));
   }
   function validateImport(data) {
     const text = (value, limit, label) => { if (typeof value !== "string" || value.length > limit) throw new Error(`${label}格式或大小不正确。`); return value; };
@@ -406,10 +407,21 @@
     el("transferLaunchLink").removeAttribute("href");
     return generation;
   }
-  function showTransferLaunch(target, generation, work = false) {
+  function connectionLabel(view) {
+    return ({ api: "打开 ChatGPT", plan: "打开 Plan" })[view] || "打开互传";
+  }
+  function launchAddress(address, view) {
+    const target = new URL(address);
+    if (["api", "plan"].includes(view)) {
+      target.searchParams.set("tab", "work");
+      target.searchParams.set("workView", view);
+    }
+    return target.href;
+  }
+  function showTransferLaunch(target, generation, view) {
     if (generation !== transferConnectionGeneration) return;
     el("transferLaunchLink").href = target;
-    el("transferLaunchLink").textContent = work ? "打开电脑工作区 ↗" : "打开电脑连接页面 ↗";
+    el("transferLaunchLink").textContent = connectionLabel(view) + " ↗";
     el("transferLaunchLink").hidden = false;
     el("transferLaunch").hidden = false;
     el("transferLaunchLink").scrollIntoView({ block: "nearest" });
@@ -418,8 +430,8 @@
     rememberedTransferAddress = address; el("transferAddress").value = address;
     el("transferRemembered").hidden = !address; el("transferForget").hidden = !address;
     el("transferComputerName").textContent = address ? `已保存电脑入口 · ${new URL(address).hostname}` : "";
-    el("computerWorkOpen").textContent = address ? "打开 Console 工作区" : "连接 Console 工作区";
     el("transferScan").textContent = address ? "扫描新的电脑二维码" : "扫码连接电脑";
+    el("transferScan").classList.toggle("primary", !address);
   }
   async function restoreTransferConnection() {
     const generation = transferConnectionGeneration;
@@ -437,15 +449,14 @@
     transferPreferenceQueue = pending.catch(() => {});
     await pending;
   }
-  async function openTransferConnection(useRemembered = false, view = "transfer") {
+  async function openTransferConnection(useRemembered = false, view = transferDestination) {
     const generation = clearTransferLaunch();
     try {
       const address = transferAddress(useRemembered ? rememberedTransferAddress : el("transferAddress").value);
-      const target = new URL(address);
-      if (view === "work") { target.searchParams.set("tab", "work"); target.searchParams.set("workView", "dialogue"); }
-      transferScanner?.stop(); showTransferLaunch(target.href, generation, view === "work");
+      const target = launchAddress(address, view);
+      transferScanner?.stop(); showTransferLaunch(target, generation, view);
       // Safari requires the user's synchronous gesture; noopener may return null even after opening.
-      try { window.open(target.href, "_blank", "noopener,noreferrer"); } catch { /* The same explicit link remains available when a popup is blocked. */ }
+      try { window.open(target, "_blank", "noopener,noreferrer"); } catch { /* The same explicit link remains available when a popup is blocked. */ }
       notice("transferNotice", "已准备电脑页面；未打开时可点击页面中的打开链接。");
       await saveTransferConnection(address, generation);
     } catch (error) { failure(error, "transferNotice"); }
@@ -455,7 +466,7 @@
     const parsed = parseTransferAddress(value, true);
     transferScanner?.stop();
     if (el("transferQrDialog").open) el("transferQrDialog").close();
-    showTransferLaunch(parsed.address + parsed.pairing, generation);
+    showTransferLaunch(launchAddress(parsed.address, transferDestination) + parsed.pairing, generation, transferDestination);
     notice("transferNotice", "二维码已识别，点击打开链接进入电脑页面。");
     await saveTransferConnection(parsed.address, generation);
   }
@@ -602,7 +613,7 @@
   }
   async function requestPersistence() { try { if (navigator.storage?.persist) await navigator.storage.persist(); } catch { /* Storage availability is checked on every write. */ } }
   function updateIsIdle() {
-    return !state.busy && !state.mutationBusy && !incubatorSaving && (phoneIncubator?.canReload?.() ?? true) && (phoneDialogue?.canReload?.() ?? true) && !state.mediaSaving && !state.reviewingImport && !state.downloadController && !state.pendingImport && !state.pendingSnapshot && el("musicAudio").paused;
+    return !state.busy && !state.mutationBusy && (phoneDialogue?.canReload?.() ?? true) && !state.mediaSaving && !state.reviewingImport && !state.downloadController && !state.pendingImport && !state.pendingSnapshot && el("musicAudio").paused;
   }
   async function maybeReloadUpdate() {
     if (!state.updatePending || state.reloadingUpdate) return;
@@ -1194,8 +1205,9 @@
   }
 
   el("refreshButton").addEventListener("click", () => void refresh());
-  el("computerWorkOpen").addEventListener("click", () => void openComputerWork());
-  el("phoneLegacyWork")?.addEventListener("toggle", () => ensurePhoneIncubator()?.setActive(state.tab === "work" && el("phoneLegacyWork").open));
+  el("openMaterials").addEventListener("click", () => selectTab("materials"));
+  el("openComputerPlan").addEventListener("click", () => void openComputerWork("plan"));
+  el("phoneSettings").addEventListener("toggle", () => void loadSavedIdeaExports());
   el("importButton").addEventListener("click", () => el("dataFile").click());
   el("dataFile").addEventListener("change", async () => { try { await reviewImport(el("dataFile").files[0]); } catch (error) { failure(error, "settingsNotice"); } finally { el("dataFile").value = ""; } });
   el("importConfirm").addEventListener("click", () => void commitImport());
@@ -1208,9 +1220,7 @@
   el("backupButton").addEventListener("click", () => void backupLibrary());
   el("transferConnectForm").addEventListener("submit", event => { event.preventDefault(); void openTransferConnection(); });
   el("transferAddress").addEventListener("input", () => { clearTransferLaunch(); transferScanner?.stop(); });
-  el("transferWorkOpen").addEventListener("click", () => void openTransferConnection(false, "work"));
-  el("transferRememberedOpen").addEventListener("click", () => void openTransferConnection(true));
-  el("workRememberedOpen").addEventListener("click", () => void openTransferConnection(true, "work"));
+  el("transferRememberedOpen").addEventListener("click", () => void openTransferConnection(true, "transfer"));
   el("transferScan").addEventListener("click", scanTransferConnection);
   el("transferQrRetry").addEventListener("click", scanTransferConnection);
   el("transferQrClose").addEventListener("click", () => el("transferQrDialog").close());

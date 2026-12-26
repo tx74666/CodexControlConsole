@@ -882,6 +882,50 @@ class AdapterChecks(unittest.TestCase):
         self.assertNotIn(png, (self.directory / "desktop-ai.json").read_text())
 
     @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_live_dictation_is_transcription_only_and_keeps_credentials_local(self):
+        from unittest.mock import patch
+        from console_ai import desktop_ai
+        from console_ai_voice import LIVE_TRANSCRIBE
+        adapter = WorkflowModels(self.directory)
+        with patch.object(adapter, "_request", return_value={"data": [{"id": "gpt-6.3-astra"}]}):
+            setup = {"key": TOKEN, "revision": ""}
+            desktop_ai(adapter, "catalog", setup)
+            state = desktop_ai(adapter, "save", {**setup, "model": "gpt-6.3-astra", "effort": "max", "limit": 8192})
+        body = {"revision": state["revision"], "sdp": "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"}
+        def begin(payload=body, **kwargs):
+            return desktop_ai(adapter, "dictate-live", payload, **kwargs)
+        key = "ek_fixture_not_for_browsers"
+        config = {"type": "transcription", "audio": {"input": {"transcription": {"model": LIVE_TRANSCRIBE}}}}
+        secret = {"value": key, "expires_at": 4102444800, "session": config}
+        with patch("urllib.request.build_opener") as build:
+            opened = build.return_value.open
+            self.error("invalid_input", lambda: begin({**body, "sdp": body["sdp"] + "m=video 9\r\n"}))
+            self.error("invalid_input", lambda: begin(phone_scope=bytes(32)))
+            self.error("invalid_input", lambda: begin({**body, "voice": "marin"}))
+            opened.assert_not_called()
+            opened.side_effect = [io.BytesIO(json.dumps(secret).encode()), io.BytesIO(b"v=0\r\nm=audio 9\r\n")]
+            self.assertEqual(begin(), {"sdp": "v=0\r\nm=audio 9\r\n"})
+            credential, connect = [c.args[0] for c in opened.call_args_list]
+            self.assertEqual(credential.full_url, "https://api.openai.com/v1/realtime/client_secrets")
+            session = json.loads(credential.data)["session"]
+            self.assertEqual(session["type"], "transcription")
+            self.assertNotIn("tools", session)
+            self.assertEqual(session["audio"]["input"]["transcription"]["model"], LIVE_TRANSCRIBE)
+            self.assertIsNone(session["audio"]["input"]["turn_detection"])
+            self.assertEqual(connect.full_url, "https://api.openai.com/v1/realtime/calls")
+            self.assertEqual(connect.data, body["sdp"].encode())
+            self.assertEqual(connect.get_header("Content-type"), "application/sdp")
+            self.assertEqual(connect.get_header("Authorization"), "Bearer " + key)
+            for invalid in ({"expires_at": 0}, {"session": {"type": "realtime"}}, {"value": TOKEN}):
+                opened.side_effect = [io.BytesIO(json.dumps({**secret, **invalid}).encode())]
+                self.error("invalid_provider_response", begin)
+            opened.side_effect = [io.BytesIO(json.dumps(secret).encode()), io.BytesIO(("v=0\r\n" + key).encode())]
+            self.error("invalid_provider_response", begin)
+            settings = (self.directory / "desktop-ai.json").read_text()
+            self.assertNotIn(key, settings)
+            self.assertNotIn("UDP/TLS", settings)
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
     def test_voice_session_and_conversation_are_private(self):
         from unittest.mock import patch
         from console_ai import desktop_ai
@@ -1077,6 +1121,163 @@ class AdapterChecks(unittest.TestCase):
             self.assertIn("omitted", limited[3]["content"])
             self.assertEqual([p["image_url"].split(",")[1] for p in limited[-1]["content"][1:]], [inputs[2]]*8)
 
+    def _batch_fixture(self):
+        from unittest.mock import patch
+        from console_ai import desktop_ai
+        from PIL import Image
+        adapter = WorkflowModels(self.directory)
+        setup = {"key": TOKEN, "revision": ""}
+        with patch.object(adapter, "_request", return_value={"data": [{"id": "gpt-6.3-astra"}, {"id": "unknown"}]}):
+            desktop_ai(adapter, "catalog", setup)
+            state = desktop_ai(adapter, "save", {**setup, "model": "gpt-6.3-astra", "limit": 8192, "effort": "max"})
+
+        def chat(action, row=None, *, phone=None, **args):
+            if row:
+                args.update(id=row["id"], version=row["version"])
+            return desktop_ai(adapter, "chat-" + action, {"revision": state["revision"], **args}, phone_scope=phone)
+
+        def image(color):
+            buf = io.BytesIO()
+            Image.new("RGB", (32, 32), color).save(buf, "PNG")
+            return {"usage": {"input_tokens": 100, "output_tokens": 20},
+                    "tool_usage": {"image_gen": {"input_tokens": 30, "output_tokens": 10, "total_tokens": 40,
+                                                  "input_tokens_details": {"text_tokens": 10, "image_tokens": 20}}},
+                    "output": [{"type": "image_generation_call", "status": "completed",
+                                "result": base64.b64encode(buf.getvalue()).decode()}]}
+        return adapter, chat, [image(c) for c in ("red", "green", "blue", "orange")]
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_batch_persists_each_picture_and_reuses_only_original_context(self):
+        from unittest.mock import patch
+        from console_ai import desktop_ai
+        adapter, chat, images = self._batch_fixture()
+        ref = images[-1]["output"][0]["result"]
+        row = chat("attach", chat("new")["current"], name="reference.png", data=ref)["current"]
+        cid, base = row["id"], row["version"]
+        prompt = "用参考图画三张独立的图，依次为红、绿、蓝。"
+        calls = []
+        def provider(profile, key, route, data, *, control, **kwargs):
+            index = len(calls) + 1
+            self.assertEqual(route, "responses")
+            req = json.loads(data)
+            self.assertEqual(req["max_tool_calls"], 1)
+            self.assertEqual(req["tool_choice"], {"type": "image_generation"})
+            self.assertIn(f"image {index} of 3", req["instructions"])
+            self.assertEqual(req["input"][-1]["content"][1]["image_url"], "data:image/png;base64," + ref)
+            if calls:
+                self.assertEqual(req["input"], calls[0][0]["input"])
+                self.assertIs(control, calls[0][1])
+            calls.append((req, control))
+            progress = {"total": 3, "done": index - 1}
+            self.assertEqual(chat("progress", id=cid), {"activeBase": base, "batch": progress})
+            view = chat("open", id=cid)
+            self.assertEqual(view["current"]["batch"], progress)
+            self.assertEqual(view["current"]["version"], base + 1)
+            self.assertEqual(len(view["turns"]), index - 1)
+            self.assertEqual(view["outgoing"], prompt if index == 1 else "")
+            self.assertEqual(view["current"]["spentNano"], 2110000 * (index - 1))
+            if index == 2:
+                self.error("chat_changed", lambda: chat("batch", view["current"], kind="auto", prompt=prompt, count=2))
+                chat("new")
+            return images[index - 1]
+        with patch.object(adapter, "_request", side_effect=provider), patch("console_ai_repositories.lookup") as lookup:
+            saved = chat("batch", row, kind="auto", prompt=prompt, count=3)["current"]
+            lookup.assert_not_called()
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(saved["version"], base + 2)
+        self.assertEqual(saved["spentNano"], 3 * 2110000)
+        self.assertEqual(desktop_ai(adapter, "balance", {})["requests"], 3)
+        self.assertEqual(chat("progress", id=cid), {"activeBase": None})
+        view = chat("read", id=cid)
+        self.assertEqual(len(view["turns"]), 3)
+        self.assertEqual(view["draft"], "")
+        for i, turn in enumerate(view["turns"]):
+            self.assertEqual(turn["base"], base)
+            self.assertEqual(turn["prompt"], prompt)
+            self.assertEqual(turn["reply"]["batch"], {"index": i + 1, "total": 3})
+            self.assertEqual(len(turn["files"]), int(i == 0))
+            self.assertEqual(chat("png", id=cid, seq=turn["seq"])["png"], images[i]["output"][0]["result"])
+        text = {"output": [{"type": "message", "content": [{"type": "output_text", "text": "ok"}]}]}
+        with patch.object(adapter, "_request", return_value=text) as send:
+            chat("send", saved, kind="auto", prompt="Use image 2")
+            request = json.loads(send.call_args.args[3])
+            self.assertNotIn("tool_choice", request)
+            self.assertEqual(str(request["input"]).count(prompt), 1)
+            self.assertIn("Image 2 of 3", str(request["input"]))
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_batch_limits_no_automatic_retry_and_notion_lookup_once(self):
+        from unittest.mock import patch
+        adapter, chat, images = self._batch_fixture()
+        row = chat("new")["current"]
+        with patch.object(adapter, "_request") as send:
+            for count in (True, 1, 7, 2.0, "2", None):
+                self.error("invalid_input", lambda: chat("batch", row, kind="auto", count=count, prompt="test"))
+            for kind in ("send", "web", "voice-image", "voice-repo", "image"):
+                self.error("invalid_input", lambda: chat("batch", row, kind=kind, count=3, prompt="test"))
+            self.error("invalid_input", lambda: chat("batch", row, kind="auto", count=3, phone=b"x"*32, prompt="test"))
+            wrong = chat("model", chat("new")["current"], model="unknown", effort="", limit=4096)
+            self.error("ai_tool_unsupported", lambda: chat("batch", wrong, kind="notion", count=3, prompt="test"))
+            self.assertEqual(chat("read", id=wrong["id"])["current"], wrong)
+            send.assert_not_called()
+        sources = [{"title": "Test", "id": "fixture", "excerpt": "reference-only"}]
+        with patch("console_ai_notion.lookup", return_value=sources) as lookup, patch.object(adapter, "_request",
+                side_effect=[images[0], WorkflowModelError("ai_read_timeout", "timeout", 502)]) as send:
+            self.error("ai_read_timeout", lambda: chat("batch", row, kind="notion-project", count=6, prompt="3 ideas"))
+            lookup.assert_called_once()
+            self.assertEqual(send.call_count, 2)
+            for call in send.call_args_list:
+                self.assertEqual(call.args[3].count(b"reference-only"), 1)
+        view = chat("read", id=row["id"])
+        self.assertEqual(len(view["turns"]), 1)
+        self.assertTrue(view["turns"][0]["image"])
+        self.assertEqual((view["draft"], view["outgoing"]), ("", ""))
+        self.assertEqual(view["current"]["error"], "ai_read_timeout")
+        self.assertEqual(view["current"]["unpriced"], 1)
+        self.assertFalse(view["current"]["busy"])
+        text = {"output": [{"type": "message", "content": [{"type": "output_text", "text": "Clarify?"}]}]}
+        with patch.object(adapter, "_request", return_value=text) as send:
+            current = chat("batch", view["current"], kind="auto", count=3, prompt="please draw")["current"]
+            self.assertEqual(current["error"], "ai_batch_no_image")
+            self.assertEqual(chat("read", id=row["id"])["turns"][-1]["reply"]["text"], "Clarify?")
+            send.assert_called_once()
+
+    @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
+    def test_stopping_batch_keeps_images_and_new_draft_without_late_writes(self):
+        from unittest.mock import patch
+        from concurrent.futures import ThreadPoolExecutor
+        adapter, chat, images = self._batch_fixture()
+        row = chat("new")["current"]
+        start, resume = threading.Event(), threading.Event()
+        def provider(*args, control, **kwargs):
+            if not control.batch["done"]:
+                return images[0]
+            start.set()
+            self.assertTrue(resume.wait(10))
+            self.assertTrue(control.cancelled.is_set())
+            return images[1]
+        with patch.object(adapter, "_request", side_effect=provider) as send, ThreadPoolExecutor(1) as pool:
+            task = pool.submit(chat, "batch", row, kind="auto", prompt="four", count=4)
+            try:
+                self.assertTrue(start.wait(5))
+                cid = row["id"]
+                current = chat("read", id=cid)["current"]
+                draft = chat("draft", current, draft="Keep this next draft")
+                self.error("chat_changed", lambda: chat("stop", id=cid, base=draft["version"]))
+                self.assertEqual(chat("progress", id=cid)["batch"], {"total": 4, "done": 1})
+                chat("stop", id=cid, base=row["version"])
+            finally:
+                resume.set()
+            self.assertTrue(task.result(5)["stopped"])
+            self.assertEqual(send.call_count, 2)
+        view = chat("read", id=cid)
+        self.assertEqual(view["draft"], "Keep this next draft")
+        self.assertEqual([turn["image"] for turn in view["turns"]], [True, False])
+        self.assertTrue(view["turns"][1]["reply"]["stopped"])
+        self.assertEqual(view["turns"][1]["reply"]["batch"], {"index": 2, "total": 4})
+        self.assertEqual(view["current"]["spentNano"], 2110000 * 2)
+        self.assertFalse(view["current"]["busy"])
+
     @unittest.skipUnless(os.name == "nt", "Windows current-user credential protection")
     def test_web_search_is_explicit_isolated_and_cited(self):
         from unittest.mock import patch
@@ -1181,15 +1382,21 @@ class AdapterChecks(unittest.TestCase):
             self.assertIn("未找到匹配的版本标签", result["text"])
             self.assertIn("2.1.20", result["text"])
             self.assertIn("repoCommit", ask("那2.2.0呢？", previous_game=True))
+            self.assertIn("repoCommit", ask("那最新版本呢？", "rr"))
+            self.assertIn("repoCommit", ask("它目前的版本是多少？", previous_game=True))
             self.assertIn("repoCommit", ask("What about v2.2.0?", "rr"))
             self.assertIn("repoCommit", ask("RR 最新版本"))
             self.assertIn("No matching version commit", ask("Has RR 2.2.1 been released?")["text"])
             self.assertIn("repoCommit", ask("RR 2.2.0"))
             read.reset_mock()
             self.assertIsNone(ask("What about DifferentApp 2.2.0?", "rr"))
+            self.assertIsNone(ask("那微信 8.0.5 呢？", "rr"))
+            self.assertIsNone(ask("微信现在的版本是多少？", previous_game=True))
             self.assertIsNone(ask("帮我画一张 RR 2.2.0 海报"))
             self.assertIn("2.1.20", ask("RR 本地版本")["text"])
             self.assertNotIn("github", ask("不要查 GitHub，RR 版本？"))
+            for query in ("不联网看看 RR 2.2.0", "禁止联网，RR 的版本？", "RR version offline", "RR 2.2.0, no network"):
+                self.assertNotIn("github", ask(query))
             self.assertNotIn("github", ask("RR 版本？", local_only=True))
             self.assertNotIn("github", ask("other/RandomRealm2 版本？"))
             row["repositoryUrl"] = "https://github.com/other/Random-Realm"

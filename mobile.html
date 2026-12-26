@@ -3,32 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#151b29">
+  <meta name="theme-color" content="#111724">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="Codex Console">
   <title>Codex Console · iPhone</title>
   <link rel="manifest" href="/mobile.webmanifest">
   <link rel="apple-touch-icon" href="/phone/phone-icon-180.png?v=phone-white-72" sizes="180x180">
   <link rel="icon" href="/phone/phone-icon-192.png?v=phone-white-72" type="image/png">
-  <link rel="stylesheet" href="/mobile.css?v=console-mobile-1.2.38">
-  <link rel="stylesheet" href="/transfer-panel.css?v=console-mobile-1.2.38">
-  <script src="/transfer-panel.js?v=console-mobile-1.2.38" defer></script>
-  <link rel="stylesheet" href="/workflow-panel.css?v=console-mobile-1.2.38">
-  <script src="/workflow-panel.js?v=console-mobile-1.2.38" defer></script>
-  <link rel="stylesheet" href="/codex-work-panel.css?v=console-mobile-1.2.38">
-  <script src="/codex-work-panel.js?v=console-mobile-1.2.38" defer></script>
-  <link rel="stylesheet" href="/incubator-panel.css?v=console-mobile-1.2.38">
-  <script src="/incubator-panel.js?v=console-mobile-1.2.38" defer></script>
-  <link rel="stylesheet" href="/conversations-panel.css?v=console-mobile-1.2.38">
-  <script src="/conversations-panel.js?v=console-mobile-1.2.38" defer></script>
-  <link rel="stylesheet" href="/mobile-dialogue.css?v=console-mobile-1.2.38">
-  <script src="/mobile-dialogue.js?v=console-mobile-1.2.38" defer></script>
-  <script src="/mobile-handoff.js?v=console-mobile-1.2.38" defer></script>
-  <script src="/console-ai-voice.js?v=console-mobile-1.2.38" defer></script>
-  <script src="/plan-inbox.js?v=console-mobile-1.2.38" defer></script>
-  <script src="/mobile-api.js?v=console-mobile-1.2.38" defer></script>
-  <script src="/mobile.js?v=console-mobile-1.2.38" defer></script>
+  <link rel="stylesheet" href="/mobile.css?v=console-mobile-1.2.45">
+  <link rel="stylesheet" href="/transfer-panel.css?v=console-mobile-1.2.45">
+  <script src="/transfer-panel.js?v=console-mobile-1.2.45" defer></script>
+  <!-- Older paired pages check these URLs before upgrading. Modern phones skip the retired scripts. -->
+  <script src="/workflow-panel.js?v=console-mobile-1.2.45" nomodule defer></script>
+  <script src="/codex-work-panel.js?v=console-mobile-1.2.45" nomodule defer></script>
+  <script src="/incubator-panel.js?v=console-mobile-1.2.45" nomodule defer></script>
+  <script src="/conversations-panel.js?v=console-mobile-1.2.45" nomodule defer></script>
+  <link rel="stylesheet" href="/mobile-dialogue.css?v=console-mobile-1.2.45">
+  <script src="/mobile-dialogue.js?v=console-mobile-1.2.45" nomodule defer></script>
+  <script src="/mobile-handoff.js?v=console-mobile-1.2.45" defer></script>
+  <script src="/console-ai-voice.js?v=console-mobile-1.2.45" defer></script>
+  <script src="/plan-inbox.js?v=console-mobile-1.2.45" defer></script>
+  <script src="/mobile-api.js?v=console-mobile-1.2.45" defer></script>
+  <script src="/mobile.js?v=console-mobile-1.2.45" defer></script>
 </head>
 <body>
   <header class="app-header" id="appHeader">
@@ -39,7 +36,7 @@
     <section id="pairScreen" class="pair-screen" aria-labelledby="pairTitle">
       <div class="pair-symbol" aria-hidden="true">⌘</div>
       <h2 id="pairTitle">连接你的电脑</h2>
-      <p class="muted">手机和电脑连接同一 Wi-Fi，扫描电脑 Console「互传 → 连接手机」的二维码即可自动连接。也可以输入配对码。</p>
+      <p class="muted">在同一 Wi-Fi 下扫描电脑「互传」里的二维码，或输入配对码。连接后可查看和继续电脑上的 API 对话。</p>
       <form id="pairForm">
         <label for="pairCode">配对码</label>
         <input id="pairCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" minlength="6" required placeholder="6 位数字" aria-describedby="pairNotice">
@@ -59,34 +56,48 @@
     <div id="appScreen" hidden>
       <div class="toolbar"><p id="updatedLabel" class="muted"></p><button id="refreshButton" class="text-button" type="button">刷新</button></div>
       <p id="appNotice" class="notice" role="status" aria-live="polite"></p>
-      <section id="workPanel" class="tab-panel" hidden aria-label="工作记录">
-        <div id="phoneDialoguePanel"></div>
-        <nav class="work-view-nav" aria-label="Console 工作区"><button type="button" data-work-view="dialogue" aria-pressed="true">返回对话</button><button type="button" data-work-view="plan">Plan</button><button type="button" data-work-view="api">ChatGPT API</button><button type="button" data-work-view="ideas" aria-pressed="false">任务工作区</button><button type="button" data-work-view="agents" aria-pressed="false">Work Agents</button><details class="work-view-more"><summary>其它入口</summary><button type="button" data-work-view="conversations" aria-pressed="false">Projects / Recents · 会话</button><button type="button" data-work-view="workflow" aria-pressed="false">独立工作记录</button></details></nav>
+      <section id="workPanel" class="tab-panel" hidden aria-label="ChatGPT 与 Plan">
+        <details id="phonePlanTools" hidden>
+          <summary>清单</summary>
+          <section id="tasksPanel" aria-label="电脑执行清单">
+            <p id="planNotice" class="muted small">与电脑同步 · 只读</p>
+            <div id="taskGroups" class="card-stack"></div>
+            <button id="savePlanSnapshot" type="button" class="text-button" disabled>保存计划快照</button>
+          </section>
+        </details>
         <section id="phonePlanInbox" hidden></section>
         <section id="phoneApiPanel" hidden>
-          <div class="phone-api-row"><h2>ChatGPT API</h2><button id="phoneApiNew">新对话</button></div>
-          <div class="phone-api-row"><select id="phoneApiChats" aria-label="手机 API 对话"></select><button id="phoneApiRefresh">刷新</button></div>
+          <div class="phone-api-row">
+            <button id="phoneApiHistory" type="button" aria-haspopup="dialog" aria-controls="phoneApiDrawer" aria-label="对话历史"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M9 4v16"/></svg></button>
+            <h2 id="phoneApiTitle">ChatGPT</h2>
+            <button id="phoneApiNew" type="button" aria-label="新对话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M9 15l4-1 8-8a2 2 0 0 0-3-3l-8 8z"/></svg></button>
+          </div>
+          <dialog id="phoneApiDrawer" class="dialogue-sidebar" aria-labelledby="phoneHistoryTitle">
+            <div class="phone-api-row">
+              <h2 id="phoneHistoryTitle">ChatGPT</h2>
+              <button id="phoneApiRefresh" type="button" aria-label="刷新对话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7"/></svg></button>
+              <button id="phoneApiClose" type="button" aria-label="关闭对话历史"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+            </div>
+            <input id="phoneApiSearch" type="search" autocomplete="off" aria-label="搜索对话" placeholder="搜索对话">
+            <div id="phoneApiChats" aria-label="同步的对话"></div>
+          </dialog>
           <div id="phoneApiLog" role="log"></div>
-          <p id="phoneApiInfo" role="status"></p>
-          <textarea id="phoneApiPrompt" maxlength="24000" rows="2" placeholder="问 ChatGPT…" aria-label="输入问题"></textarea>
-          <div class="phone-api-row"><small>与电脑共享本机发起的对话 · API 按量计费</small><button class="primary" id="phoneApiSend" disabled>发送</button></div>
+          <div class="phone-api-composer">
+            <p id="phoneApiInfo" role="status"></p>
+            <div class="phone-api-entry">
+              <textarea id="phoneApiPrompt" maxlength="24000" rows="1" placeholder="问 ChatGPT…" aria-label="输入问题"></textarea>
+              <button type="button" class="primary" id="phoneApiSend" aria-label="发送" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+            </div>
+            <small>与电脑同步 · API 按量计费</small>
+          </div>
         </section>
-        <div id="phoneWorkIdeas"><div id="phoneIncubatorPanel"></div></div>
-        <div id="phoneConversationsPanel" hidden></div>
-        <div id="phoneCodexWorkPanel" hidden></div>
-        <p id="phoneWorkNotice" class="muted small">Console 工作区 · 任务底稿、Chat、Work 和 Output 在同一处。保存不等于执行。</p>
-        <details id="phoneWorkflowDetails" class="document-section" hidden><summary>工作记录与电脑执行</summary><div id="phoneWorkflowPanel"></div></details>
-        <details class="document-section"><summary>执行清单</summary>
-      <section id="tasksPanel" aria-labelledby="tasksTitle">
-        <div class="section-title"><div><p class="eyebrow">当前重要计划</p><h2 id="tasksTitle">计划清单</h2></div><span class="pill">只读</span></div>
-        <p id="planNotice" class="muted small">电脑 → 手机，每 5 秒更新；修改请在电脑完成。</p>
-        <div id="taskGroups" class="card-stack"></div>
-        <button id="savePlanSnapshot" type="button" class="text-button" disabled>保存计划快照</button><p class="muted small">此页面连接电脑读取计划。保存快照后，可在离线 App「资料与更新」导入；不会自动改写离线 App 的资料。</p>
-      </section>
-        </details>
       </section>
       <section id="transferPanel" class="tab-panel" hidden aria-label="手机和电脑互传">
         <div id="phoneTransferPanel"></div>
+        <details class="document-section"><summary>导入想法包</summary>
+          <input type="file" id="phoneIdeaImport" accept=".console-idea,application/json" aria-label="选择手机想法包">
+          <p id="phoneIdeaImportStatus" class="notice" role="status"></p>
+        </details>
       </section>
 
       <section id="musicPanel" class="tab-panel" hidden aria-labelledby="musicTitle">
@@ -126,14 +137,19 @@
         <details class="document-section"><summary>参考资料 <span class="muted small">给人看</span></summary><div id="referenceList" class="card-stack"></div></details>
         <details class="document-section"><summary>AI 原始记录 <span class="muted small">需要时展开</span></summary><div id="recordList" class="card-stack"></div></details>
       </section>
-      <details class="session-settings"><summary>连接设置</summary><p class="muted small">已记住的手机可在同一 Wi-Fi 下再次进入。原主屏幕 App 保留离线资料与音乐。</p><p class="muted small">断开会撤销这台手机的记忆，之后需重新扫码或输入配对码。</p><button id="logoutButton" type="button" class="secondary">断开并忘记这台手机</button></details>
+      <section id="morePanel" class="tab-panel" hidden aria-label="更多">
+        <h2>更多</h2>
+        <div class="phone-link-list"><button id="openDocuments" type="button">文档、资源库与设备概况</button></div>
+        <details class="session-settings"><summary>连接管理</summary><p class="muted small">断开后需重新扫码或输入配对码。</p><button id="logoutButton" type="button" class="secondary">断开并忘记这台手机</button></details>
+      </section>
     </div>
   </main>
   <nav id="bottomNav" class="bottom-nav" hidden aria-label="主要页面">
-    <button type="button" data-tab="work" aria-pressed="true"><span aria-hidden="true">▧</span>工作</button>
-    <button type="button" data-tab="transfer" aria-pressed="false"><span aria-hidden="true">⇄</span>Transfer</button>
-    <button type="button" data-tab="music" aria-pressed="false"><span aria-hidden="true">♫</span>音乐</button>
-    <button type="button" data-tab="documents" aria-pressed="false"><span aria-hidden="true">▤</span>资料</button>
+    <button type="button" data-tab="api" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 11.5a9 9 0 0 1-9 9 10 10 0 0 1-4-.9L3 21l1.4-5A9 9 0 1 1 21 11.5ZM8.5 10h7M8.5 14h4"/></svg>ChatGPT</button>
+    <button type="button" data-tab="plan" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 4h10a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2Zm0-1h8v4H8zM8 12h8M8 16h5"/></svg>Plan</button>
+    <button type="button" data-tab="music" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 17.5V5l12-2v12.5M9 9l12-2M9 17.5a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0Zm12-2a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0Z"/></svg>音乐</button>
+    <button type="button" data-tab="transfer" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 8h17l-5-5m6 13H4l5 5"/></svg>互传</button>
+    <button type="button" data-tab="more" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12a.9.9 0 1 1-1.8 0 .9.9 0 1 1 1.8 0Zm8 0a.9.9 0 1 1-1.8 0 .9.9 0 1 1 1.8 0Zm8 0a.9.9 0 1 1-1.8 0 .9.9 0 1 1 1.8 0Z"/></svg>更多</button>
   </nav>
   <section id="readerScreen" class="reader-screen" hidden aria-labelledby="readerTitle" tabindex="-1">
     <header class="reader-toolbar"><button id="readerBack" type="button" class="text-button">‹ 返回</button><div class="reader-font"><button id="fontSmaller" type="button" aria-label="缩小文字">A−</button><button id="fontLarger" type="button" aria-label="放大文字">A+</button></div></header>

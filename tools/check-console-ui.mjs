@@ -220,7 +220,7 @@ function staticChecks() {
       && ensureModuleDataSource.indexOf("loadedModuleData.add(moduleId)") < ensureModuleDataSource.indexOf(".catch(() => {})")
       && ensureModuleDataSource.indexOf("loadedModuleData.add(moduleId)") > ensureModuleDataSource.indexOf(".then(succeeded =>")
       && ensureModuleDataSource.includes("if (succeeded !== false) loadedModuleData.add(moduleId);")
-      && appSource.includes("function loadActiveConsoleWorkspaceViewData()")
+      && appSource.includes("function loadActiveConsoleWorkspaceViewData(")
       && consoleWorkspaceSource.includes('runtimeActivityReady && isModuleForeground("workspace")')
       && appSource.includes("function scheduleProductUpdateStatusCheck(options = {})")
       && appSource.includes('window.requestIdleCallback(run, { timeout: 1200 })')
@@ -266,16 +266,21 @@ function staticChecks() {
       && !consoleHtml.includes('id="collaborationDownloadsTab"')
       && !consoleHtml.includes('id="consoleDownloadsTab"')
       && !consoleHtml.includes('id="consoleDownloadsView"')
-      && consoleHtml.match(/data-console-view-target=/g)?.length === 5
+      && [...consoleHtml.matchAll(/data-console-view-target="([^"]+)"/g)].map(m => m[1]).join(",") === "work,document"
+      && consoleHtml.includes('id="phoneCompanionOpen"')
+      && consoleHtml.includes('id="consoleManagementOpen"')
+      && !consoleHtml.includes('data-console-view="collaboration"')
+      && !consoleHtml.includes('class="blender-hub-card')
+      && [...consoleHtml.matchAll(/data-blender-view-jump="([^"]+)"/g)].map(m => m[1]).join(",") === "builder,character"
       && consoleHtml.includes('data-module-panel="chatgpt"')
       && !consoleHtml.includes('id="consoleAiTab"')
       && consoleHtml.includes('id="consoleWorkTab"')
       && consoleHtml.includes('id="desktopWorkflowPanel"')
       && consoleHtml.includes('src="workflow-panel.js?')
-      && consoleHtml.includes('id="consoleTransferTab"')
-      && consoleHtml.includes('id="desktopTransferPanel"')
-      && consoleHtml.includes('src="transfer-panel.js?')
-      && appSource.includes("bindConsoleTransfer();")
+      && !consoleHtml.includes('id="consoleTransferTab"')
+      && !consoleHtml.includes('id="desktopTransferPanel"')
+      && !consoleHtml.includes('src="transfer-panel.js?')
+      && appSource.includes("bindConsoleWorkPanels();")
       && consoleHtml.includes('id="consoleDocumentView"')
       && consoleHtml.includes('id="documentCollect"')
       && consoleHtml.indexOf('id="consoleWorkTab"') < consoleHtml.indexOf('id="consoleDocumentTab"')
@@ -300,12 +305,12 @@ function staticChecks() {
       && consoleHtml.indexOf('id="collaborationDownloadsView"') < consoleHtml.indexOf('id="blenderHubPanel"')
       && consoleHtml.indexOf('id="blenderHubPanel"') < consoleHtml.indexOf('id="blenderGithubSharePanel"')
       && consoleHtml.indexOf('id="blenderGithubSharePanel"') < consoleHtml.indexOf('id="collaborationFeedbackView"'),
-    "Console Collaboration single-page layout is incomplete"
+    "Console settings or shortcuts are missing"
   );
   assert(
     consoleHtml.includes('id="documentUnreadBadge"')
       && consoleHtml.indexOf('id="consoleWorkTab"') < consoleHtml.indexOf('id="consoleDocumentTab"')
-      && consoleHtml.indexOf('id="consoleDocumentTab"') < consoleHtml.indexOf('id="consoleCollaborationTab"')
+      && !consoleHtml.includes('id="consoleCollaborationTab"')
       && consoleHtml.indexOf('class="candidate-strip workspace-todos"') < consoleHtml.indexOf('class="panel desktop-layout-panel')
       && consoleHtml.includes('id="documentInboxTabs"')
       && consoleHtml.includes('id="documentInboxTabLater"')
@@ -468,7 +473,7 @@ async function documentStateChecks() {
   let resumed = 0;
   context.loadDocumentLibrary = () => { resumed += 1; };
   context.documentLibrary.busy = true; context.refreshDocumentOnFocus();
-  context.documentLibrary.busy = false; context.activeConsoleView = "common"; context.refreshDocumentOnFocus();
+  context.documentLibrary.busy = false; context.activeConsoleView = "work"; context.refreshDocumentOnFocus();
   context.activeConsoleView = "document"; context.foreground = false; context.refreshDocumentOnFocus();
   context.foreground = true; context.refreshDocumentOnFocus();
   assert(resumed === 1, "Focus refresh ran while busy or outside the foreground Document view");
@@ -726,12 +731,12 @@ async function checkWorkspaceLoadingPolicies(client) {
       loadBlenderGithubShare = async () => { calls.github += 1; };
 
       activeModuleId = 'music';
-      setConsoleWorkspaceView('collaboration', { persist: false });
+      setConsoleWorkspaceView('management', { persist: false });
       await Promise.resolve();
       const backgroundCalls = { ...calls };
 
       activeModuleId = 'workspace';
-      setConsoleWorkspaceView('collaboration', { persist: false });
+      setConsoleWorkspaceView('management', { persist: false });
       await Promise.resolve();
       const foregroundCalls = { ...calls };
 
@@ -808,8 +813,8 @@ async function checkWorkspaceLoadingPolicies(client) {
       && state.backgroundCalls.downloadMap === 0
       && state.backgroundCalls.github === 0
       && state.foregroundCalls.feedback === 1
-      && state.foregroundCalls.downloadMap === 1
-      && state.foregroundCalls.github === 1
+      && state.foregroundCalls.downloadMap === 0
+      && state.foregroundCalls.github === 0
       && state.idleScheduled
       && state.workspaceImmediate
       && state.failedLoadStayedRetryable
@@ -1255,7 +1260,7 @@ async function runBrowserChecks(client) {
     active: document.querySelector('.console-subtab.active')?.dataset.consoleViewTarget || '',
     workVisible: !document.querySelector('#consoleWorkView')?.hidden,
     documentHidden: Boolean(document.querySelector('#consoleDocumentView')?.hidden),
-    commonHidden: Boolean(document.querySelector('#consoleCommonView')?.hidden),
+    commonHidden: Boolean(document.querySelector('#consoleCommonView')?.closest('[hidden]')),
     collaborationHidden: Boolean(document.querySelector('#consoleCollaborationView')?.hidden)
   })`);
   assert(
@@ -1270,7 +1275,7 @@ async function runBrowserChecks(client) {
   const consoleCommonState = await evaluate(client, `({
     active: document.querySelector('.console-subtab.active')?.dataset.consoleViewTarget || '',
     documentVisible: !document.querySelector('#consoleDocumentView')?.hidden,
-    commonVisible: !document.querySelector('#consoleCommonView')?.hidden,
+    commonVisible: Boolean(document.querySelector('#consoleDocumentView #consoleCommonView')?.getClientRects().length),
     collaborationHidden: Boolean(document.querySelector('#consoleCollaborationView')?.hidden),
     tabs: document.querySelectorAll('[data-console-view-target]').length,
     collaborationTabs: document.querySelectorAll('[data-collaboration-view-target]').length
@@ -1278,13 +1283,13 @@ async function runBrowserChecks(client) {
   assert(
     consoleCommonState.active === "document"
       && consoleCommonState.documentVisible
-      && !consoleCommonState.commonVisible
+      && consoleCommonState.commonVisible
       && consoleCommonState.collaborationHidden
-      && consoleCommonState.tabs === 5
+      && consoleCommonState.tabs === 2
       && consoleCommonState.collaborationTabs === 0,
     `Console device overview did not open from its tab: ${JSON.stringify(consoleCommonState)}`
   );
-  await evaluate(client, `document.querySelector('[data-console-view-target="collaboration"]')?.click()`);
+  await evaluate(client, `document.getElementById('consoleManagementOpen').click()`);
   await waitForValue(
     () => evaluate(client, "Boolean(feedbackConfig)"),
     Boolean,
@@ -1294,7 +1299,7 @@ async function runBrowserChecks(client) {
   );
   const consoleCollaborationState = await evaluate(client, `({
     active: document.querySelector('.console-subtab.active')?.dataset.consoleViewTarget || '',
-    commonHidden: Boolean(document.querySelector('#consoleCommonView')?.hidden),
+    commonHidden: Boolean(document.querySelector('#consoleCommonView')?.closest('[hidden]')),
     collaborationVisible: !document.querySelector('#consoleCollaborationView')?.hidden,
     feedbackSubviewVisible: !document.querySelector('#collaborationFeedbackView')?.hidden,
     downloadsSubviewVisible: !document.querySelector('#collaborationDownloadsView')?.hidden,
@@ -1310,7 +1315,7 @@ async function runBrowserChecks(client) {
     adminSetupAvailable: Boolean(feedbackConfig?.adminSetupAvailable || feedbackConfig?.adminEnabled)
   })`);
   assert(
-    consoleCollaborationState.active === "collaboration"
+    consoleCollaborationState.active === "document"
       && consoleCollaborationState.commonHidden
       && consoleCollaborationState.collaborationVisible
       && consoleCollaborationState.feedbackSubviewVisible
@@ -1357,6 +1362,15 @@ async function runBrowserChecks(client) {
       )),
     `Feedback dropdown view switching is incomplete: ${JSON.stringify(feedbackViewState)}`
   );
+  const foldedPanels = await evaluate(client, `(() => {
+    document.getElementById("consolePluginTools").open = true;
+    const toggles = Array.from(document.querySelectorAll('#consoleCollaborationView [data-collaboration-collapse][aria-expanded="false"]'));
+    const folded = toggles.filter(t => document.getElementById(t.getAttribute("aria-controls"))?.hidden).map(t => t.id);
+    for (const toggle of toggles) toggle.click();
+    return folded;
+  })()`);
+  assert(foldedPanels.join(",") === "downloadMapCollapse,blenderHubCollapse,blenderGithubToggle,feedbackPanelCollapse",
+    "Low-frequency panels should start collapsed");
   const feedbackPollingVisibility = await evaluate(client, `(() => {
     const originalConfig = feedbackConfig;
     const originalModule = activeModuleId;
@@ -1367,7 +1381,7 @@ async function runBrowserChecks(client) {
     try {
       feedbackConfig = { ...(feedbackConfig || {}), adminEnabled: true };
       activeModuleId = 'workspace';
-      activeConsoleView = 'collaboration';
+      activeConsoleView = 'management';
       activeFeedbackView = 'report';
       if (body) body.hidden = false;
       const report = feedbackInboxPollingAllowed();
@@ -1376,7 +1390,7 @@ async function runBrowserChecks(client) {
       if (body) body.hidden = true;
       const collapsed = feedbackInboxPollingAllowed();
       if (body) body.hidden = false;
-      activeConsoleView = 'common';
+      activeConsoleView = 'document';
       const common = feedbackInboxPollingAllowed();
       return { report, received, collapsed, common };
     } finally {
@@ -1652,7 +1666,7 @@ async function runBrowserChecks(client) {
     selector.dispatchEvent(new Event('change', { bubbles: true }));
     return {
       active: document.querySelector('.console-subtab.active')?.dataset.consoleViewTarget || '',
-      commonHidden: Boolean(document.querySelector('#consoleCommonView')?.hidden),
+      commonHidden: Boolean(document.querySelector('#consoleCommonView')?.closest('[hidden]')),
       collaborationVisible: !document.querySelector('#consoleCollaborationView')?.hidden,
       feedbackVisible: !document.querySelector('#collaborationFeedbackView')?.hidden,
       downloadsVisible: !document.querySelector('#collaborationDownloadsView')?.hidden,
@@ -1677,7 +1691,7 @@ async function runBrowserChecks(client) {
     };
   })()`, true);
   assert(
-    consoleDownloadMapState.active === "collaboration"
+    consoleDownloadMapState.active === "document"
       && consoleDownloadMapState.commonHidden
       && consoleDownloadMapState.collaborationVisible
       && consoleDownloadMapState.feedbackVisible
@@ -1712,9 +1726,11 @@ async function runBrowserChecks(client) {
   );
   await evaluate(client, `(() => {
     activateModule('workspace', false);
-    setConsoleWorkspaceView('collaboration', { persist: false });
+    setConsoleWorkspaceView('management', { persist: false });
   })()`);
-  await evaluate(client, `document.querySelector('[data-console-view-target="common"]')?.click()`);
+  await evaluate(client, `(() => {
+    document.querySelector('#consoleLocalTools .desktop-layout-panel').open = true;
+  })()`);
   await waitForValue(
     () => evaluate(client, `({
       plans: document.querySelectorAll('#desktopLayoutPlan option').length,
@@ -2015,7 +2031,7 @@ async function runBrowserChecks(client) {
   );
   await clickModule(client, "workspace");
   await evaluate(client, `(() => {
-    setConsoleWorkspaceView('collaboration', { persist: false });
+    setConsoleWorkspaceView('management', { persist: false });
   })()`);
 
   await waitForValue(
@@ -2299,7 +2315,7 @@ async function runBrowserChecks(client) {
     await clickModule(client, screenshotModule);
     if (screenshotModule === "workspace") {
       await evaluate(client, `(() => {
-        setConsoleWorkspaceView('collaboration', { persist: false });
+        setConsoleWorkspaceView('management', { persist: false });
       })()`);
     }
     const screenshotBlenderView = process.env.CONSOLE_UI_SCREENSHOT_BLENDER_VIEW || "";

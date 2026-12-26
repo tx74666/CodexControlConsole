@@ -474,7 +474,8 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                     with read_transfer_request(self.headers, self.rfile) as (fields, files):
                         result = companion.workflow_service.capture_plan(fields, files, authorize=authorize)
                 elif action in {"assistant/status", "assistant/dictate", "assistant/chat-open",
-                                "assistant/chat-new", "assistant/chat-send", "assistant/chat-png"}:
+                                "assistant/chat-new", "assistant/chat-send", "assistant/chat-png",
+                                "assistant/chat-index", "assistant/chat-older"}:
                     from console_ai import desktop_ai
                     adapter = companion.workflow_service.models
                     if adapter is None:
@@ -484,7 +485,8 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                     session = authorize()
                     identity = "device:" + session["deviceId"] if session.get("deviceId") else "session:" + token
                     scope = hashlib.sha256(identity.encode()).digest()
-                    result = desktop_ai(adapter, op, body, phone_scope=scope)
+                    result = desktop_ai(adapter, op, body, phone_scope=scope,
+                                        phone_paired=lambda: companion.is_paired(token, peer))
                 elif action == "upload":
                     with read_transfer_request(self.headers, self.rfile, allowed_fields={"requestId", "recordId"}) as (fields, files):
                         authorize()

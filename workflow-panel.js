@@ -376,7 +376,7 @@
       if (state.config?.appDiscussion?.enabled === false) return "App 讨论入口暂时不可用，内容仍保留在草稿。";
       if (openDiscussion()) return openDiscussion().appDispatch.status === "needs_review" ? "上次讨论的送达情况需要核对，暂不重复发送。" : "上次讨论正在处理，回复回来后可以继续。";
       if (state.outbox.some(item => item.path === "discuss" && item.payload.recordId === state.recordId && item.payload.appTarget)) return "上一轮讨论尚未确认送达，请先原请求重试。";
-      const target = discussionTarget(), known = state.targets.find(item => item.id === target.threadId && item.kind === target.kind);
+      const target = discussionTarget(), known = target.threadId && state.targets.find(item => item.id === target.threadId && item.kind === target.kind);
       if (discussionHasImages() && target.kind === "chatgpt") return "ChatGPT 当前只能接收文字。请取消“带上当前图片”再发送。";
       if (target.mode === "new") return !target.name.trim() ? "请填写新聊天名称。" : "";
       if (!target.threadId || !known) return state.targetsError || "请在讨论对象中选择已有会话。";
@@ -384,10 +384,34 @@
       if (discussionHasImages() && known.hostId !== "local") return "当前图片只能交给本机 Codex 会话；请选择本机目标。";
       return "";
     }
+    // Target refreshes replace the array. Typing and polling only need to sync the selection.
+    const threadLists = new WeakMap();
+    function renderThreadOptions(control, target) {
+      let list = threadLists.get(control);
+      if (!list || list.source !== state.targets || list.kind !== target.kind) {
+        const items = [{ id: "", name: "选择已有会话" }];
+        for (const item of state.targets) {
+          if (item.kind !== target.kind || item.kind === "codex" && item.hostId !== "local") continue;
+          items.push({ id: item.id, name: item.name || item.title || item.id });
+        }
+        list = { source: state.targets, kind: target.kind, items, ids: new Set(items.map(item => item.id)) };
+        threadLists.set(control, list);
+      }
+      // A saved discussion may reference a thread still syncing. Plan review must require a listed target.
+      const id = target.threadId || "", listed = list.ids.has(id);
+      const missing = control === discussionThread && !listed ? id : "";
+      const label = missing ? `${target.name}（待核对）` : "";
+      const value = listed ? id : missing;
+      if (list.missing !== missing || list.label !== label) {
+        setOptions(control, missing ? [...list.items, { id: missing, name: label }] : list.items, value);
+        list.missing = missing;
+        list.label = label;
+      } else if (control.value !== value) control.value = value;
+    }
     function renderDiscussion() {
-      const target = discussionTarget(), app = Boolean(state.task) || state.discussionChannel !== "model", mode = `${target.kind}:${target.mode}`, known = state.targets.find(item => item.id === target.threadId && item.kind === target.kind), choices = state.targets.filter(item => item.kind === target.kind && (item.kind !== "codex" || item.hostId === "local"));
+      const target = discussionTarget(), app = Boolean(state.task) || state.discussionChannel !== "model", mode = `${target.kind}:${target.mode}`, known = target.threadId && state.targets.find(item => item.id === target.threadId && item.kind === target.kind);
       discussionChannel.parentElement.hidden = Boolean(state.task); discussionChannel.value = state.task ? "app" : state.discussionChannel; discussionMode.value = mode; discussionName.value = target.name; discussionImages.checked = state.discussionImages[draftKey()] !== false;
-      setOptions(discussionThread, [{ id: "", name: "选择已有会话" }, ...choices.map(item => ({ id: item.id, name: item.name || item.title || item.id })), ...(target.threadId && !choices.some(item => item.id === target.threadId) ? [{ id: target.threadId, name: `${target.name}（待核对）` }] : [])], target.threadId);
+      renderThreadOptions(discussionThread, target);
       discussionMode.parentElement.hidden = !app; discussionThread.parentElement.hidden = !app || target.mode !== "existing"; discussionName.parentElement.hidden = !app || target.mode !== "new";
       discussionSummary.textContent = app ? `讨论到 ${target.kind === "chatgpt" ? "ChatGPT" : "Codex"} · ${target.mode === "new" ? `新聊天：${target.name}` : known?.name || known?.title || target.name}${!discussionImages.checked ? " · 仅文字" : ""}` : "讨论到模型服务（可选）";
       discussionHelp.textContent = app ? "只分析与讨论，回答回到当前记录；电脑操作需另行确认派工。" : "使用已配置的模型服务；不会自动切换服务或执行项目操作。";
@@ -537,8 +561,8 @@
     function renderPlanReview() {
       const planning = Boolean(state.review && !state.review.scriptProposal && !state.review.actionProposal && !state.review.nativeWork && action.value === "app_plan"); planReview.hidden = !planning;
       if (!planning) return;
-      const target = state.review.appTarget || {}, known = state.targets.find(item => item.id === target.threadId && item.kind === target.kind), choices = state.targets.filter(item => item.kind === target.kind && (item.kind !== "codex" || item.hostId === "local")); planMode.value = `${target.kind}:${target.mode}`; planName.value = target.name || ""; planImages.checked = state.review.planImages !== false;
-      setOptions(planThread, [{ id: "", name: "选择已有会话" }, ...choices.map(item => ({ id: item.id, name: item.name || item.title || item.id }))], target.threadId); planThread.parentElement.hidden = target.mode !== "existing"; planName.parentElement.hidden = target.mode !== "new";
+      const target = state.review.appTarget || {}, known = target.threadId && state.targets.find(item => item.id === target.threadId && item.kind === target.kind); planMode.value = `${target.kind}:${target.mode}`; planName.value = target.name || ""; planImages.checked = state.review.planImages !== false;
+      renderThreadOptions(planThread, target); planThread.parentElement.hidden = target.mode !== "existing"; planName.parentElement.hidden = target.mode !== "new";
       planDestination.textContent = `准备方案到 ${target.kind === "chatgpt" ? "ChatGPT" : "Codex"} · ${target.mode === "new" ? `新聊天：${target.name || "待填写"}` : known?.name || known?.title || "待选择已有会话"}`;
     }
     async function dispatch() {
@@ -641,16 +665,32 @@
       }
       return labels.size === 1 ? [...labels][0] : "来源未确认";
     }
-    function renderDetail() { if (revealTarget?.recordId !== state.recordId) closeImageMenu(); image.hidden = !state.detail; thumbnails.replaceChildren(); logText.textContent = ""; explanationText.textContent = state.task?.body || state.detail?.record.description || state.detail?.record.title || ""; title.textContent = phone ? "工作记录" : state.detail?.record.title || "工作记录"; title.hidden = Boolean(state.task); conversationSummary.textContent = state.task ? "Output · 讨论与修改" : "评价与讨论";
-      const attachments = state.detail?.attachments || [], main = attachments.find(item => item.id === state.primaryId), url = safeAsset(main?.previewUrl || main?.url); image.src = url; image.hidden = !url; enlarge.hidden = !url; imageEmpty.hidden = Boolean(url);
-      for (const asset of attachments.filter(item => /^image\//.test(item.mimeType || item.mime || item.type || ""))) {
+    // Attachment URLs are served without caching. Keep loaded images between polls, retry failures.
+    let galleryKey;
+    function retryGallery() { galleryKey = null; }
+    image.addEventListener("error", retryGallery);
+    function renderGallery(attachments) {
+      const images = attachments.filter(item => /^image\//.test(item.mimeType || item.mime || item.type || ""));
+      const key = JSON.stringify([state.recordId, state.primaryId, images]);
+      if (galleryKey === key) return;
+      galleryKey = key;
+      thumbnails.replaceChildren();
+      const main = images.find(item => item.id === state.primaryId), url = safeAsset(main?.previewUrl || main?.url);
+      image.src = url; image.hidden = !url; enlarge.hidden = !url; imageEmpty.hidden = Boolean(url);
+      for (const asset of images) {
         const url = safeAsset(asset.previewUrl || asset.url); if (!url) continue;
-        const thumb = node("img"); thumb.src = url; thumb.alt = asset.name || "工作图片";
+        const thumb = node("img"); thumb.addEventListener("error", retryGallery); thumb.src = url; thumb.alt = asset.name || "工作图片";
         const pick = button("", () => { state.primaryId = asset.id; state.selectedAttachments = [asset.id]; save(); renderDetail(); update(); }, "workflow-thumbnail");
         pick.setAttribute("aria-label", `查看并引用 ${asset.name || "图片"}`); pick.setAttribute("aria-pressed", String(asset.id === state.primaryId));
         if (imageMenu) pick.addEventListener("contextmenu", event => showImageMenu(event, asset));
         pick.append(thumb); thumbnails.append(pick);
       }
+    }
+    function renderDetail() {
+      if (revealTarget?.recordId !== state.recordId) closeImageMenu();
+      explanationText.textContent = state.task?.body || state.detail?.record.description || state.detail?.record.title || ""; title.textContent = phone ? "工作记录" : state.detail?.record.title || "工作记录"; title.hidden = Boolean(state.task); conversationSummary.textContent = state.task ? "Output · 讨论与修改" : "评价与讨论";
+      const attachments = state.detail?.attachments || [];
+      renderGallery(attachments);
       const messageNodes = [], currentCards = new Set(), sourceCounts = new Map(), workOutputs = new Map(), capturedOutputs = new Map(); for (const message of state.detail?.messages || []) sourceCounts.set(message.id, (sourceCounts.get(message.id) || 0) + 1); for (const job of state.detail?.jobs || []) { if (job.action === "native_work" && (job.resultMessageId || job.result?.messageId)) workOutputs.set(job.resultMessageId || job.result.messageId, job); const captured = capturedTaskChat(job, state.detail); if (captured) capturedOutputs.set(captured.id, captured.capture); }
       for (const asset of attachments.filter(item => /^audio\//.test(item.mimeType || item.mime || item.type || ""))) messageNodes.push(button(`转写录音：${asset.name || "录音"}`, () => void transcribeAttachment(asset.id)));
       for (const [position, message] of (state.detail?.messages || []).entries()) { const cacheKey = `${state.recordId}:${message.id}${sourceCounts.get(message.id) > 1 ? `:duplicate:${position}` : ""}`, workOutput = workOutputs.get(message.id), capture = capturedOutputs.get(message.id), sourceLabel = answerSource(message), fingerprint = JSON.stringify([message, sourceCounts.get(message.id), Boolean(state.task), workOutput ? workOutput.result?.executionVerified === true : null, capture || null, sourceLabel]), cached = messageCards.get(cacheKey); currentCards.add(cacheKey); if (cached?.fingerprint === fingerprint) { messageNodes.push(cached.card); continue; } const guide = desktopGuideSource(message), card = node("article", "", "workflow-message"), display = messageDisplay(message); card.dataset.messageId = message.id; if (guide) card.dataset.author = "codex_guide"; card.append(node("strong", guide ? "电脑 · Codex Guide · 回复" : workOutput ? workOutput.result?.executionVerified === true ? "Work · 修改结果" : "Work · App 报告（待核验）" : message.role === "assistant" ? `${sourceLabel} · 回复` : { user: message.guideInput?.target === "codex_guide" && message.guideInput.recordId === state.recordId && message.guideInput.sourceUserMessageId === message.id ? "你 · 目标：Codex Guide" : "你", transcript: "语音文字", result: "执行结果" }[message.role] || message.role || "记录"), node("p", display.text)); if (display.folded) { const original = node("details", "", "workflow-original-answer"); original.append(node("summary", "查看完整 App 回答"), node("p", message.text || message.content || "")); card.append(original); }
@@ -671,8 +711,12 @@
       const planNames = { pending: "准备方案 · 等待 App 接收", claimed: "准备方案 · 正在送往 App", waiting: "App 正在准备方案", needs_review: "准备方案 · 需要核对送达", completed: "方案回复已回到记录 · 尚未执行", failed: "准备方案请求未送达" };
       const workNames = { pending: "Work · 等待电脑 Codex 接收", claimed: "Work · 正在送往电脑 Codex", waiting: "Work · 电脑工作区处理中", needs_review: "Work · 需要核对送达或实际修改", completed: "Work · 输出已回到原任务", failed: "Work · 未送达" };
       const jobNodes = [], currentJobs = new Set(), jobCounts = new Map(); for (const job of state.detail?.jobs || []) jobCounts.set(job.id, (jobCounts.get(job.id) || 0) + 1);
+      let log = "";
       for (const [position, job] of (state.detail?.jobs || []).entries()) {
-        const app = job.appDispatch, planning = job.purpose === "execution_plan", work = job.action === "native_work" && app?.sourceType === "workflow_work", caption = work && job.result?.resolvedByUser === true ? "Work · 已结束本轮，保留当前底稿" : app ? (work ? workNames : planning ? planNames : appNames)[app.status] || names[job.status] || job.status : names[job.status] || job.status, cacheKey = `${state.recordId}:${job.id}${jobCounts.get(job.id) > 1 ? `:duplicate:${position}` : ""}`, fingerprint = JSON.stringify(job), cached = jobCards.get(cacheKey); currentJobs.add(cacheKey); logText.textContent += `${job.id} · ${caption}\n${Array.isArray(job.log) ? job.log.join("\n") : job.log || ""}\n`; if (cached?.fingerprint === fingerprint) { jobNodes.push(cached.card); continue; }
+        const app = job.appDispatch, planning = job.purpose === "execution_plan", work = job.action === "native_work" && app?.sourceType === "workflow_work", caption = work && job.result?.resolvedByUser === true ? "Work · 已结束本轮，保留当前底稿" : app ? (work ? workNames : planning ? planNames : appNames)[app.status] || names[job.status] || job.status : names[job.status] || job.status, cacheKey = `${state.recordId}:${job.id}${jobCounts.get(job.id) > 1 ? `:duplicate:${position}` : ""}`, fingerprint = JSON.stringify(job), cached = jobCards.get(cacheKey);
+        currentJobs.add(cacheKey);
+        log += `${job.id} · ${caption}\n${Array.isArray(job.log) ? job.log.join("\n") : job.log || ""}\n`;
+        if (cached?.fingerprint === fingerprint) { jobNodes.push(cached.card); continue; }
         const card = node("article", "", "workflow-job"); card.dataset.jobId = job.id; card.dataset.status = job.status; if (app) card.dataset.appStatus = app.status;
         const heading = node("strong", caption); if (app && ["claimed", "waiting"].includes(app.status)) { const progress = node("span", "", "workflow-app-progress"); progress.setAttribute("aria-label", work ? "等待电脑 Codex Work 修改结果" : planning ? "等待 App 准备执行方案" : "等待 App 讨论回复"); heading.append(progress); } card.append(heading);
         const completed = job.status === "succeeded" && (!app || app.status === "completed"), body = completed ? node("details", "", "workflow-job-history") : card;
@@ -683,6 +727,7 @@
         else if (!app && !job.chatCapture && ["failed", "interrupted", "waiting"].includes(job.status)) { if (job.action === "command" && !job.actionProposal) card.append(button("重新审核指定命令", () => prepareDispatch(job.text || job.instruction || "请审核这次指定命令任务。", { projectId: job.projectId, action: "command" }))); card.append(button(job.status === "waiting" ? "继续任务" : "重试任务", () => void retryJob(job.id))); }
         jobCards.set(cacheKey, { fingerprint, card }); jobNodes.push(card);
       }
+      if (logText.textContent !== log) logText.textContent = log;
       reconcileCards(jobs, jobNodes); for (const cacheKey of jobCards.keys()) if (!currentJobs.has(cacheKey)) jobCards.delete(cacheKey);
     }
     function openImage() { const asset = state.detail?.attachments.find(item => item.id === state.primaryId), url = safeAsset(asset?.url); if (url) { fullImage.src = url; lightbox.hidden = false; } }
@@ -768,7 +813,9 @@
       const previous = state.config?.projects?.find(item => item.id === projectId.value.trim()); if (allowScripts.checked && !previous && !Object.keys(advanced.scriptRunners || {}).length) { notice("请先在 JSON 填写 Python 或 PowerShell 的完整运行程序路径。", true); return; }
       beginNoticeOperation(); state.busy = true; update(); const capabilities = [...new Set([...(previous?.capabilities || ["capture_screen", "result_import"]).filter(item => item !== "generated_script"), ...(allowScripts.checked ? ["generated_script"] : []), ...(advanced.commands?.length ? ["command"] : [])])], projectValue = { id: projectId.value.trim(), name: projectName.value.trim() || projectId.value.trim(), root: projectPath.value.trim(), capabilities, allowGeneratedScripts: allowScripts.checked === true, ...advanced }; try { const payload = { project: projectValue }; await (options.configureProjects ? options.configureProjects(payload) : call("projects", payload)); state.config = await call("config"); renderConfig(); notice("项目授权已保存。"); } catch (error) { if (!error.cancelled) notice(error.message || "项目授权保存失败。", true); } finally { state.busy = false; update(); } }
     async function configureBackground() { if (phone || state.busy) return; beginNoticeOperation(); state.busy = true; update(); try { await call("background", { enabled: background.checked === true }); state.config = await call("config"); renderConfig(); notice("后台接收设置已保存。"); } catch (error) { if (!error.cancelled) notice(error.message, true); } finally { state.busy = false; update(); } }
+    let inactiveSaved = false;
     function update() {
+      inactiveSaved = false;
       fitDraft(); root.dataset.layout = state.layout; root.dataset.task = String(Boolean(state.task)); renderDiscussion(); const locked = state.busy || state.loadingAssets || state.voiceFinishing || state.private || !state.active, script = Boolean(state.review?.scriptProposal), proposal = Boolean(state.review?.actionProposal), nativeWork = Boolean(state.review?.nativeWork), planning = !script && !proposal && !nativeWork && action.value === "app_plan";
       const taskMode = Boolean(state.task); taskModes.hidden = !taskMode;
       if (taskMode && discuss.parentElement !== taskModes) taskModes.append(discuss, execute);
@@ -864,7 +911,28 @@
     document.addEventListener("visibilitychange", () => { window.clearTimeout(state.timer); state.timer = 0; if (document.hidden) { state.voiceEpoch = (state.voiceEpoch || 0) + 1; if (!state.private) saveDraft(); stopVoice("paused"); } else if (state.active) void poll(); });
     function clear() { if (state.private) return; beginNoticeOperation(); notice(""); invalidateHistory(); history.hasMore = false; saveDraft(); activationReload = null; taskOpenEpoch++; workReviewRead++; state.generation += 1; state.sequence += 1; state.voiceEpoch = (state.voiceEpoch || 0) + 1; state.active = false; state.private = true; controllers.forEach(controller => controller.abort()); controllers.clear(); window.clearTimeout(state.timer); stopVoice("clear"); state.voiceFinishing = null; state.busy = state.recording = state.voiceStarting = false; state.detail = null; state.task = null; state.records = []; state.selectedText = ""; state.review = null; state.pending = []; releasePreviews(); draft.value = reviewText.value = apiKey.value = ""; image.src = fullImage.src = ""; lightbox.hidden = true; list.replaceChildren(); renderDetail(); update(); }
     restoreDraft(); renderPending(); renderDetail(); update();
-    return { getWorkSource, setActive(value) { const changed = state.active !== Boolean(value); state.active = Boolean(value); if (state.active && changed) { state.private = false; restoreDraft(); if (state.voiceFinishing) void state.voiceFinishing.finished.then(() => { if (state.active && !state.private) void loadActivatedPanel(); }); else void loadActivatedPanel(); } else if (!state.active) { closeImageMenu(); taskOpenEpoch++; activationReload = null; workReviewRead++; state.voiceEpoch = (state.voiceEpoch || 0) + 1; if (!state.private) saveDraft(); window.clearTimeout(state.timer); stopVoice("paused"); } update(); }, refresh: reload, clear, prepareReload, canReload, hasDraft() { return Boolean(apiKey.value || state.busy || state.recording || state.voiceStarting || state.voiceFinishing || state.pending.length || Object.values(state.pendingCounts).some(count => count > 0) || state.outbox.length || Object.values(state.drafts).some(item => item.text?.trim() || item.review)); }, selectRecord: chooseRecord, openTask, clearTask, getTaskContext() { return !state.private && state.task ? { ...state.task } : null; } };
+    function setActive(value) {
+      const next = Boolean(value), changed = state.active !== next;
+      const idlePause = !phone && !next && !state.private && !activationReload && !workReadBusy && !workSourceComposing && reloadIdle();
+      // Only skip a duplicate desktop pause after a verified save and no intervening UI updates.
+      if (idlePause && !changed && inactiveSaved && state.drafts[draftKey()]?.text === draft.value
+          && (!state.review || state.review.text === reviewText.value)) return;
+      state.active = next;
+      let saved = false;
+      if (next && changed) {
+        state.private = false;
+        restoreDraft();
+        if (state.voiceFinishing) void state.voiceFinishing.finished.then(() => { if (state.active && !state.private) void loadActivatedPanel(); });
+        else void loadActivatedPanel();
+      } else if (!next) {
+        closeImageMenu(); taskOpenEpoch++; activationReload = null; workReviewRead++; state.voiceEpoch = (state.voiceEpoch || 0) + 1;
+        if (!state.private) saved = saveDraft();
+        window.clearTimeout(state.timer); stopVoice("paused");
+      }
+      update();
+      inactiveSaved = idlePause && saved;
+    }
+    return { getWorkSource, setActive, refresh: reload, clear, prepareReload, canReload, hasDraft() { return Boolean(apiKey.value || state.busy || state.recording || state.voiceStarting || state.voiceFinishing || state.pending.length || Object.values(state.pendingCounts).some(count => count > 0) || state.outbox.length || Object.values(state.drafts).some(item => item.text?.trim() || item.review)); }, selectRecord: chooseRecord, openTask, clearTask, getTaskContext() { return !state.private && state.task ? { ...state.task } : null; } };
   }
   window.CodexWorkflowPanel = { create };
 })();

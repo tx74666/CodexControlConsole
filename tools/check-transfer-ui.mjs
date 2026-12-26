@@ -74,11 +74,12 @@ function harness(phone = true, { nativeDialog = true, authClears = true } = {}) 
 }
 let count = 0;
 async function test(name, run) { await run(); console.log(`PASS ${name}`); count++; }
-await test("desktop and LAN mobile expose transfer plus existing sections", () => {
+await test("Desktop pairs from Devices and LAN mobile keeps its transfer section", () => {
   const desktop = readFileSync(new URL("../index.html", import.meta.url), "utf8"), mobile = readFileSync(new URL("../mobile.html", import.meta.url), "utf8");
-  assert.match(desktop, /data-console-view-target="transfer"/); assert.match(desktop, /id="desktopTransferPanel"/);
-  assert.deepEqual([...mobile.matchAll(/data-tab="([^"]+)"/g)].map(value => value[1]), ["work", "transfer", "music", "documents"]);
-  for (const source of [desktop, mobile]) { assert.match(source, /transfer-panel\.js/); assert.match(source, /transfer-panel\.css/); }
+  assert.match(desktop, /id="consoleDocumentView"[^]*?id="phoneCompanionOpen"[^>]+aria-controls="phoneCompanionDialog"/);
+  assert.doesNotMatch(desktop, /data-console-view-target="transfer"|id="desktopTransferPanel"|transfer-panel\.(?:js|css)/);
+  assert.deepEqual([...mobile.matchAll(/data-tab="([^"]+)"/g)].map(value => value[1]), ["api", "plan", "music", "transfer", "more"]);
+  assert.match(mobile, /transfer-panel\.js/); assert.match(mobile, /transfer-panel\.css/);
   assert.doesNotMatch(script, /\.innerHTML|document\.cookie|localStorage|serviceWorker/);
 });
 await test("pairing QR changes with LAN address, reveals no pairing code and falls back to address", () => {
@@ -105,6 +106,30 @@ await test("no automatic requests until a paired transfer page becomes active", 
   assert.equal(h.calls[0].options.credentials, "same-origin"); assert.equal(h.calls[0].options.referrerPolicy, "same-origin"); assert.equal(h.calls[0].options.redirect, "error"); assert.equal(h.calls[0].options.headers["X-Codex-Phone"], "1");
   assert.ok([...h.timers.values()].some(timer => timer.delay === 4000));
   h.panel.setActive(false); assert.equal(h.timers.size, 0);
+});
+await test("phone attachment toggle keeps both image pickers and never sends", async () => {
+  const h = harness(), add = h.button("＋"), menu = h.button("选择图片").parentElement;
+  assert.equal(menu.hidden, true); assert.equal(add.attributes["aria-expanded"], "false");
+  h.type("未发送"); add.click(); assert.equal(menu.hidden, false); assert.equal(add.attributes["aria-expanded"], "true");
+  h.button("从文件选图片").click(); assert.equal(h.all("input")[1].clicked, true); assert.equal(menu.hidden, true);
+  add.click(); h.button("选择图片").click(); assert.equal(h.photos.clicked, true); assert.equal(menu.hidden, true);
+  add.click(); h.form.dispatch("keydown", {key:"Escape"}); assert.equal(menu.hidden, true); assert.equal(add.focused, true);
+  assert.equal(h.calls.length, 0); assert.equal(h.text.value, "未发送");
+  const desktop = harness(false); assert.equal(desktop.button("＋"), undefined); assert.ok(desktop.button("粘贴图片"));
+});
+await test("duplicate activity notifications keep exactly one pending transfer poll", async () => {
+  for (const phone of [false, true]) {
+    const h = harness(phone);
+    h.respond({ messages: [], revision: "r1", hasMore: false });
+    h.panel.setActive(true); await settle();
+    const scheduled = [...h.timers.entries()].filter(([, timer]) => timer.delay === 4000);
+    assert.equal(scheduled.length, 1);
+    h.panel.setActive(true); h.panel.setActive(true); await settle();
+    assert.equal(h.calls.length, 1);
+    assert.deepEqual([...h.timers.entries()], scheduled);
+    h.panel.setActive(false); h.panel.setActive(false);
+    assert.equal(h.timers.size, 0);
+  }
 });
 await test("photos and text upload together, preserving original file and immediate history", async () => {
   const h = harness(); const file = photo(); h.select(file); h.type("  图片说明\n第二行  ");

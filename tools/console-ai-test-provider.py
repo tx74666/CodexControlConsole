@@ -25,7 +25,8 @@ def run(directory):
             return {"data": [{"id": "gpt-6.3-astra"}, {"id": "gpt-5.4-mini"}]}
         payload = json.loads(body)
         sent.append({"route": route, "payload": payload})
-        if request.get("hold"):
+        ordinal = len(sent)
+        if request.get("hold") and ordinal == request.get("holdAt", 1):
             # While a synthetic provider is thinking, service draft writes
             # and chat navigation against the very same in-flight request.
             emit({"held": True})
@@ -34,6 +35,8 @@ def run(directory):
                 if other["action"] == "resume":
                     break
                 respond(other)
+        if request.get("failAt") == ordinal:
+            raise WorkflowModelError("ai_read_timeout", "fixture", 502)
         if request.get("fail") == "timeout":
             raise WorkflowModelError("ai_read_timeout", "fixture", 502)
         if request.get("fail"):

@@ -2,15 +2,18 @@
 import base64
 import json
 import re
+import time
 import uuid
 
 from workflow_models import _error, _text
 
 REALTIME = "gpt-realtime-2.1"
 TRANSCRIBE = "gpt-transcribe"
+LIVE_TRANSCRIBE = "gpt-live-transcribe"
 VOICES = ("marin", "cedar", "alloy", "coral", "sage", "verse")
 FIELDS = {
     "dictate": {"revision", "mime", "audio"},
+    "dictate-live": {"revision", "sdp"},
     "voice-call": {"revision", "sdp", "voice", "language", "images"},
 }
 
@@ -58,14 +61,44 @@ def _form(fields, file=None):
     return b"".join(parts), "multipart/form-data; boundary=" + boundary
 
 
+def _dictation_call(adapter, endpoint, key, sdp):
+    # Bind this browser's offer to transcription only. Neither the project key
+    # nor the ephemeral credential is returned to the browser or stored.
+    config = {"type": "transcription", "audio": {"input": {
+        "format": {"type": "audio/pcm", "rate": 24000},
+        "transcription": {"model": LIVE_TRANSCRIBE},
+        "turn_detection": None,
+    }}}
+    secret = adapter._request(endpoint, key, "realtime/client_secrets",
+                              json.dumps({"session": config}).encode(), desktop_ai=True)
+    token = secret.get("value")
+    try:
+        bound = secret["session"]
+        valid = (isinstance(token, str) and re.fullmatch(r"[!-~]{8,8192}", token)
+                 and token != key and secret["expires_at"] > time.time()
+                 and bound["type"] == "transcription"
+                 and bound["audio"]["input"]["transcription"]["model"] == LIVE_TRANSCRIBE)
+    except (TypeError, KeyError):
+        valid = False
+    if not valid:
+        _error("invalid_provider_response", "实时听写会话无效。", 502)
+    result = adapter._request(endpoint, token, "realtime/calls", sdp.encode(), "application/sdp", desktop_ai=True)
+    if token in result.get("sdp", ""):
+        _error("invalid_provider_response", "实时听写连接无效。", 502)
+    return result
+
+
 def request(adapter, endpoint, key, action, body):
-    if action == "voice-call":
+    if action in ("voice-call", "dictate-live"):
         sdp = _text(body["sdp"], 64000, empty=False)
         if (not sdp.startswith("v=0") or not re.search(r"^m=audio ", sdp, re.M)
                 or re.search(r"^m=(?!audio |application )", sdp, re.M)):
             _error("invalid_input", "语音连接请求无效。")
-        form = _form({"sdp": sdp, "session": json.dumps(session(body))})
-        result = adapter._request(endpoint, key, "realtime/calls", *form, desktop_ai=True)
+        if action == "dictate-live":
+            result = _dictation_call(adapter, endpoint, key, sdp)
+        else:
+            form = _form({"sdp": sdp, "session": json.dumps(session(body))})
+            result = adapter._request(endpoint, key, "realtime/calls", *form, desktop_ai=True)
         if not result["sdp"].startswith("v=0") or key in result["sdp"]:
             _error("invalid_provider_response", "未收到语音连接应答。", 502)
         return {"sdp": result["sdp"]}

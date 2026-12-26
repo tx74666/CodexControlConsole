@@ -23,8 +23,11 @@ _OWNER_REPO = re.compile(r"(?<![\w./-])(?:https://github\.com/)?([\w-]+/[\w.-]+)
 _FILE_NOUN = re.compile(r"文件|檔案|源代码|源码|\b(?:files?|source code)\b", re.I)
 _NUMBER = re.compile(r"(?<![a-z0-9_./\\-])v?([0-9]{1,9}(?:\.[0-9]{1,9}){1,2})(?![a-z0-9_/-]|\.[a-z0-9])", re.I)
 _VERSION = re.compile(r"版本|发[布行]|發[布行]|推出|更新日志|更新日誌|哪一?版|几版|第几版|标签|標籤|\b(?:versions?|releases?|released|tags?|changelog)\b", re.I)
-_GAME = re.compile(r"(?<![a-z0-9_])(?:rr|random[\s-]*realm2?|my game|our game)(?![a-z0-9_])|随机领域|隨機領域|我[们們]?(?:的|这款|這款|这个|這個)(?:游戏|遊戲)", re.I)
-_NO_REMOTE = re.compile(r"(?:不要|不用|别|不查|跳过|无需|仅查|只查|without|skip|do not|don't|only use).{0,12}(?:github|远端|联网|本地|remote|online|local)", re.I)
+_GAME = re.compile(r"(?<![a-z0-9_])(?:rr|random[\s-]*realm2?|random[\s-]+rope|my game|our game)(?![a-z0-9_])|随机领域|隨機領域|我[们們]?(?:的|这款|這款|这个|這個)(?:游戏|遊戲)", re.I)
+_NO_REMOTE = re.compile(r"离线|離線|不联[网網]|不聯網|不上网|不連網|不连网|"
+                        r"\b(?:offline|no (?:network|internet|github)|without (?:network|internet))\b|"
+                        r"(?:不要|不用|别|別|不查|跳过|无需|禁止|仅查|只查|without|skip|do not|don't|don’t|only use).{0,12}"
+                        r"(?:github|远端|遠端|联网|聯網|上网|上網|本地|remote|online|local|network|internet)", re.I)
 
 
 def version_question(prompt):
@@ -34,6 +37,18 @@ def version_question(prompt):
     return bool(_VERSION.search(prompt) or _NUMBER.search(prompt) and (
         _GAME.search(prompt) or _LOOKUP.search(prompt) or _NUMBER.fullmatch(prompt.strip())
         or re.search(r"[?？]|呢|最新|更新|\blatest\b", prompt, re.I)))
+
+
+def _version_followup(remaining):
+    # Permit short references, never silently reuse the last project when a
+    # new product name (including a non-Latin name) is still present.
+    words = _VERSION.sub(" ", _LOOKUP.sub(" ", remaining))
+    words = re.sub(r"\b(?:the|and|a|on|what|about|which|is|it|its|latest|current|now|has|been|yet|that|this|"
+                   r"my|of|for|did|you|can|see|check|please|repo|repository|project|number)\b", " ", words, flags=re.I)
+    words = re.sub(r"这个项目|这个仓库|该仓库|这个|那个|现在|目前|最新|最近|当前|刚刚|已经|多少|什么|什么样|"
+                   r"有没有|有没|是否|哪一个|哪个|可以|能不能|请问|帮我|查查|再查|正式|那|它|的|是|呢|吗|吧|啊|呀|"
+                   r"你|有|没|了|在|上|也|号|还|能|到|看|查", " ", words)
+    return not re.search(r"[\w-]", words)
 
 
 def mentions_project(prompt):
@@ -206,21 +221,22 @@ def lookup(catalog, prompt, previous="", *, git=None, github_executable=None, ru
         return reply("暂时无法读取 Console 仓库列表。" if zh else "The Console repository list is unavailable.")
     # A filename or folder inside a path isn't a project alias.
     project_prompt = _FILE.sub("", clean)
+    # A real project called Random Rope takes priority over a dictation alias.
     if version_query and _GAME.search(project_prompt) and any(
             Path(row["path"]).name.casefold() == "randomrealm2" for row in rows):
-        project_prompt += " RandomRealm2"
+        if not (re.search(r"\brandom[\s-]+rope\b", project_prompt, re.I)
+                and any(_match(row, "Random Rope") > 2 for row in rows)):
+            project_prompt += " RandomRealm2"
     ranked = [(_match(row, project_prompt), row) for row in rows]
     best = max((score for score, _ in ranked), default=0)
     matches = [row for score, row in ranked if best and score == best]
     referent = re.search(r"这个仓库|这个项目|该仓库|\b(?:this|that) (?:repo|repository)\b", prompt, re.I)
-    # Resolve a follow-up only within the immediately preceding repository turn.
+    # A version follow-up may also refer to the previous game's Notion lookup.
     # An unknown project or an explicitly disabled Console must not inherit it.
     remaining = _GITHUB.sub("", project_prompt)
     follow_up = referent or not _REPO.search(remaining)
     if version_query and not matches:
-        words = _VERSION.sub("", _LOOKUP.sub("", remaining))
-        words = re.sub(r"\b(?:the|and|a|on|what|about|which|is|it|its|latest|current|now|has|been|yet|that|this|my|of|for|did|you|can|see|check|please)\b", "", words, flags=re.I)
-        follow_up = follow_up and not re.search(r"[A-Za-z0-9_-]", words)
+        follow_up = follow_up and _version_followup(remaining)
         if previous_game and follow_up and not previous:
             matches = [r for r in rows if Path(r["path"]).name.lower() == "randomrealm2"]
     if wants_file and not referent:

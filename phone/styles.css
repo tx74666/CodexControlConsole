@@ -9,7 +9,28 @@
 .transfer-launcher input{font-size:16px;letter-spacing:0;min-height:46px;padding:10px 12px}.transfer-launcher .settings-actions{margin-top:16px}.transfer-launcher p:last-child{margin-bottom:0}
 .transfer-launcher>button{width:100%;margin:6px 0 16px}.transfer-remembered{border-top:1px solid var(--line);padding-top:16px;margin-top:4px}.transfer-launcher details{border-top:1px solid var(--line);margin:18px 0;padding-top:8px}.transfer-qr-dialog{width:min(480px,calc(100vw - 28px));max-height:90vh;overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:18px}.transfer-qr-dialog::backdrop{background:#000b}.transfer-qr-dialog video{display:block;width:100%;aspect-ratio:4/3;background:#080c12;border-radius:12px;object-fit:cover}.transfer-qr-dialog .section-title{margin-top:0}.transfer-qr-dialog h2{font-size:20px}.transfer-qr-dialog .notice{margin:12px 0}
 
-.phone-workspace{padding:14px 16px;margin-bottom:18px}.phone-workspace p{font-size:14px;line-height:1.65}.phone-workspace button{width:100%}.phone-workspace .small{font-size:12px}.saved-plans>summary{font-weight:600}.saved-plans #tasksPanel{padding-top:12px}#phoneIncubator{margin-bottom:18px}#materialsPanel #devicePanel{padding-top:8px}
+.saved-plans>summary{font-weight:600}.saved-plans #tasksPanel{padding-top:12px}#materialsPanel #devicePanel{padding-top:8px}
 
 .phone-app-status{display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0}.phone-version{font-size:11px;color:var(--muted);white-space:nowrap}
-body[data-dialogue=true]>.app-header{display:none}body[data-dialogue=true]>main{padding:env(safe-area-inset-top) 18px 0}body[data-dialogue=true] .phone-legacy-work:not([open]){display:none}body[data-dialogue=true] .session-settings:not([open]){display:none}body[data-dialogue=true] #phoneDialogue .dialogue-content{max-width:none;margin:0;padding-bottom:0}body[data-dialogue=true] #phoneDialogue.mobile-dialogue{min-height:calc(var(--dialogue-viewport,100dvh) - env(safe-area-inset-top))}
+body[data-dialogue=true]>.app-header{display:none}body[data-dialogue=true]>main{padding:0 18px var(--phone-bottom)}body[data-dialogue=true] .session-settings:not([open]){display:none}body[data-dialogue=true] #phoneDialogue .dialogue-content{max-width:none;margin:0;padding-bottom:0}
+
+body:is([data-phone-tab=music],[data-phone-tab=materials],[data-phone-tab=transfer])>.app-header {display:none}
+body:is([data-phone-tab=music],[data-phone-tab=materials],[data-phone-tab=transfer])>#main {padding-top:calc(14px + env(safe-area-inset-top))}
+body[data-phone-tab=more]>.app-header {padding:calc(12px + env(safe-area-inset-top)) 18px 6px}
+body[data-phone-tab=more]>.app-header .eyebrow {display:none}
+body[data-phone-tab=more]>.app-header h1 {font-size:16px}
+
+body[data-phone-tab=more] #updatedLabel {display:none}
+body[data-phone-tab=more] .toolbar {float:right;margin:0}
+#phoneDialogue[data-view=ideas] .dialogue-top-left .dialogue-sidebar-toggle,
+#phoneDialogue[data-view=ideas] .dialogue-connection {display:none}
+#phoneDialogue .dialogue-welcome {padding:20px 6px 36px}
+#phoneDialogue .dialogue-welcome h2 {font-size:24px;text-wrap:balance}
+#phoneDialogue .dialogue-connect-api {background:var(--accent-bg);color:white;border:0}
+#phoneDialogue .dialogue-suggestions {margin-top:12px}
+#openComputerPlan {display:block;margin:0 0 10px auto;min-height:44px;color:var(--accent)}
+#savedIdeaExport select {width:100%;min-width:0;margin:8px 0}
+.transfer-launcher:has(#transferRemembered:not([hidden])) {display:flex;flex-direction:column}
+.transfer-launcher #transferRemembered:not([hidden]) {order:-1;border-top:0;padding-top:0;margin:0 0 10px}
+.transfer-launcher:has(#transferRemembered:not([hidden])) > p:first-child {display:none}
+.transfer-launcher #transferRememberedOpen {flex-grow:1}

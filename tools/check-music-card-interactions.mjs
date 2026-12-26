@@ -70,5 +70,34 @@ for (options of [[], [{ code: "en" }]]) {
 const isolatedArt = node("button"); runtime.els = { nowPlayingCard: null, nowPlayingArt: isolatedArt };
 runInNewContext(registration("click"), runtime);
 isolatedArt.dispatch("click"); assert.equal(toggles, before + 1);
+// The library uses the one Add menu for typing. Dropping a playlist still imports once.
+assert.doesNotMatch(source, /createMusicLibraryAddCard|musicLibraryLinkInput/);
+assert.match(source, /if \(hasMusic\) bindMusicLibraryDrops\(\);/);
+const library = node(), cookies = node("button"), imports = [];
+for (const target of [library, cookies]) target.classList = { add() {}, remove() {} };
+const drops = {
+  els: { musicLibraryDock: library, musicAddCookieButton: cookies, addMusic: { disabled: false } },
+  storeManagedInstall: true,
+  importMusicLibrary(url) { imports.push(url); },
+  uploadMusicCookieFile(files) { imports.push(files[0].name); }
+};
+runInNewContext(["bindMusicLibraryDrops", "handleMusicLibraryDrop", "transferHasLibraryTrack",
+  "extractDroppedUrl", "firstUrlFromText", "textFromDroppedHtml"].map(functionSource).join("\n"), drops);
+drops.bindMusicLibraryDrops();
+assert.equal(library.listeners.size + cookies.listeners.size, 0, "Store mode keeps imports local");
+drops.storeManagedInstall = false;
+drops.bindMusicLibraryDrops();
+const link = "https://example.invalid/playlist";
+const drop = (target, files = [], types = ["text/uri-list"]) => target.dispatch("drop", {
+  currentTarget: target, stopPropagation() {}, dataTransfer: { files, types, getData: () => link }
+});
+assert.ok(drop(library).defaultPrevented);
+drop(library, [], ["application/x-control-library-track"]);
+drop(library, [{ name: "lyrics.txt" }]);
+drop(cookies);
+drop(cookies, [{ name: "cookies.txt" }]);
+drops.els.addMusic.disabled = true;
+drop(library);
+assert.deepEqual(imports, [link, "cookies.txt"]);
 console.log(JSON.stringify({ passed: true, source: appPath, targets: 6,
-  scope: "Actual click/contextmenu handlers and bubbling registrations; synthetic DOM only" }));
+  scope: "Lyrics click/contextmenu and library playlist/cookie drops; synthetic DOM only" }));

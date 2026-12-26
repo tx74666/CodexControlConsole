@@ -23,7 +23,6 @@ const context = {
   desktopCodexWorkPanel: null,
   consoleEdition: "public", activeModuleId: "workspace", activeConsoleView: "work", activeWorkView: "ideas",
   desktopPlanInbox: { hasDraft() { return false; }, offerLatest(href) { this.href = href; } },
-  desktopTransferPanel: { hasDraft() { return false; } },
   desktopWorkflowPanel: { hasDraft() { return false; } },
   desktopIncubatorPanel: { hasDraft() { return false; } },
   desktopConversationsPanel: { canReload() { return true; } },
@@ -60,10 +59,6 @@ assert.equal(reloads, 0, 'Plan dictation and drafts must block automatic reload'
 assert.equal(context.desktopPlanInbox.href, "/workspace.html?consoleView=work&workView=plan&edition=public");
 context.desktopPlanInbox.hasDraft = () => false;
 context.els.workspaceTodoInput.value = 'new draft';
-context.desktopTransferPanel.hasDraft = () => true;
-context.refreshForNewConsoleVersion('99.0.0');
-assert.equal(reloads, 0, 'a transfer draft or active upload must block automatic reload');
-context.desktopTransferPanel.hasDraft = () => false;
 context.desktopWorkflowPanel.hasDraft = () => true;
 context.refreshForNewConsoleVersion('99.0.0');
 assert.equal(reloads, 0, 'a workflow draft must block automatic reload');
@@ -154,8 +149,8 @@ assert.equal(context.els.workspaceTodoInput.value, '');
 const initialViewExpression = source.match(/let activeConsoleView = ([^;]+);/)?.[1];
 assert(initialViewExpression, 'missing Console initial view selection');
 for (const [requested, saved, expected] of [
-  [null, 'document', 'document'], [null, 'transfer', 'transfer'],
-  [null, 'collaboration', 'collaboration'], [null, null, 'work'],
+  [null, 'document', 'document'], [null, 'transfer', 'document'],
+  [null, 'collaboration', 'management'], [null, null, 'work'],
   ['work', 'document', 'work'], ['document', 'transfer', 'document'],
   ['invalid', 'document', 'work'], [null, 'invalid', 'work']
 ]) {
@@ -176,6 +171,10 @@ for (const [page, saved, resume, archived, requestedView, workView, expected] of
   ['music.html', 'workspace', 'workspace', [], null, 'workflow', 'music'],
   ['index.html', 'music', 'wallpaper', ['wallpaper'], null, 'workflow', 'music'],
   ['index.html', 'music', 'wallpaper', [], 'work', 'agents', 'workspace'],
+  ['index.html', 'music', null, [], 'transfer', 'plan', 'workspace'],
+  ['index.html', 'music', null, [], 'document', 'plan', 'workspace'],
+  ['index.html', 'music', null, [], 'downloads', 'plan', 'workspace'],
+  ['index.html', 'music', null, ['workspace'], 'collaboration', 'plan', 'music'],
   ['blender.html', 'music', 'music', [], null, 'workflow', 'blender']
 ]) {
   const selected = runInNewContext(`${extract('initialModuleId')}\ninitialModuleId()`, {

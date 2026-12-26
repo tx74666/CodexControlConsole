@@ -40,12 +40,12 @@ test("unavailable preference storage falls back without throwing or writing", ()
 });
 
 test("saved preferences are used and explicit Console links keep precedence", () => {
-  const stored = new Map([["language", "en"], ["theme", "dark"], ["consoleView", "document"], ["selectedTrack", "saved.mp3"]]);
+  const stored = new Map([["language", "en"], ["theme", "dark"], ["consoleView", "work"], ["selectedTrack", "saved.mp3"]]);
   const context = { storageKeys, playbackModes: ["repeatAll", "repeatOne", "playOnce"], requestedConsoleView: "transfer", localStorage: { getItem: key => stored.get(key) ?? null } };
   const result = runInNewContext(bootstrap, context);
   assert.equal(result.language, "en"); assert.equal(result.theme, "dark");
-  assert.equal(result.activeConsoleView, "transfer"); assert.equal(result.selectedTrackPath, "saved.mp3");
-  assert.deepEqual([...stored], [["language", "en"], ["theme", "dark"], ["consoleView", "document"], ["selectedTrack", "saved.mp3"]]);
+  assert.equal(result.activeConsoleView, "document"); assert.equal(result.selectedTrackPath, "saved.mp3");
+  assert.deepEqual([...stored], [["language", "en"], ["theme", "dark"], ["consoleView", "work"], ["selectedTrack", "saved.mp3"]]);
 });
 
 test("theme and language still apply when saving the preference fails", () => {

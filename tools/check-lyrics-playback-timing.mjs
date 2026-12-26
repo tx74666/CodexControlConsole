@@ -170,6 +170,66 @@ check("stable sentence frames do not rewrite lyric styles, and a line change sti
   h.runtime.els.audioPlayer.paused = true; h.paint(5);
   assert.deepEqual(h.lineNodes.map(line => line.mutations.length), after);
 });
+check("line changes share one animation frame and leaving Music cancels it", () => {
+  const h = harness(), { runtime } = h, frames = new Map(), depths = [];
+  let nextId = 0, visible = true;
+  runtime.musicLyricsAnimationFrame = 0;
+  runtime.isModuleForeground = () => visible;
+  runtime.window.requestAnimationFrame = callback => { frames.set(++nextId, callback); return nextId; };
+  runtime.window.cancelAnimationFrame = id => frames.delete(id);
+  runInNewContext(["stopLyricsAnimationLoop", "syncLyricsAnimationLoop"].map(functionSource).join("\n"), runtime);
+  runtime.syncLyricsAnimationLoop();
+  for (const [time, line] of [[1.5, 0], [3.5, -1], [5, 1], [7, -1], [2, 0], [5, 1]]) {
+    runtime.els.audioPlayer.currentTime = time;
+    const callbacks = [...frames.values()];
+    frames.clear();
+    callbacks.forEach(callback => callback());
+    h.assertLine(line);
+    depths.push(frames.size);
+  }
+  visible = false;
+  runtime.syncLyricsAnimationLoop();
+  assert.deepEqual({ depths, hidden: frames.size }, { depths: [1, 1, 1, 1, 1, 1], hidden: 0 });
+  visible = true;
+  runtime.syncLyricsAnimationLoop();
+  assert.equal(frames.size, 1);
+  runtime.els.audioPlayer.paused = true;
+  runtime.syncLyricsAnimationLoop();
+  assert.equal(frames.size, 0);
+});
+check("unmarked lyrics avoid language lookup and playlist sorting; selection still respects order and language", () => {
+  const { runtime, paint } = harness(Array.from({ length: 100 }, (_, i) => aligned(i, i * 3 + 1, i * 3 + 3)));
+  const track = { path: "fixture.mp3", lyricsLanguages: [
+    { code: "en", lyricsUrl: "song.en.lrc" }, { code: "zh", lyricsUrl: "song.zh.lrc" }
+  ] };
+  runtime.tracks = Array.from({ length: 63 }, (_, i) => ({ path: i + ".mp3" })).concat(track);
+  runtime.musicTierOrder = runtime.tracks.map(item => item.path).reverse();
+  runtime.libraryTracks = [{ path: "library.mp3" }, { path: track.path, lyricsLanguage: "fr" }];
+  runtime.musicLyricsLanguagePreferences = { [track.path]: "zh" };
+  runInNewContext(["normalizeMusicTrackPathValue", "musicLyricsLanguageOptions", "preferredMusicLyricsLanguage",
+    "musicTrackWithPreferredLyrics", "orderedLocalTracks", "allMusicTracks", "selectedTrack"].map(functionSource).join("\n"), runtime);
+  const sort = runtime.orderedLocalTracks, language = runtime.sentenceLyricsLanguage;
+  let sorts = 0, lookups = 0;
+  runtime.orderedLocalTracks = () => { sorts++; return sort(); };
+  runtime.sentenceLyricsLanguage = () => { lookups++; return language(); };
+  assert.equal(runtime.hasSentenceLyricTimeline(), false);
+  assert.deepEqual({ sorts, lookups }, { sorts: 0, lookups: 0 });
+  paint(151);
+  assert.equal(runtime.musicLyricsActiveIndex, 50);
+  assert.deepEqual({ sorts, lookups }, { sorts: 0, lookups: 0 });
+  assert.equal(runtime.selectedTrack().lyricsUrl, "song.zh.lrc");
+  runtime.musicLyricsLanguagePreferences[track.path] = "en";
+  assert.equal(runtime.selectedTrack().lyricsUrl, "song.en.lrc");
+  runtime.selectedTrackPath = "library.mp3";
+  assert.equal(runtime.selectedTrack(), runtime.libraryTracks[0]);
+  assert.equal(sorts, 0);
+  runtime.selectedTrackPath = "removed.mp3";
+  assert.equal(runtime.selectedTrack().path, track.path);
+  runtime.tracks = [];
+  assert.equal(runtime.selectedTrack(), runtime.libraryTracks[0]);
+  runtime.libraryTracks = [];
+  assert.equal(runtime.selectedTrack(), null);
+});
 check("pause and real backwards sentence seek preserve simultaneous highlight", () => {
   const h = harness(); h.paint(5.4); h.assertLine(1);
   h.runtime.els.audioPlayer.paused = true;

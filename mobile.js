@@ -24,74 +24,60 @@
     onConnectionState: connected => updateConnectionState(connected),
     onAuth: () => showPair("配对已过期或已断开，请输入电脑显示的新配对码。")
   }) || null;
-  let incubatorPanel = null, dialoguePanel = null;
-  const workflowPanel = window.CodexWorkflowPanel?.create(el("phoneWorkflowPanel"), {
-    phone: true,
-    onConnectionState: connected => updateConnectionState(connected),
-    onAuth: () => showPair("配对已过期或已断开，请输入电脑显示的新配对码。"),
-    onTaskChange: () => void incubatorPanel?.refresh?.()
-  }) || null;
-  incubatorPanel = window.CodexIncubatorPanel?.create(el("phoneIncubatorPanel"), {
-    phone: true,
-    onConnectionState: connected => updateConnectionState(connected),
-    onAuth: () => showPair("配对已过期，请重新连接电脑。"),
-    onTaskOpen: task => workflowPanel?.openTask?.(task) || false,
-    getTaskContext: () => workflowPanel?.getTaskContext?.() || null,
-    onTaskMount: host => host.append(el("phoneWorkflowPanel")),
-    onTaskLeave: () => { if (workflowPanel?.clearTask?.() === false) return false; const host = el("phoneWorkflowDetails"), panel = el("phoneWorkflowPanel"); if (host && panel) host.append(panel); return true; },
-    onTaskStateChange: syncWorkPanelActivity
-  }) || null;
   const onAssistantAuth = () => showPair("配对已过期，请重新连接电脑。");
-  const phonePlan = window.ConsolePlan?.create(el("phonePlanInbox"), idea => {
-    if (!incubatorPanel || !selectWorkView("ideas")) return false;
-    if (incubatorPanel.selectIdea(idea.id, idea)) return true;
-    selectWorkView("plan"); return false;
-  }, {phone: true, onAuth: onAssistantAuth});
+  const phonePlan = window.ConsolePlan?.create(el("phonePlanInbox"), null, {phone: true, onAuth: onAssistantAuth});
+  const planTools = el("phonePlanTools");
+  el("phonePlanInbox").querySelector?.(".plan-heading")?.append(planTools);
   const phoneApi = window.ConsoleMobileApi?.create(el("phoneApiPanel"), onAssistantAuth);
-  const initialWorkView = new URL(window.location.href).searchParams.get("workView");
-  let workView = ["dialogue", "ideas", "conversations", "workflow", "agents", "plan", "api"].includes(initialWorkView) ? initialWorkView : "dialogue";
-  const codexWorkPanel = window.CodexWorkPanel?.create(el("phoneCodexWorkPanel"), {
-    phone: true, getSource: () => dialoguePanel?.getWorkSource?.() || null,
-    getScope: () => dialoguePanel?.getWorkScope?.() || null,
-    onBack: () => selectWorkView("dialogue"),
-    onEditSource: () => { const scope = dialoguePanel?.getWorkScope?.(); if (selectWorkView("dialogue")) dialoguePanel?.focusComposer?.(scope); },
-    onAuth: () => showPair("配对已过期，请重新连接电脑。")
-  }) || null;
-  const conversationsPanel = window.CodexConversationsPanel?.create(el("phoneConversationsPanel"), {
-    phone: true, onConnectionState: connected => updateConnectionState(connected),
-    onAuth: () => showPair("配对已过期，请重新连接电脑。"),
-    onTarget: async thread => { selectWorkView("ideas"); await incubatorPanel?.useTarget(thread); }
-  }) || null;
-  dialoguePanel = window.CodexMobileDialogue?.create(el("phoneDialoguePanel"), {
-    phone: true,
-    onConnectionState: connected => updateConnectionState(connected),
-    onAuth: () => showPair("配对已过期，请重新连接电脑。"),
-    getVersion: () => el("versionLabel")?.textContent || "Codex Console",
-    renderMessage: (text, container) => renderMarkdown(text, container, 0, true),
-    getConnectionStatus: () => ({ text: el("connectionLabel")?.textContent || "", connected: el("connectionLabel")?.dataset.connected === "true" }),
-    onModule: value => { if (value === "plan" || value === "api") selectWorkView(value); else if (value === "conversations") selectWorkView("conversations"); else if (value === "workflow") selectWorkView("agents"); else if (value === "legacy") selectWorkView("ideas"); else selectTab(value); },
-    onImportPack: async file => { if (!state.paired || !window.CodexMobileHandoff) throw new Error("请先完成电脑配对，手机想法包仍保留。"); const exported = await window.CodexMobileHandoff.decodePack(file); if (!state.paired) throw new Error("配对已断开，未导入。"); try { return await window.CodexMobileHandoff.importExported(exported); } catch (error) { if ([401, 403].includes(error.status)) showPair("配对已断开；导入结果待核对，请重连后用原想法包核对。"); throw error; } },
-    onExecution: async idea => { if (incubatorPanel?.closeTask?.() === false) return false; selectWorkView("workflow"); const opened = await workflowPanel?.openTask?.({ ideaId: idea.id, revision: idea.revision, title: idea.title, projectId: idea.projectId, executionDraft: idea.executionDraft, mode: "work" }); if (opened) { el("phoneWorkflowDetails").open = true; window.scrollTo({ top: 0, behavior: "auto" }); } return Boolean(opened); }
-  }) || null;
+  const mainTabs = ["api", "plan", "music", "transfer", "more"];
+  function primaryTab() {
+    if (state.tab === "work") return workView;
+    return state.tab === "documents" ? "more" : state.tab;
+  }
+  function renderNavigation() {
+    const current = primaryTab();
+    for (const button of document.querySelectorAll("[data-tab]")) button.setAttribute("aria-pressed", String(button.dataset.tab === current));
+  }
+  // Older bookmarks still reach the corresponding list, without loading a legacy workspace.
+  function currentWorkView(value) {
+    return ["plan", "ideas", "workflow", "agents"].includes(value) ? "plan" : "api";
+  }
+  let workView = currentWorkView(launchUrl.searchParams.get("workView"));
   const ideaReceiver = window.CodexMobileHandoff?.createReceiver({
     isPaired: () => state.paired,
     onNotice: (message, error) => notice("appNotice", message, error),
-    onImported: async receipt => { selectTab("work"); selectWorkView("dialogue"); await dialoguePanel?.openIdea(receipt.imported.ideaId); }
+    onImported: () => {
+      if (!state.paired) return;
+      selectTab("plan");
+      return phonePlan?.refresh();
+    }
   }) || null;
+  const packInput = el("phoneIdeaImport");
+  packInput.addEventListener("change", async () => {
+    const file = packInput.files?.[0], generation = state.generation;
+    packInput.value = "";
+    if (!file || packInput.disabled || !state.paired) return;
+    packInput.disabled = true;
+    notice("phoneIdeaImportStatus", "正在核对想法包…");
+    try {
+      const pack = await window.CodexMobileHandoff.decodePack(file);
+      if (!state.paired || generation !== state.generation) return;
+      await window.CodexMobileHandoff.importExported(pack);
+      if (state.paired && generation === state.generation) notice("phoneIdeaImportStatus", "已导入 Plan，手机原件保留。");
+    } catch (error) {
+      if (!state.paired || generation !== state.generation) return;
+      if ([401, 403].includes(error.status)) onAssistantAuth();
+      else notice("phoneIdeaImportStatus", error.message || "导入未确认，请保留原文件。", true);
+    } finally { packInput.disabled = false; }
+  });
   function selectWorkView(value) {
-    const next = ["dialogue", "ideas", "conversations", "workflow", "agents", "plan", "api"].includes(value) ? value : "dialogue";
-    if (next === "workflow" && incubatorPanel?.closeTask?.() === false) return false;
-    workView = next;
+    workView = currentWorkView(value);
     document.body.dataset.workView = workView;
-    if (el("phoneDialoguePanel")) el("phoneDialoguePanel").hidden = workView !== "dialogue";
-    if (el("phonePlanInbox")) el("phonePlanInbox").hidden = workView !== "plan";
-    if (el("phoneApiPanel")) el("phoneApiPanel").hidden = workView !== "api";
-    if (el("phoneWorkIdeas")) el("phoneWorkIdeas").hidden = workView !== "ideas";
-    if (el("phoneConversationsPanel")) el("phoneConversationsPanel").hidden = workView !== "conversations";
-    if (el("phoneCodexWorkPanel")) el("phoneCodexWorkPanel").hidden = workView !== "agents";
-    const workflow = el("phoneWorkflowDetails"); if (workflow) { workflow.hidden = workView !== "workflow"; if (workView === "workflow") workflow.open = true; }
-    if (el("phoneWorkNotice")) el("phoneWorkNotice").textContent = ({ ideas: "Console 工作区 · 每条任务的底稿、Chat、Work 和 Output 都在这里。保存不等于执行；点确认发布或确认 Work 才会交给电脑。", conversations: "查看电脑抓取的真实对话快取；更新和更多历史只读取内容，不发送消息。", workflow: "查看已保存作业与 Output；新的 Work Agent 可从更多里的 Work 进入。", agents: "核对本轮底稿、工作区与模型后创建 Agent；进度、取消和 Output 属于同一条记录。" })[workView] || "";
-    for (const button of document.querySelectorAll("#workPanel [data-work-view]")) button.setAttribute("aria-pressed", String(button.dataset.workView === workView));
+    el("phonePlanInbox").hidden = workView !== "plan";
+    planTools.hidden = workView !== "plan";
+    if (planTools.hidden) planTools.open = false;
+    el("phoneApiPanel").hidden = workView !== "api";
+    renderNavigation();
     syncWorkPanelActivity();
     return true;
   }
@@ -99,16 +85,12 @@
     const active = state.tab === "work" && state.paired && !document.hidden;
     phonePlan?.setActive(active && workView === "plan", state.paired && state.tab === "work" && workView === "plan");
     phoneApi?.setActive(active && workView === "api");
-    dialoguePanel?.setActive(active && workView === "dialogue");
-    incubatorPanel?.setActive(active && workView === "ideas");
-    conversationsPanel?.setActive(active && workView === "conversations");
-    codexWorkPanel?.setActive(active && workView === "agents");
-    workflowPanel?.setActive(active && (workView === "ideas" && Boolean(incubatorPanel?.hasOpenTask?.()) || workView === "workflow" && Boolean(el("phoneWorkflowDetails")?.open)));
   }
-  for (const button of document.querySelectorAll("#workPanel [data-work-view]")) button.addEventListener("click", () => selectWorkView(button.dataset.workView));
-  el("phoneWorkflowDetails")?.addEventListener("toggle", syncWorkPanelActivity);
+  el("openDocuments").addEventListener("click", () => selectTab("documents"));
   const initialTab = new URL(window.location.href).searchParams.get("tab") || new URL(window.location.href).searchParams.get("view");
-  if (["work", "transfer"].includes(initialTab)) state.tab = initialTab;
+  if (["work", "transfer", "music", "more", "documents"].includes(initialTab)) state.tab = initialTab;
+  if (initialTab === "api" || initialTab === "plan") workView = initialTab;
+  if (initialTab === "tasks") { workView = "plan"; planTools.open = true; }
   selectWorkView(workView);
   const node = (tag, text = "", className = "") => {
     const result = document.createElement(tag);
@@ -146,20 +128,18 @@
     const editing = document.activeElement, media = Array.from(document.querySelectorAll("audio,video"));
     return state.paired && !document.hidden && !state.busy && !state.mutationBusy && !state.reader && !state.music.loading && el("musicAudio").paused &&
       !media.some(item => item.paused === false) && !document.querySelectorAll("iframe").length &&
-      !Array.from(document.querySelectorAll(".workflow-lightbox")).some(item => !item.hidden) &&
+      !document.querySelectorAll("dialog[open]").length &&
       !(editing && (editing.isContentEditable || ["TEXTAREA", "INPUT"].includes(editing.tagName))) &&
       !phonePlan?.hasDraft() && !phoneApi?.hasDraft() &&
       (!transferPanel || typeof transferPanel.hasDraft === "function" && !transferPanel.hasDraft()) &&
-      (!incubatorPanel || typeof incubatorPanel.canReload === "function" && incubatorPanel.canReload() && !incubatorPanel.hasDraft?.()) &&
-      (!conversationsPanel || typeof conversationsPanel.canReload === "function" && conversationsPanel.canReload()) &&
-      (!dialoguePanel || typeof dialoguePanel.canReload === "function" && dialoguePanel.canReload() && !dialoguePanel.hasDraft?.()) && (!codexWorkPanel || codexWorkPanel.canReload() && !codexWorkPanel.hasDraft()) && !ideaReceiver?.isBusy();
+      !packInput.disabled && !ideaReceiver?.isBusy();
   }
   function scheduleVersionCheck() {
     window.clearTimeout(uiUpdate.timer); uiUpdate.timer = 0;
     if (!document.hidden && !uiUpdate.reloading && (state.paired || uiUpdate.trusted)) uiUpdate.timer = window.setTimeout(() => void checkConnectedVersion(), 15000);
   }
   async function verifiedNewShell(version) {
-    if (navigator.serviceWorker?.controller) throw new Error("旧页面缓存仍在接管此工作区，暂缓重开；不会删除其他 App 缓存。");
+    if (navigator.serviceWorker?.controller) throw new Error("旧页面缓存仍在接管此页面，暂缓重开；不会删除其他 App 缓存。");
     const address = new URL("/mobile.html", window.location.href); address.searchParams.set("consoleUiRefresh", version);
     const controller = new AbortController(), timeout = window.setTimeout(() => controller.abort(), 10000);
     let text;
@@ -172,7 +152,7 @@
     const parsed = new DOMParser().parseFromString(text, "text/html"), scripts = Array.from(parsed.querySelectorAll("script[src]"));
     for (const name of UI_SCRIPTS) {
       const matches = scripts.filter(item => { try { const url = new URL(item.getAttribute("src"), address); return url.origin === address.origin && url.pathname === "/" + name; } catch { return false; } });
-      if (matches.length !== 1 || scriptVersion(new URL(matches[0].getAttribute("src"), address).href) !== version) throw new Error("新版页面与工作组件尚未一致，等待发布完成后再自动更新。");
+      if (matches.length !== 1 || scriptVersion(new URL(matches[0].getAttribute("src"), address).href) !== version) throw new Error("新版页面与组件版本尚未一致，等待发布完成后再自动更新。");
     }
     return address;
   }
@@ -187,16 +167,12 @@
       const attempt = JSON.parse(sessionStorage.getItem(UPDATE_KEY) || "null");
       if (attempt?.target === target) throw new Error("已经重开过一次，但组件仍未更新；继续核对，避免反复闪动。");
       const address = await verifiedNewShell(target);
-      if (uiUpdate.reloading || target !== uiUpdate.actual || !reloadIsIdle()) return;
-      if (JSON.parse(sessionStorage.getItem(UPDATE_KEY) || "null")?.target === target) throw new Error("新版已进入重开流程，暂不重复重开。");
-      if (!workflowPanel || typeof workflowPanel.prepareReload !== "function" || !await workflowPanel.prepareReload()) throw new Error("工作草稿或原附件尚未核验保存，保持当前页；保存完成后继续检查。");
-      if (dialoguePanel && !await dialoguePanel.prepareReload()) throw new Error("当前对话草稿尚未可靠保存，保持当前页。");
-      if (uiUpdate.reloading || target !== uiUpdate.actual || !reloadIsIdle() || !workflowPanel.canReload?.() || navigator.serviceWorker?.controller) return;
+      if (uiUpdate.reloading || target !== uiUpdate.actual || !reloadIsIdle() || navigator.serviceWorker?.controller) return;
       if (JSON.parse(sessionStorage.getItem(UPDATE_KEY) || "null")?.target === target) throw new Error("新版已进入重开流程，暂不重复重开。");
       address.searchParams.set("tab", state.tab); address.searchParams.set("workView", workView);
       const receipt = JSON.stringify({ target, loaded: uiUpdate.loaded, tab: state.tab, workView });
       sessionStorage.setItem(UPDATE_KEY, receipt);
-      if (uiUpdate.reloading || target !== uiUpdate.actual || sessionStorage.getItem(UPDATE_KEY) !== receipt || !workflowPanel.canReload() || !reloadIsIdle()) throw new Error("重开状态尚未可靠保存，保持当前页面。");
+      if (uiUpdate.reloading || target !== uiUpdate.actual || sessionStorage.getItem(UPDATE_KEY) !== receipt || !reloadIsIdle()) throw new Error("重开状态尚未可靠保存，保持当前页面。");
       uiUpdate.reloading = true; window.clearTimeout(uiUpdate.timer);
       window.location.replace(address.href);
     } catch (error) { versionWarning(error.message || "新版核验尚未完成，保持当前页并稍后重试。"); }
@@ -216,7 +192,6 @@
     if (!state.paired) return;
     el("connectionLabel").textContent = connected ? "已连接" : "连接中断";
     el("connectionLabel").dataset.connected = String(Boolean(connected));
-    dialoguePanel?.setConnectionStatus?.(el("connectionLabel").textContent, Boolean(connected));
   }
   function date(value) {
     if (!value) return "尚未记录";
@@ -277,11 +252,8 @@
   function clearPrivate() {
     phonePlan?.clear(); phoneApi?.clear();
     transferPanel?.clear();
-    workflowPanel?.clear();
-    codexWorkPanel?.clear();
-    incubatorPanel?.clear();
-    conversationsPanel?.clear();
-    dialoguePanel?.clear();
+    packInput.value = "";
+    notice("phoneIdeaImportStatus");
     document.body.dataset.phoneTab = "unpaired";
     window.clearTimeout(livePlan.timer); livePlan.timer = null; livePlan.busy = false; livePlan.controller?.abort(); livePlan.controller = null;
     state.generation += 1; state.paired = false; state.dashboard = null;
@@ -291,7 +263,6 @@
     el("appScreen").hidden = true; el("bottomNav").hidden = true;
     el("connectionLabel").dataset.connected = "false";
     el("connectionLabel").textContent = "未连接";
-    dialoguePanel?.setConnectionStatus?.("未连接", false);
     el("updatedLabel").textContent = "";
     notice("appNotice");
   }
@@ -369,21 +340,28 @@
     finally { setBusy(false); }
   }
   function selectTab(value) {
-    if (value === "tasks") value = "work";
+    if (value === "tasks") { value = "plan"; planTools.open = true; }
     if (value === "device") value = "documents";
-    if (!["work", "transfer", "music", "documents"].includes(value)) return;
+    const panels = ["work", "transfer", "music", "documents", "more"];
+    const previous = state.tab, previousView = workView;
+    if (value === "api" || value === "plan") {
+      if (!selectWorkView(value)) return;
+      value = "work";
+    }
+    if (!panels.includes(value)) return;
     state.tab = value;
     document.body.dataset.phoneTab = value;
-    for (const tab of ["work", "transfer", "music", "documents"]) el(`${tab}Panel`).hidden = tab !== value;
-    el("tasksPanel").hidden = value !== "work";
+    for (const tab of panels) el(tab + "Panel").hidden = tab !== value;
+    el("tasksPanel").hidden = value !== "work" || workView !== "plan";
     el("devicePanel").hidden = value !== "documents";
     transferPanel?.setActive(value === "transfer" && state.paired);
     syncWorkPanelActivity();
-    for (const button of document.querySelectorAll("[data-tab]")) button.setAttribute("aria-pressed", String(button.dataset.tab === value));
+    renderNavigation();
+    if (previous !== value || previousView !== workView) window.scrollTo({ top: 0, behavior: "auto" });
     if (value === "music" && state.paired && !state.music.loaded) void loadMusic();
   }
   function bindTabSwipe() {
-    const host = el("appScreen"), tabs = ["work", "transfer", "music", "documents"];
+    const host = el("appScreen"), tabs = mainTabs;
     let gesture = null, composing = false;
     const editable = node => Boolean(node && (node.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(node.tagName)));
     const selectionActive = () => window.getSelection?.()?.isCollapsed === false;
@@ -409,8 +387,8 @@
     const point = touch => touch && Number.isFinite(touch.clientX) && Number.isFinite(touch.clientY) ? touch : null;
     const time = event => Number.isFinite(event.timeStamp) ? event.timeStamp : Date.now();
     const current = () => gesture && available() && gesture.generation === state.generation
-      && gesture.tab === state.tab && gesture.workView === workView;
-    const neighbour = dx => tabs[tabs.indexOf(gesture.tab) + (dx > 0 ? 1 : -1)];
+      && gesture.tab === state.tab && gesture.workView === workView && gesture.primary === primaryTab();
+    const neighbour = dx => tabs[tabs.indexOf(gesture.primary) + (dx > 0 ? 1 : -1)];
     host.addEventListener("touchstart", event => {
       gesture = null;
       if (event.touches?.length !== 1 || !available() || blockedTarget(event.target)) return;
@@ -418,7 +396,7 @@
       // Keep iOS browser back/forward gestures at the screen edges intact.
       if (!touch || touch.clientX <= 20 || width && touch.clientX >= width - 20) return;
       gesture = { id: touch.identifier, x: touch.clientX, y: touch.clientY, time: time(event),
-        tab: state.tab, workView, generation: state.generation, horizontal: false };
+        tab: state.tab, primary: primaryTab(), workView, generation: state.generation, horizontal: false };
     }, { passive: true });
     host.addEventListener("touchmove", event => {
       if (!current() || event.touches?.length !== 1) { gesture = null; return; }

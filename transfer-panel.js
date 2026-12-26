@@ -40,34 +40,56 @@
     const phone = Boolean(options.phone), endpoint = phone ? "/api/phone/transfer" : "/api/transfer";
     let active = false, timer = 0, reading = false, sending = false, pasting = false, mutating = false, mutationSequence = 0, sendSequence = 0, pendingAction = null, historyControls = [], limits = { ...defaults }, revision = "", messages = [], hasMore = false, pendingId = "", files = [], pendingDropBatch = null, generation = 0, controller = null, uploadController = null, pollError = false;
     const header = make("div", "", "transfer-heading"), title = make("div");
-    title.append(make("h2", "手机传话 / 互传"), make("p", phone ? "在下面打字或粘贴文字，点发送，电脑就能收到。" : "这里接收手机发来的文字，也可以互传图片。", "transfer-muted"));
+    title.append(make("h2", phone ? "互传" : "手机传话 / 互传"));
+    if (!phone) title.append(make("p", "这里接收手机发来的文字，也可以互传图片。", "transfer-muted"));
     header.append(title);
     if (options.onConnection) {
       const connect = make("button", "连接手机", "transfer-button"); connect.type = "button";
       connect.addEventListener("click", options.onConnection); header.append(connect);
     }
-    const guide = make("section", "", "transfer-chat-guide"); guide.setAttribute("aria-label", "传给 Codex Console 聊天的步骤");
-    guide.append(make("strong", "把手机文字传给 Codex Console 聊天"));
+    const guide = make(phone ? "details" : "section", "", "transfer-chat-guide"); guide.setAttribute("aria-label", "传给 Codex Console 聊天的步骤");
+    guide.append(make(phone ? "summary" : "strong", "把手机文字传给 Codex Console 聊天"));
     const steps = make("ol");
     for (const step of ["手机：在下方输入文字，点“发送”。", "电脑：在下方收发记录找到“手机 → 电脑”，点“复制文字”。", "Codex：打开“Codex Console”这条聊天，粘贴到输入框，发送。"]) steps.append(make("li", step));
     guide.append(steps, make("p", "目前需要电脑上最后粘贴一次；“已传到电脑”表示电脑收到，尚未发送给聊天。", "transfer-muted transfer-small"));
     const dropHint = phone ? null : make("p", "拖入图片，松手即发送到手机。已输入的文字和已选图片会保留。", "transfer-drop-hint");
     const form = make("form", "", "transfer-composer");
-    const label = make("label", phone ? "在这里输入：手机 → 电脑" : "电脑 → 手机（手机来信在下方收发记录）"); label.htmlFor = `${phone ? "phone" : "desktop"}TransferText`;
+    const label = make("label", phone ? "发到电脑" : "电脑 → 手机（手机来信在下方收发记录）"); label.htmlFor = `${phone ? "phone" : "desktop"}TransferText`;
+    if (phone) label.className = "visually-hidden";
     const text = make("textarea"); text.id = label.htmlFor; text.rows = 4; text.maxLength = limits.maxTextChars;
-    text.placeholder = phone ? "输入或粘贴文字，也可以只上传图片" : "输入或粘贴文字；复制图片后，按 Ctrl+V 粘贴"; text.setAttribute("aria-describedby", `${text.id}Notice`);
+    text.placeholder = phone ? "输入或粘贴文字，发到电脑…" : "输入或粘贴文字；复制图片后，按 Ctrl+V 粘贴"; text.setAttribute("aria-describedby", `${text.id}Notice`);
     const actions = make("div", "", "transfer-actions");
     const photos = make("input"); photos.type = "file"; photos.accept = "image/*,.heic,.heif"; photos.multiple = true; photos.hidden = true;
     const attachments = make("input"); attachments.type = "file"; attachments.accept = ".jpg,.jpeg,.png,.gif,.webp,.heic,.heif,image/jpeg,image/png,image/gif,image/webp,image/heic,image/heif"; attachments.multiple = true; attachments.hidden = true;
     const photoButton = make("button", "选择图片", "transfer-button"), fileButton = make("button", "从文件选图片", "transfer-button"), submit = make("button", "发送", "transfer-button transfer-primary");
     photoButton.type = fileButton.type = "button"; submit.type = "submit";
-    photoButton.addEventListener("click", () => photos.click()); fileButton.addEventListener("click", () => attachments.click());
+    const addPhoto = phone ? make("button", "＋", "transfer-button transfer-add") : null;
+    const sources = phone ? make("div", "", "transfer-sources") : null;
+    function showSources(open) {
+      if (!sources) return;
+      sources.hidden = !open;
+      addPhoto.setAttribute("aria-expanded", String(open));
+    }
+    if (phone) {
+      sources.id = "phoneTransferSources"; sources.append(photoButton, fileButton);
+      addPhoto.type = "button"; addPhoto.setAttribute("aria-label", "添加图片");
+      addPhoto.setAttribute("aria-controls", sources.id); showSources(false);
+      addPhoto.addEventListener("click", () => showSources(sources.hidden));
+      form.addEventListener("keydown", event => {
+        if (event.key === "Escape" && !sources.hidden) { showSources(false); addPhoto.focus(); }
+      });
+      text.addEventListener("focus", () => showSources(false));
+      actions.append(addPhoto, sources);
+    } else actions.append(photoButton, fileButton);
+    photoButton.addEventListener("click", () => { showSources(false); photos.click(); });
+    fileButton.addEventListener("click", () => { showSources(false); attachments.click(); });
     const pasteButton = phone ? null : make("button", "粘贴图片", "transfer-button");
     if (pasteButton) { pasteButton.type = "button"; pasteButton.addEventListener("click", () => void pasteImages()); }
-    actions.append(photoButton, fileButton); if (pasteButton) actions.append(pasteButton); actions.append(submit);
+    if (pasteButton) actions.append(pasteButton); actions.append(submit);
     const picked = make("div", "", "transfer-picked"), notice = make("p", "", "transfer-notice"); notice.id = `${text.id}Notice`; notice.setAttribute("role", "status"); notice.setAttribute("aria-live", "polite");
     const hint = make("p", "", "transfer-muted transfer-small");
-    form.append(label, text, photos, attachments, picked, actions, hint, notice);
+    if (phone) sources.append(hint, guide);
+    form.append(label, text, photos, attachments, picked, actions, ...(phone ? [] : [hint]), notice);
     const dropBatch = make("section", "", "transfer-drop-batch"); dropBatch.hidden = true; dropBatch.setAttribute("aria-label", "拖入的图片");
     let renderedDropBatch = null, dropRenderKey = "";
     const historyHead = make("div", "", "transfer-history-heading"), historyMeta = make("p", "收发记录", "transfer-muted"), refresh = make("button", "刷新", "transfer-button"); refresh.type = "button";
@@ -75,15 +97,20 @@
     historyHead.tabIndex = -1;
     historyActions.append(refresh, clearHistory); historyHead.append(historyMeta, historyActions);
     const history = make("div", "", "transfer-history"), older = make("button", "较早记录", "transfer-button transfer-older"); older.type = "button"; older.hidden = true;
-    root.classList.add("transfer-panel"); root.replaceChildren(header, guide, ...(dropHint ? [dropHint] : []), form, dropBatch, historyHead, historyConfirm, history, older);
+    root.classList.add("transfer-panel"); root.replaceChildren(header, ...(phone ? [] : [guide, dropHint]), form, dropBatch, historyHead, historyConfirm, history, older);
     function status(message = "", error = false) { notice.textContent = message; notice.dataset.error = String(error); }
     function update() {
       text.disabled = photos.disabled = attachments.disabled = photoButton.disabled = fileButton.disabled = sending;
+      if (phone) {
+        addPhoto.disabled = sending;
+        if (sending || !active) showSources(false);
+      }
       if (pasteButton) { pasteButton.disabled = sending || pasting || mutating; pasteButton.textContent = pasting ? "正在粘贴…" : "粘贴图片"; }
       submit.disabled = sending || pasting || mutating || (!text.value.trim() && !files.length);
       submit.textContent = sending ? "正在上传…" : files.length ? "上传并发送" : "发送";
       refresh.disabled = older.disabled = reading || sending || mutating;
       clearHistory.disabled = sending || pasting || mutating || (!messages.length && !hasMore);
+      clearHistory.hidden = phone && !messages.length && !hasMore;
       for (const control of historyControls) control.disabled = sending || pasting || mutating;
       hint.textContent = `每次最多 ${limits.maxFiles} 张图片，单张 ${size(limits.maxFileBytes)}，合计 ${size(totalFileLimit())}。原图保存在电脑，两端可下载。`;
       renderDropBatch();
@@ -303,7 +330,7 @@
       history.replaceChildren(); historyControls = []; previewTriggers = new Map();
       if (pendingAction?.type === "delete" && !messages.some(message => message.id === pendingAction.id)) pendingAction = null;
       renderClearConfirmation();
-      if (!messages.length) history.append(make("p", "还没有收发记录。选图片或输入文字，然后点发送。", "transfer-empty"));
+      if (!messages.length) history.append(make("p", phone ? "暂无记录" : "还没有收发记录。选图片或输入文字，然后点发送。", "transfer-empty"));
       for (const message of messages) {
         const card = make("article", "", "transfer-message"); card.dataset.sender = message.sender; card.dataset.messageId = message.id; card.dataset.starred = String(message.starred === true);
         const heading = make("div", "", "transfer-message-heading");
@@ -361,7 +388,7 @@
         if (gallery.childElementCount) card.append(gallery); history.append(card);
       }
       if (imagePreview && !previewTriggers.has(imagePreview.key)) closePreview();
-      historyMeta.textContent = `收发记录 · 最近 ${messages.length} 条`; older.hidden = !hasMore;
+      historyMeta.textContent = phone && !messages.length ? "收发记录" : `收发记录 · 最近 ${messages.length} 条`; older.hidden = !hasMore;
       update();
     }
     function makeConfirmation(description, confirmLabel, confirmAction) {
@@ -465,7 +492,16 @@
     renderHistory(); update();
     return {
       hasDraft() { return Boolean(text.value.trim() || files.length || pendingDropBatch || sending || pasting || mutating || imagePreview); },
-      setActive(value) { const changed = active !== Boolean(value); active = Boolean(value); if (!active) { closePreview(false); if (!phone && (changed || sending)) cancelPendingUpload(); } window.clearTimeout(timer); timer = 0; update(); if (active && changed) void load(); },
+      setActive(value) {
+        const next = Boolean(value);
+        // A second notification for the same view must not cancel the next poll.
+        if (next === active && (active || (!sending && !timer))) return;
+        const changed = active !== next;
+        active = next;
+        if (!active) { closePreview(false); if (!phone && (changed || sending)) cancelPendingUpload(); }
+        window.clearTimeout(timer); timer = 0; update();
+        if (active) void load();
+      },
       refresh() { return load(false, true); },
       clear() { closePreview(false); generation += 1; sendSequence += 1; sending = false; mutationSequence += 1; mutating = false; pendingAction = null; active = false; controller?.abort(); uploadController?.abort(); controller = null; uploadController = null; if (pendingDropBatch?.state === "sending") { pendingDropBatch.state = "unconfirmed"; pendingDropBatch.error = "连接已重置，发送结果尚未确认。这批图片已保留，返回互传后请点击“重试发送”。"; } root.classList.remove("transfer-drop-active"); window.clearTimeout(timer); timer = 0; messages = []; revision = ""; hasMore = false; pollError = false; document.querySelectorAll?.(".transfer-copy-field, .transfer-copy-close").forEach(element => element.remove()); for (const item of files) { if (item.preview) URL.revokeObjectURL(item.preview); item.preview = ""; } renderPicked(); renderHistory(); }
     };

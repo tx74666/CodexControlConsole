@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 const swSource = readFileSync(new URL("../phone/sw.js", import.meta.url), "utf8");
 const storeSource = readFileSync(new URL("../phone/store.js", import.meta.url), "utf8");
-const incubatorSource = readFileSync(new URL("../incubator-panel.js", import.meta.url), "utf8");
 
 const source = readFileSync(new URL("../phone/app.js", import.meta.url), "utf8").replace(/\r\n?/g, "\n");
 const html = readFileSync(new URL("../phone/index.html", import.meta.url), "utf8");
@@ -33,9 +32,9 @@ const inbox = () => ({ entries: [
 ] });
 const dashboard = () => ({ version: "1.0.14", plan: plan(), device: { currentMemory: { status: "available", usedPercent: 91, availableBytes: 1024 ** 3, totalBytes: 16 * 1024 ** 3, readAt: "2026-10-01T11:00:00+08:00" }, model: "Dell fixture", cpuModel: "CPU", gpuModels: ["GPU"], sampledAt: "2026-09-27T11:00:00+08:00", installedMemoryBytes: 16 * 1024 ** 3 }, documents: { inbox: inbox(), guide: { items: [{ title: "阅读重点", path: "human.md", highlights: ["重点"] }] }, references: { items: [{ id: "nodes", defaultLanguage: "zh-CN", variants: [{ language: "zh-CN", label: "中文", title: "节点参考", path: "nodes.zh.md", available: true }, { language: "en", label: "English", title: "Nodes", path: "nodes.en.md", available: true }] }] } } });
 const playlist = () => ({ playback: "phone", tracks: [{ name: "<script>One</script>", path: "local/one.mp3", type: "mp3", size: 100 }, { name: "Two", path: "album/two.m4a", type: "m4a", size: 200 }, { name: "三首", path: "album/three.mp3", type: "mp3", lyrics: true, lyricsLanguage: "zh", lyricsLanguages: [{ code: "zh", label: "Chinese" }, { code: "en", label: "English" }] }], truncated: false });
-function harness({ syncEnabled = false, withIncubator = false, withDialogue = false, storage = null, storeData = null } = {}) {
+function harness({ syncEnabled = false, withDialogue = false, storage = null, storeData = null } = {}) {
   class Element {
-    constructor(tag = "div") { this.tagName = tag.toUpperCase(); this.children = []; this.listeners = new Map(); this.dataset = {}; this.attributes = {}; this._text = ""; this.hidden = false; this.value = ""; this.classList = { add() {} }; this.style = { setProperty(key, value) { this[key] = value; } }; }
+    constructor(tag = "div") { this.tagName = tag.toUpperCase(); this.children = []; this.listeners = new Map(); this.dataset = {}; this.attributes = {}; this._text = ""; this.hidden = false; this.value = ""; this.classList = { add() {}, toggle() {} }; this.style = { setProperty(key, value) { this[key] = value; } }; }
     append(...items) { this.children.push(...items); }
     appendChild(item) { this.append(item); return item; }
     replaceChildren(...items) { this.children = items; this._text = ""; }
@@ -61,7 +60,7 @@ function harness({ syncEnabled = false, withIncubator = false, withDialogue = fa
   audio.pause = () => { audio.paused = true; audio.pauseCalls++; mediaEvents.push("pause"); };
   audio.load = () => { audio.loadCalls++; audio.duration = NaN; audio.currentTime = 0; mediaEvents.push("load"); };
   audio.play = () => { audio.playCalls++; mediaEvents.push("play"); if (audio.playError) return Promise.reject(audio.playError); audio.paused = false; return Promise.resolve(); };
-  const tabs = ["work", "music", "materials", "transfer"].map(tab => { const button = new Element("button"); button.dataset.tab = tab; return button; });
+  const tabs = ["api", "plan", "music", "transfer", "more"].map(tab => { const button = new Element("button"); button.dataset.tab = tab; return button; });
   const listTabs = ["inbox", "later", "archive"].map(tab => { const button = new Element("button"); button.dataset.inbox = tab; return button; });
   const musicTabs = ["", "first", "second", "third"].map(tier => { const button = new Element("button"); button.dataset.musicTier = tier; return button; });
   const documentEvents = new Map(), windowEvents = new Map(), workerEvents = new Map(), registrationEvents = new Map(), registrations = [], reloads = [];
@@ -83,14 +82,14 @@ function harness({ syncEnabled = false, withIncubator = false, withDialogue = fa
   };
   const registration = { waiting: null, installing: null, updateCalls: 0, addEventListener(name, callback) { registrationEvents.set(name, callback); }, async update() { this.updateCalls++; if (this.updateError) throw this.updateError; if (this.onUpdate) await this.onUpdate(); } };
   const runtime = { URL, URLSearchParams, AbortController, TypeError, Request, document, history, navigator: { onLine: true, serviceWorker: { controller: {}, ready: Promise.resolve(registration), register: async (...args) => { registrations.push(args); return registration; }, addEventListener(name, callback) { workerEvents.set(name, callback); } } }, PhoneStore, Blob, atob, structuredClone, localStorage: { getItem: key => saved.get(key) || null, setItem: (key, value) => saved.set(key, value) }, window: { setTimeout(fn, delay) { const id = nextTimer++; timers.set(id, { fn, delay }); return id; }, clearTimeout(id) { timers.delete(id); }, location: { href: "http://192.0.2.1:8899/CodexControlConsole/phone/index.html", reload() { reloads.push(true); } }, addEventListener(name, callback) { addEvent(windowEvents, name, callback); } }, async fetch(url, options) { mediaEvents.push(`fetch:${url}`); calls.push({ url, options }); const response = answers.shift(); assert.ok(response, `Unexpected fetch ${url}`); return typeof response === "function" ? response() : await response; } };
+  runtime.window.scrollTo = () => {};
   runtime.window.open = (...args) => { opened.push(args); return null; };
-  if (withDialogue) runtime.window.CodexMobileDialogue = { create(root, options) { dialogue.root = root; dialogue.options = options; dialogue.createCalls++; return { setActive(value) { dialogue.active = Boolean(value); }, canReload: () => true }; } };
-  const names = "incubatorApi,ensurePhoneIncubator,ensurePhoneDialogue,openComputerWork,updateIsIdle,parseTransferAddress,acceptTransferQr,transferAddress,restoreTransferConnection,openTransferConnection,forgetTransferConnection,state,taskSync,validatePlanSnapshot,applyPlanSnapshot,syncAddress,supportsTaskSync,updateSyncFallback,connectTaskSync,pollTaskSync,disconnectTaskSync,restoreTaskSync,validateImport,mergeLibrary,reviewImport,commitImport,backupLibrary,mutateLibrary,saveMusicTrack,downloadMusic,importMusicFiles,addLocalLyric,checkUpdate,setupWorker,maybeReloadUpdate,api,bootstrap,refresh,refreshDashboard,renderPlan,renderDevice,renderDocuments,renderInbox,openDocument,moveReader,closeReader,pathValue,appendLink,renderMarkdown,setFont,selectTab,loadMusic,musicTrackList,selectMusicTrack,playMusic,advanceMusic,parseMusicLyrics,syncMusicLyrics,stopMusicPlayback,clearMusic,musicAudioError,loadMusicLyrics,renderMusicTracks";
+  if (withDialogue) runtime.window.CodexMobileDialogue = { create(root, options) { dialogue.root = root; dialogue.options = options; dialogue.createCalls++; return { setActive(value) { dialogue.active = Boolean(value); }, showIdeas() { options.onViewChange("ideas"); }, showCurrentDiscussion() { options.onViewChange("chat"); }, canReload: () => true }; } };
+  const names = "ensurePhoneDialogue,openComputerWork,updateIsIdle,parseTransferAddress,acceptTransferQr,transferAddress,restoreTransferConnection,openTransferConnection,forgetTransferConnection,state,taskSync,validatePlanSnapshot,applyPlanSnapshot,syncAddress,supportsTaskSync,updateSyncFallback,connectTaskSync,pollTaskSync,disconnectTaskSync,restoreTaskSync,validateImport,mergeLibrary,reviewImport,commitImport,backupLibrary,mutateLibrary,saveMusicTrack,downloadMusic,importMusicFiles,addLocalLyric,checkUpdate,setupWorker,maybeReloadUpdate,api,bootstrap,refresh,refreshDashboard,renderPlan,renderDevice,renderDocuments,renderInbox,openDocument,moveReader,closeReader,pathValue,appendLink,renderMarkdown,setFont,selectTab,loadMusic,musicTrackList,selectMusicTrack,playMusic,advanceMusic,parseMusicLyrics,syncMusicLyrics,stopMusicPlayback,clearMusic,musicAudioError,loadMusicLyrics,renderMusicTracks";
   assert.ok(source.includes("  void bootstrap();\n})();"), "test export insertion must match only bootstrap footer");
   // Exercise deferred sync explicitly in isolated tests; production stays offline by default.
   const testSource = syncEnabled ? source.replace("const TASK_SYNC_ENABLED = false;", "const TASK_SYNC_ENABLED = true;") : source;
   if (syncEnabled) assert.notEqual(testSource, source, "deferred sync tests must enable the source flag in memory");
-  if (withIncubator) runInNewContext(incubatorSource, runtime);
   runInNewContext(testSource.replace("  void bootstrap();\n})();", `  globalThis.PHONE_TEST = {${names}};\n})();`), runtime);
   const api = runtime.PHONE_TEST;
   return { api, dialogue, stores, PhoneStore, runtime, opened, get, document, calls, answers, saved, history, tabs, listTabs, musicTabs, audio, mediaEvents, timers, documentEvents, windowEvents, workerEvents, registrationEvents, registration, registrations, reloads,
@@ -169,12 +168,25 @@ await test("transfer can open even when optional address preferences cannot be s
   const h = harness(); const before = h.runtime.window.location.href; h.PhoneStore.failWrites = true; h.get("transferAddress").value = "http://192.168.1.10:8899/";
   await h.api.openTransferConnection(); assert.equal(h.opened[0][0], "http://192.168.1.10:8899/?tab=transfer"); assert.equal(h.runtime.window.location.href, before); assert.equal(h.get("transferLaunchLink").hidden, false);
 });
-await test("remembered computer opens work records without exporting phone data or credentials", async () => {
+await test("first connection preserves the chosen destination but only stores a clean LAN address", async () => {
+  for (const view of ["api", "plan"]) {
+    const h = harness(); h.ready();
+    await h.api.openComputerWork(view);
+    assert.equal(h.api.state.tab, "transfer");
+    await h.api.acceptTransferQr("http://192.168.1.10:8899/?tab=transfer#pair=123456");
+    assert.equal(h.get("transferLaunchLink").href, "http://192.168.1.10:8899/?tab=work&workView=" + view + "#pair=123456");
+    assert.equal(h.stores.get("settings").get("transferConnection").address, "http://192.168.1.10:8899/?tab=transfer");
+    assert.equal(h.opened.length, 0); assert.equal(h.calls.length, 0);
+    h.api.selectTab("more"); h.api.selectTab("transfer"); await h.api.openTransferConnection(true);
+    assert.equal(h.opened[0][0], "http://192.168.1.10:8899/?tab=transfer");
+  }
+});
+await test("remembered computer opens Plan without exporting phone data or credentials", async () => {
   const h = harness(); h.ready(); const appLocation = h.runtime.window.location.href, privateBefore = JSON.stringify([...h.stores.get("records")]);
   h.get("transferAddress").value = "http://192.168.1.10:8899/";
   await h.api.openTransferConnection();
-  await h.api.openTransferConnection(true, "work");
-  assert.equal(h.runtime.window.location.href, appLocation); assert.equal(h.opened.at(-1)[0], "http://192.168.1.10:8899/?tab=work&workView=dialogue"); assert.equal(h.get("transferLaunchLink").href, h.opened.at(-1)[0]);
+  await h.api.openTransferConnection(true, "plan");
+  assert.equal(h.runtime.window.location.href, appLocation); assert.equal(h.opened.at(-1)[0], "http://192.168.1.10:8899/?tab=work&workView=plan"); assert.equal(h.get("transferLaunchLink").href, h.opened.at(-1)[0]);
   assert.equal(h.stores.get("settings").get("transferConnection").address, "http://192.168.1.10:8899/?tab=transfer");
   assert.equal(JSON.stringify([...h.stores.get("records")]), privateBefore); assert.equal(h.calls.length, 0);
 });
@@ -201,8 +213,8 @@ await test("manual launch preserves the HTTPS App and opens during the gesture b
   h.runtime.window.location.href = "https://example.test/project/phone/index.html";
   h.get("transferAddress").value = "http://192.168.1.10:8899/mobile.html?tab=transfer";
   h.PhoneStore.put = async function(name, value) { putStarted = true; await pending.promise; return originalPut.call(this, name, value); };
-  const action = h.api.openTransferConnection(false, "work");
-  assert.deepEqual(h.opened, [["http://192.168.1.10:8899/?tab=work&workView=dialogue", "_blank", "noopener,noreferrer"]]);
+  const action = h.api.openTransferConnection(false, "api");
+  assert.deepEqual(h.opened, [["http://192.168.1.10:8899/?tab=work&workView=api", "_blank", "noopener,noreferrer"]]);
   assert.equal(putStarted, false, "A popup must open synchronously before the first asynchronous preference operation");
   assert.equal(h.get("transferLaunchLink").href, h.opened[0][0]); assert.equal(h.get("transferLaunchLink").hidden, false);
   assert.equal(h.get("transferNotice").dataset.error, "false", "noopener returning null is not proof of popup failure");
@@ -223,7 +235,7 @@ await test("blocked popups keep the same clickable fallback and never replace th
   assert.equal(JSON.stringify([...h.stores.get("records")]), records); assert.equal(JSON.stringify([...h.saved]), drafts); assert.equal(h.calls.length, 0);
 });
 
-await test("Work connection retains the dialogue and exposes its clickable fallback outside the hidden transfer page", async () => {
+await test("API connection retains the dialogue and exposes its clickable fallback outside the hidden transfer page", async () => {
   const h = harness({ withDialogue: true }); h.ready();
   h.stores.get("settings").set("transferConnection", { id: "transferConnection", address: "http://192.168.1.10:8899/?tab=transfer" });
   await h.api.restoreTransferConnection(); h.api.selectTab("work"); h.api.ensurePhoneDialogue();
@@ -232,7 +244,7 @@ await test("Work connection retains the dialogue and exposes its clickable fallb
   h.dialogue.options.onConnect(); await settle();
   assert.equal(h.api.state.tab, "work"); assert.equal(h.dialogue.active, true); assert.equal(h.get("transferPanel").hidden, true);
   assert.equal(h.visible("transferLaunchLink"), true, "The actual link and every HTML ancestor must be visible while Work remains active");
-  assert.equal(h.get("transferLaunchLink").href, "http://192.168.1.10:8899/?tab=work&workView=dialogue"); assert.equal(h.get("transferLaunchLink").scrolled, true);
+  assert.equal(h.get("transferLaunchLink").href, "http://192.168.1.10:8899/?tab=work&workView=api"); assert.equal(h.get("transferLaunchLink").scrolled, true);
   assert.equal(h.runtime.window.location.href, location); assert.equal(h.calls.length, 0);
 });
 
@@ -259,10 +271,14 @@ await test("forgetting during an old QR preference save retires the invitation a
   assert.equal(JSON.stringify([...h.stores.get("records")]), before); assert.equal(h.opened.length, 0); assert.equal(h.calls.length, 0);
 });
 
-await test("relative project installation has Work Music materials transfer and private offline incubator", () => {
+await test("relative installation has five primary tabs and keeps the saved checklist in materials", () => {
   assert.equal(manifest.start_url, "./index.html"); assert.equal(manifest.scope, "./");
-  assert.deepEqual([...html.matchAll(/data-tab="([^"]+)"/g)].map(match => match[1]), ["work", "music", "materials", "transfer"]);
-  assert.match(html, /id="phoneIncubator"/); assert.match(html, /此手机的想法不会自动带到电脑/); assert.match(html, /\.\/incubator-panel\.js/);
+  assert.deepEqual([...html.matchAll(/data-tab="([^"]+)"/g)].map(match => match[1]), ["api", "plan", "music", "transfer", "more"]);
+  assert.match(html, /手机草稿不会自动发送/);
+  assert.doesNotMatch(html, /phoneIncubator|phoneLegacyWork|incubator-panel|思维导图|工作记录|电脑讨论|电脑会话|Work Agents/);
+  assert.doesNotMatch(html, /id="(?:continueWork|computerWorkOpen|transferWorkOpen|workRememberedOpen)"/);
+  assert.match(html, /id="materialsPanel"[^]*id="tasksPanel"[^]*id="devicePanel"/);
+  assert.match(html, /id="workPanel"[^]*id="openComputerPlan"[^]*id="musicPanel"/);
   assert.doesNotMatch(html, /pairCode|pairForm|offlineScreen|logoutButton/); assert.doesNotMatch(source, /clearPrivate|showOffline|showPair/);
   for (const match of source.matchAll(/\/api\/phone\/([^"']+)/g)) assert.ok(match[1].startsWith("plan-sync/"), "optional PC access must be limited to plan sync");
   for (const match of html.matchAll(/(?:src|href)="([^"]+)"/g)) assert.ok(!match[1].startsWith("/"), "project assets must remain relative");
@@ -675,71 +691,79 @@ await test("default offline boot refresh and foreground events ignore old PC tok
   assert.equal(h.stores.get("music").get("saved-song").offlineLyrics[0].content, "[00:01]Saved lyrics"); assert.equal(h.api.state.library.planSync.readonly, true);
   assert.ok(h.all(h.get("taskGroups"), "input").every(input => input.disabled)); assert.equal(h.api.state.library.files.length, 6);
 });
-const requestId = index => `12345678-1234-4123-8123-${String(index).padStart(12, "0")}`;
-await test("offline ideas create edit and reopen without touching imported library music or old tokens", async () => {
-  const h = harness(); h.ready(); const before = JSON.stringify(h.stores.get("records").get("library"));
-  h.stores.get("settings").set("taskSync", { id: "taskSync", token: "OLD_READONLY_TOKEN" }); h.stores.get("media").set("song", { id: "song", blob: new Blob(["saved music"]) });
-  const created = await h.api.incubatorApi("incubator/create", { requestId: requestId(1), title: "离线想法", body: "先记下来", priority: "high" });
-  const updated = await h.api.incubatorApi("incubator/update", { requestId: requestId(2), id: created.idea.id, expectedRevision: 1, body: "继续整理", stage: "thinking" });
-  assert.equal(updated.idea.revision, 2); assert.equal(updated.idea.priority, "high");
-  const reopened = harness(); reopened.stores.get("records").set("incubator", structuredClone(h.stores.get("records").get("incubator")));
-  const listing = await reopened.api.incubatorApi("incubator"); assert.equal(listing.ideas[0].body, "继续整理"); assert.equal(listing.ideas[0].targetKind, "none");
-  assert.equal(h.calls.length, 0); assert.equal(reopened.calls.length, 0); assert.equal(JSON.stringify(h.stores.get("records").get("library")), before); assert.equal(await h.stores.get("media").get("song").blob.text(), "saved music"); assert.equal(h.stores.get("settings").get("taskSync").token, "OLD_READONLY_TOKEN");
+await test("Plan never creates a legacy workspace and the dialogue still protects unsaved text", async () => {
+  const h = harness({ withDialogue: true });
+  h.runtime.window.CodexIncubatorPanel = { create() { assert.fail("legacy panel mounted"); } };
+  h.api.selectTab("plan");
+  assert.equal(h.dialogue.active, true);
+  assert.equal(h.dialogue.options.planTools, h.get("openComputerPlan"));
+  const panel = h.api.ensurePhoneDialogue();
+  panel.canReload = () => false;
+  assert.equal(h.api.updateIsIdle(), false);
+  panel.canReload = () => true;
+  assert.equal(h.api.updateIsIdle(), true);
+  h.api.selectTab("materials");
+  assert.equal(h.get("materialsPanel").hidden, false);
+  assert.equal(h.get("workPanel").hidden, true);
 });
-await test("offline lost response retries the same request and refuses repurposed request IDs", async () => {
-  const h = harness(), payload = { requestId: requestId(3), title: "保存一次", body: "原内容" };
-  const first = await h.api.incubatorApi("incubator/create", payload), second = await h.api.incubatorApi("incubator/create", payload);
-  assert.equal(second.duplicate, true); assert.equal(second.idea.id, first.idea.id); assert.equal((await h.api.incubatorApi("incubator")).ideas.length, 1);
-  await assert.rejects(h.api.incubatorApi("incubator/create", { ...payload, body: "替换内容" }), error => error.status === 409 && error.data.code === "request_conflict");
+await test("older saved ideas and unsent edits can be exported separately without uploading or changing storage", async () => {
+  const h = harness({ withDialogue: true });
+  const idea = { id: "one", title: "早期想法", body: "已保存的正文", stage: "ready", priority: "normal", parentId: null,
+    targetKind: "none", targetThreadId: "", targetName: "", revision: 2 };
+  const saved = { id: "incubator", ideas: [idea], receipts: { private: "never export" } };
+  h.stores.get("records").set("incubator", saved);
+  h.saved.set("codexIncubator.phone.v1", JSON.stringify({ drafts: {
+    one: { ...idea, base: idea, body: "还未确认的编辑" },
+    fresh: { ...idea, id: "fresh", base: null, title: "未保存" },
+    clean: { ...idea, base: idea }
+  }, importText: "never export" }));
+  h.stores.get("settings").set("taskSync", { token: "secret" });
+  h.stores.get("media").set("song", { blob: new Blob(["saved music"]) });
+  const before = JSON.stringify([...h.stores.get("records")]), local = JSON.stringify([...h.saved]);
+  let blob;
+  h.runtime.URL = class extends URL { static createObjectURL(value) { blob = value; return "blob:fixture"; } };
+  h.api.selectTab("plan");
+  h.api.selectTab("more");
+  const settings = h.get("phoneSettings");
+  settings.open = true; settings.listeners.get("toggle")(); await settle();
+  const choice = h.get("savedIdeaChoice");
+  assert.equal(h.get("savedIdeaExport").hidden, false);
+  assert.deepEqual(choice.children.map(item => item.textContent), ["早期想法", "草稿 · 早期想法", "草稿 · 未保存"]);
+  assert.equal(blob, undefined);
+  for (const [index, body] of ["已保存的正文", "还未确认的编辑"].entries()) {
+    choice.value = String(index);
+    h.get("saveIdeaFile").onclick();
+    const text = await blob.text(), result = JSON.parse(text);
+    assert.equal(result.format, "codex-incubator-idea");
+    assert.equal(result.version, 1);
+    assert.equal(result.idea.body, body);
+    assert.doesNotMatch(text, /secret|never export|"id"|"base"|"revision"/);
+  }
+  settings.open = false; settings.listeners.get("toggle")();
+  assert.equal(choice.children.length, 0);
+  assert.equal(h.get("saveIdeaFile").onclick, null);
+  assert.equal(JSON.stringify([...h.stores.get("records")]), before);
+  assert.equal(JSON.stringify([...h.saved]), local);
+  assert.equal(await h.stores.get("media").get("song").blob.text(), "saved music");
+  assert.equal(h.calls.length, 0);
 });
-await test("offline concurrent editors accept one revision and return the current idea on conflict", async () => {
-  const h = harness(), original = (await h.api.incubatorApi("incubator/create", { requestId: requestId(4), title: "一起编辑" })).idea;
-  const outcomes = await Promise.allSettled([5, 6].map(index => h.api.incubatorApi("incubator/update", { requestId: requestId(index), id: original.id, expectedRevision: 1, body: `edit-${index}` })));
-  assert.equal(outcomes.filter(item => item.status === "fulfilled").length, 1); const rejected = outcomes.find(item => item.status === "rejected").reason;
-  assert.equal(rejected.data.code, "revision_conflict"); assert.equal(rejected.data.idea.revision, 2); assert.equal((await h.api.incubatorApi("incubator")).ideas[0].body, "edit-5");
-});
-await test("offline tree rejects cycles and unknown parents without changing saved ideas", async () => {
-  const h = harness(), parent = (await h.api.incubatorApi("incubator/create", { requestId: requestId(7), title: "父想法" })).idea;
-  const child = (await h.api.incubatorApi("incubator/create", { requestId: requestId(8), title: "子想法", parentId: parent.id })).idea;
-  await assert.rejects(h.api.incubatorApi("incubator/update", { requestId: requestId(9), id: parent.id, expectedRevision: 1, parentId: child.id }), error => error.data.code === "idea_cycle");
-  await assert.rejects(h.api.incubatorApi("incubator/create", { requestId: requestId(10), title: "未知归属", parentId: "missing" }), error => error.status === 404);
-  assert.equal((await h.api.incubatorApi("incubator")).ideas.length, 2); assert.equal(h.calls.length, 0);
-});
-await test("offline ideas reject backend publish requests invalid targets and execution flags", async () => {
+await test("no old ideas means no extra export controls, and corrupt drafts leave saved data readable", async () => {
   const h = harness();
-  for (const path of ["incubator/publish", "targets", "dispatches", "execute"]) await assert.rejects(h.api.incubatorApi(path, { requestId: requestId(11), title: "不会执行" }));
-  await assert.rejects(h.api.incubatorApi("incubator/create", { requestId: requestId(12), title: "bad target", targetKind: "codex", targetThreadId: "not-a-uuid" }));
-  await assert.rejects(h.api.incubatorApi("incubator/create", { requestId: requestId(13), title: "too long", body: "x".repeat(20001) }));
-  await assert.rejects(h.api.incubatorApi("incubator/create", { requestId: requestId(14), title: "bad action", execute: true }));
-  await assert.rejects(h.api.incubatorApi("incubator/create", { requestId: requestId(18), title: "invalid stage", stage: null }));
-  await assert.rejects(h.api.incubatorApi("incubator/create", { requestId: requestId(19), title: "invalid parent", parentId: false }));
-  assert.equal((await h.api.incubatorApi("incubator")).ideas.length, 0); assert.equal(h.calls.length, 0);
+  const settings = h.get("phoneSettings");
+  settings.open = true; settings.listeners.get("toggle")(); await settle();
+  assert.equal(h.get("savedIdeaExport").hidden, true);
+  h.stores.get("records").set("incubator", { ideas: [{ title: "仍可导出" }] });
+  h.saved.set("codexIncubator.phone.v1", "{");
+  settings.listeners.get("toggle")(); await settle();
+  assert.equal(h.get("savedIdeaChoice").children[0].textContent, "仍可导出");
+  assert.equal(h.saved.get("codexIncubator.phone.v1"), "{");
+  assert.equal(h.calls.length, 0);
 });
-await test("offline quota failures preserve accepted ideas and allow the original unsent save retry", async () => {
-  const h = harness(), original = (await h.api.incubatorApi("incubator/create", { requestId: requestId(15), title: "已保存" })).idea;
-  const next = { requestId: requestId(16), id: original.id, expectedRevision: 1, body: "未确认的编辑" }; h.PhoneStore.failWrites = true;
-  await assert.rejects(h.api.incubatorApi("incubator/update", next)); assert.equal((await h.api.incubatorApi("incubator")).ideas[0].revision, 1);
-  h.PhoneStore.failWrites = false; assert.equal((await h.api.incubatorApi("incubator/update", next)).idea.body, "未确认的编辑");
-});
-await test("Work adapter identifies this phone and reload waits for unsafe drafts or active saves", () => {
-  const h = harness(); let active, safe = false, supplied;
-  h.runtime.window.CodexIncubatorPanel = { create(root, options) { supplied = options; return { setActive(value) { active = value; }, canReload: () => safe }; } };
-  h.api.selectTab("work"); assert.equal(active, false); assert.equal(h.get("bottomNav").hidden, true); assert.equal(supplied.offline, true); assert.equal(typeof supplied.endpoint, "function"); assert.equal(supplied.storageKey, "codexIncubator.phone.v1");
-  h.get("phoneLegacyWork").open = true; h.api.selectTab("work"); assert.equal(active, true);
-  h.api.state.updatePending = true; assert.equal(h.api.updateIsIdle(), false); safe = true; assert.equal(h.api.updateIsIdle(), true);
-  h.api.selectTab("materials"); assert.equal(active, false); assert.equal(h.get("materialsPanel").hidden, false); assert.equal(h.get("workPanel").hidden, true);
-});
-await test("computer Work opens separately after a saved LAN address and never uploads offline ideas", async () => {
-  const h = harness(); const before = h.runtime.window.location.href; await h.api.openComputerWork(); assert.equal(h.api.state.tab, "transfer"); assert.match(h.get("transferNotice").textContent, /配对后打开电脑工作区/);
-  h.stores.get("settings").set("transferConnection", { id: "transferConnection", address: "http://codex-0123456789abcdef.local:8899/?tab=transfer" }); await h.api.restoreTransferConnection();
-  await h.api.incubatorApi("incubator/create", { requestId: requestId(17), title: "不会自动上传" }); await h.api.openComputerWork();
-  assert.equal(h.runtime.window.location.href, before); assert.equal(h.opened.at(-1)[0], "http://codex-0123456789abcdef.local:8899/?tab=work&workView=dialogue"); assert.equal(h.get("computerWorkOpen").textContent, "打开 Console 工作区"); assert.equal(h.calls.length, 0); assert.equal((await h.api.incubatorApi("incubator")).ideas.length, 1);
-});
-await test("offline sidebar Work and conversations use the computer entry and preserve local ideas and drafts", async () => {
-  for (const module of ["workflow", "conversations"]) for (const remembered of [false, true]) {
+await test("offline ChatGPT and Plan open explicit computer destinations without sending local drafts", async () => {
+  for (const module of ["api", "plan"]) for (const remembered of [false, true]) {
     const h = harness({ withDialogue: true }); h.ready();
     const draftKey = "codexMobileDialogue.v1:offline", draft = JSON.stringify({ clientId: "fixture-client", tier: "high", drafts: { unopened: { text: "本机未发送草稿", unsynced: true, userEdited: true } } }); h.saved.set(draftKey, draft);
-    await h.api.incubatorApi("incubator/create", { requestId: requestId(71), title: "只保留在手机的想法", body: "原底稿不能随着导航上传" });
+    h.stores.get("records").set("incubator", { ideas: [{ title: "只保留在手机的想法", body: "原底稿不能随着导航上传" }] });
     h.stores.get("records").set("mobile-image-draft:fixture-image", { id: "mobile-image-draft:fixture-image", originalName: "本机原图.png" });
     h.stores.get("media").set("fixture-image", { id: "fixture-image", blob: new Blob(["local original image"]) });
     let forbiddenCalls = 0;
@@ -748,9 +772,11 @@ await test("offline sidebar Work and conversations use the computer entry and pr
     if (remembered) { h.stores.get("settings").set("transferConnection", { id: "transferConnection", address: "http://codex-0123456789abcdef.local:8899/?tab=transfer" }); await h.api.restoreTransferConnection(); }
     h.api.selectTab("work"); const adapter = h.api.ensurePhoneDialogue(); assert.ok(adapter); assert.equal(h.dialogue.createCalls, 1); assert.equal(h.dialogue.root, h.get("phoneDialogue")); assert.equal(h.dialogue.options.offline, true); assert.equal(h.dialogue.active, true);
     const beforeRecords = JSON.stringify([...h.stores.get("records")]), beforeDrafts = JSON.stringify([...h.saved]), beforeLocation = h.runtime.window.location.href;
-    h.dialogue.options.onModule(module); await settle();
-    if (remembered) { assert.equal(h.runtime.window.location.href, beforeLocation); assert.equal(h.opened.at(-1)[0], "http://codex-0123456789abcdef.local:8899/?tab=work&workView=dialogue"); assert.equal(h.get("transferLaunchLink").href, h.opened.at(-1)[0]); assert.equal(h.api.state.tab, "work"); }
-    else { assert.equal(h.api.state.tab, "transfer"); assert.equal(h.runtime.window.location.href, beforeLocation); assert.match(h.get("transferNotice").textContent, /配对后打开电脑工作区/); assert.equal(h.dialogue.active, false); }
+    if (module === "plan") h.get("openComputerPlan").listeners.get("click")();
+    else h.dialogue.options.onConnect("api");
+    await settle();
+    if (remembered) { assert.equal(h.runtime.window.location.href, beforeLocation); assert.equal(h.opened.at(-1)[0], "http://codex-0123456789abcdef.local:8899/?tab=work&workView=" + module); assert.equal(h.get("transferLaunchLink").href, h.opened.at(-1)[0]); assert.equal(h.api.state.tab, "work"); }
+    else { assert.equal(h.api.state.tab, "transfer"); assert.equal(h.runtime.window.location.href, beforeLocation); assert.match(h.get("transferNotice").textContent, /配对后打开/); assert.equal(h.dialogue.active, false); }
     assert.equal(forbiddenCalls, 0); assert.equal(h.calls.length, 0); assert.equal(JSON.stringify([...h.stores.get("records")]), beforeRecords); assert.equal(JSON.stringify([...h.saved]), beforeDrafts); assert.equal(h.saved.get(draftKey), draft); assert.equal(h.stores.get("media").size, 1); assert.equal(await h.stores.get("media").get("fixture-image").blob.text(), "local original image");
   }
 });
@@ -770,28 +796,5 @@ await test("PhoneStore commits atomic record transforms and aborts without overw
   await assert.rejects(self.PhoneStore.mutateRecord("records", "incubator", () => { throw new Error("reject transform"); }), /reject transform/);
   await assert.rejects(self.PhoneStore.mutateRecord("records", "incubator", () => ({ id: "library", privateText: "replace" })), /本机保存内容无效/);
   assert.equal(saved.get("library").privateText, "original library"); assert.equal(saved.get("incubator").ideas.length, 1); assert.equal(opens, 1);
-});
-await test("actual shared component uses the PhoneStore adapter and keeps an unsaved phone draft after reload", async () => {
-  const h = harness({ withIncubator: true }); h.get("phoneLegacyWork").open = true; h.api.selectTab("work"); await settle(); const root = h.get("phoneIncubator");
-  const click = text => { const button = h.all(root, "button").find(item => item.textContent === text); assert.ok(button, text); assert.equal(Boolean(button.disabled), false, text); return button.listeners.get("click")(); };
-  click("＋ 新建想法"); const title = h.all(root, "input").find(item => item.placeholder === "一句话记下想法"), body = h.all(root, "textarea").find(item => item.placeholder?.startsWith("想解决什么"));
-  title.value = "真实组件离线保存"; title.listeners.get("input")(); body.value = "不会上传"; body.listeners.get("input")();
-  assert.equal((await h.api.incubatorApi("incubator")).ideas.length, 0); click("保存到此手机"); await settle();
-  const accepted = await h.api.incubatorApi("incubator"); assert.equal(accepted.ideas[0].title, "真实组件离线保存"); assert.match(root.textContent, /已保存到此手机/); assert.doesNotMatch(root.textContent, /已保存到电脑/);
-  body.value = "更新前的未保存编辑"; body.listeners.get("input")(); assert.equal(h.api.updateIsIdle(), true, "persisted draft must not block automatic app updates forever");
-  const next = harness({ withIncubator: true, storage: h.saved, storeData: h.stores }); next.api.selectTab("work"); await settle();
-  assert.equal(next.all(next.get("phoneIncubator"), "textarea").find(item => item.placeholder?.startsWith("想解决什么")).value, "更新前的未保存编辑");
-  assert.equal((await next.api.incubatorApi("incubator")).ideas[0].body, "不会上传"); assert.equal(h.calls.length, 0); assert.equal(next.calls.length, 0);
-  assert.ok(!h.all(root, "button").some(item => item.textContent === "发布到目标聊天"));
-});
-await test("actual phone component imports one exported idea as a fresh editable draft and never publishes", async () => {
-  const h = harness({ withIncubator: true }); h.get("phoneLegacyWork").open = true; h.api.selectTab("work"); await settle(); const root = h.get("phoneIncubator");
-  const click = text => h.all(root, "button").find(item => item.textContent === text).listeners.get("click")();
-  click("导入想法 JSON"); const input = h.all(root, "textarea").find(item => item.placeholder?.includes("另一工作区"));
-  input.value = JSON.stringify({ format: "codex-incubator-idea", version: 1, idea: { title: "从电脑带来", body: "原来的发布内容", stage: "published", priority: "high", parentId: "old-parent", targetKind: "none", targetThreadId: "", targetName: "" } });
-  await click("导入为新草稿"); assert.equal((await h.api.incubatorApi("incubator")).ideas.length, 0); assert.match(root.textContent, /没有发布到任何聊天/);
-  click("保存到此手机"); await settle(); const idea = (await h.api.incubatorApi("incubator")).ideas[0]; assert.equal(idea.parentId, null); assert.equal(idea.stage, "ready"); assert.equal(idea.priority, "high");
-  click("带到另一工作区"); const exported = JSON.parse(h.all(root, "textarea").find(item => item.attributes["aria-label"] === "此想法的导出 JSON").value);
-  assert.equal(exported.idea.title, "从电脑带来"); assert.equal(exported.idea.id, undefined); assert.equal(exported.targets, undefined); assert.equal(exported.dispatches, undefined); assert.equal(h.calls.length, 0);
 });
 console.log(`PASS offline phone UI ${count} checks`);

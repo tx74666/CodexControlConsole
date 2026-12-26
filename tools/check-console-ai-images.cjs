@@ -16,7 +16,10 @@ async function run(browser) {
   let reply = original, png, fail = false, hold = false, resume;
   let usageReads = 0, meter = { startCents: 14700, spentNano: 561689400, unpriced: 4, reviewOn: "2099-01-08" };
   const calls = [], errors = [];
-  let progressChecks = 0, delaySubmit = false, loseReceipt = false;
+  let progressChecks = 0, indexChecks = 0, historyReads = 0, delaySubmit = false, loseReceipt = false;
+  let pauseBatchAt = 0, failBatchAt = 0;
+  let delayModel = false, rejectModel = false;
+  const modelWrites = [];
   let slowOpen = false, releaseDictation, holdDictation = false, failDictation = false;
   const dictations = [];
   const bridge = spawn(process.env.CONSOLE_TEST_PYTHON || "python",
@@ -26,7 +29,10 @@ async function run(browser) {
   createInterface({ input: bridge.stdout }).on("line", line => pending.shift()(JSON.parse(line)));
   const ask = (action, body) => new Promise(resolve => {
     pending.push(resolve);
-    bridge.stdin.write(JSON.stringify({ action, body, reply, fail, hold: hold && action === "chat-send" }) + "\n");
+    bridge.stdin.write(JSON.stringify({ action, body, reply, fail,
+      hold: action === "chat-batch" ? !!pauseBatchAt : hold && action === "chat-send",
+      holdAt: action === "chat-batch" ? pauseBatchAt : 1,
+      failAt: action === "chat-batch" ? failBatchAt : 0 }) + "\n");
   });
   const page = await browser.newPage({ viewport: { width: 1440, height: 980 } });
   page.setDefaultTimeout(8000);
@@ -43,8 +49,15 @@ async function run(browser) {
     if (url.origin !== origin) return route.abort();
     if (url.pathname.startsWith("/api/workflow/ai/")) {
       const action = url.pathname.split("/").pop();
+      if (action === "chat-model") {
+        modelWrites.push(request.postDataJSON());
+        if (rejectModel) return route.fulfill({ status: 503, json: { code: "model_write_failed" } });
+        if (delayModel) await new Promise(resolve => setTimeout(resolve, 220));
+      }
       if (action === "chat-open" && slowOpen) await new Promise(resolve => setTimeout(resolve, 220));
       if (action === "chat-progress") progressChecks++;
+      if (action === "chat-index") indexChecks++;
+      if (action === "chat-read") historyReads++;
       if (action === "chat-send" && delaySubmit) await new Promise(resolve => setTimeout(resolve, 160));
       if (action === "dictate") {
         dictations.push(request.postDataJSON().audio);
@@ -52,7 +65,11 @@ async function run(browser) {
         if (failDictation) return route.fulfill({ status: 502, json: { code: "provider_unreachable" } });
         return route.fulfill({ json: { text: "Spoken text." } });
       }
-      if (action === "voice-call") return route.fulfill({ json: { sdp: "fixture" } });
+      if (action === "voice-call") {
+        errors.push("Dictation must not open a live voice call");
+        return route.abort();
+      }
+      if (action === "dictate-live") return route.fulfill({ json: { sdp: "fixture" } });
       if (action === "usage") {
         usageReads++;
         return route.fulfill({ json: { weekly: { usedPercent: 1, checkedAt: Date.now() / 1000, plan: "pro" } } });
@@ -89,7 +106,9 @@ async function run(browser) {
   const input = page.locator("#aiPrompt"), send = page.locator("#aiSend");
   const last = page.locator("#aiLog article.assistant").last();
   const ready = () => page.waitForFunction(() => !document.getElementById("aiPrompt").disabled &&
-    !document.getElementById("aiAttach").disabled && !document.querySelector("#aiLog .ai-thinking"));
+    !document.getElementById("aiMore").disabled && !document.querySelector("#aiLog .ai-thinking"));
+  const draftSaved = text => page.waitForResponse(response =>
+    response.url().endsWith("/chat-draft") && response.ok() && response.request().postDataJSON().draft === text);
   async function language(zh) {
     if (await page.evaluate(() => document.documentElement.lang.startsWith("zh")) === zh) return;
     if (installed) await page.locator("#languageToggle").click();
@@ -105,6 +124,73 @@ async function run(browser) {
   ].join("\n"));
   await ready();
   await language(false);
+  if (process.argv.includes("--sync-only")) {
+    // A second client shares the isolated provider database. Only the UI
+    // requests pass through Playwright, so its history reads can be counted.
+    const revision = (await ask("status", {})).json.revision;
+    const otherClient = async (action, fields = {}) => {
+      const response = await ask("chat-" + action, {revision, ...fields});
+      assert.equal(response.status, 200, JSON.stringify(response.json)); return response.json;
+    };
+    const focus = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const selected = page.locator("#aiThreads [aria-current=true]");
+    const id = await selected.getAttribute("data-chat");
+    const quick = page.locator("#aiQuickEffort");
+    await quick.selectOption("max"); await ready();
+    assert.equal(modelWrites.at(-1).effort, "max");
+    assert.equal(await page.locator("#aiSettings #aiEffort").count(), 0);
+    const actions = page.locator("#aiChatActions");
+    await actions.click(); assert.equal(await page.locator("#aiThreadRemove").innerText(), "Archive chat");
+    await page.locator("#aiRename").click(); await page.locator("#aiChatName").fill("Shared");
+    await page.locator("#aiChatName").press("Enter"); await ready();
+    await selected.filter({hasText:"Shared"}).waitFor();
+    let chat = (await otherClient("read", {id})).current;
+    const submit = async (prompt, response) => {
+      reply = response;
+      chat = (await otherClient("send", {id, version: chat.version, kind:"auto", prompt})).current;
+    };
+    await submit("Image from the other client", "fixture-image");
+    const picture = page.locator("#aiLog img").first();
+    await picture.waitFor(); // No activation or focus event. The foreground timer must notice.
+    assert.ok(indexChecks > 0); assert.equal(historyReads, 1);
+    await page.evaluate(() => { window.firstImage = document.querySelector("#aiLog img"); });
+    await submit("Long reply", "Long text for scrolling.\n".repeat(100));
+    await input.dispatchEvent("compositionstart"); await focus();
+    assert.equal(historyReads, 1);
+    await input.dispatchEvent("compositionend");
+    await focus(); await last.filter({hasText: "Long text for scrolling"}).waitFor();
+    const body = page.locator("#aiBody");
+    await body.evaluate(node => { node.scrollTop = 32; });
+    assert.equal(await body.evaluate(node => node.scrollTop), 32);
+    hold = true; reply = "Last reply";
+    assert.ok((await ask("chat-send", {revision, id, version:chat.version, kind:"auto", prompt:"One more"})).held);
+    await focus(); await page.locator("#aiLog .ai-thinking").waitFor();
+    assert.equal(await body.evaluate(node => node.scrollTop), 32);
+    hold = false; await ask("resume");
+    await last.filter({hasText: "Last reply"}).waitFor();
+    assert.equal(await page.locator("#aiLog .user").count(), 3);
+    assert.equal(await body.evaluate(node => node.scrollTop), 32);
+    assert.equal(await picture.evaluate(img => img === window.firstImage), true);
+    assert.equal(historyReads, 4);
+    await Promise.all([draftSaved("Do not replace this local draft"), input.fill("Do not replace this local draft")]);
+    const other = (await otherClient("new")).current;
+    await otherClient("rename", {id:other.id, version:other.version, title:"Phone thread"});
+    await focus(); await page.locator("#aiThreads button").filter({hasText:"Phone thread"}).waitFor();
+    assert.equal(await selected.getAttribute("data-chat"), id);
+    assert.equal(await input.inputValue(), "Do not replace this local draft");
+    assert.equal(historyReads, 4);
+    await page.evaluate(() => { document.getElementById("consoleAiView").hidden = true; });
+    const before = indexChecks; await focus();
+    await page.waitForTimeout(5200); assert.equal(indexChecks, before, "hidden modules must not refresh");
+    await page.evaluate(() => { document.getElementById("consoleAiView").hidden = false; });
+    await language(true); await actions.click(); assert.equal(await page.locator("#aiThreadRemove").innerText(), "移入归档");
+    await page.locator("#aiThreadRemove").click(); await page.locator("#aiUndo").waitFor();
+    await page.locator("#aiUndo").click(); await ready();
+    assert.equal(await input.inputValue(), "Do not replace this local draft");
+    assert.deepEqual(errors, []);
+    console.log("PASS shared chat, preserved image/scroll/draft, index-only refresh, hidden tab, effort, rename, archive, undo");
+    return;
+  }
   const unit = page.locator("#aiUnit"), arrow = page.locator("#aiBreakdown"), ledger = page.locator("#aiLedger");
   const value = () => page.locator("#aiBudgetValue").textContent();
   assert.equal(usageReads, 0);
@@ -134,18 +220,43 @@ async function run(browser) {
       path: path.join(output, name + (installed ? "-installed.png" : "-source.png")) });
   };
   await capture("compact");
-  const more = page.locator("#aiMore"), toolbox = page.locator("#aiToolbox"), quick = page.locator("#aiQuickEffort");
-  async function toolsMenu() {
-    if (!await toolbox.isVisible()) await more.click();
-    await toolbox.waitFor();
+  const more = page.locator("#aiMore"), quick = page.locator("#aiQuickEffort");
+  async function openPicker(button, imagesOnly = false) {
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button.click()]);
+    const picker = chooser.element();
+    assert.equal(await picker.getAttribute("id"), "aiPicker");
+    assert.ok(chooser.isMultiple());
+    const accept = await picker.getAttribute("accept");
+    if (imagesOnly) assert.deepEqual(accept.split(",").sort(), ["image/gif", "image/jpeg", "image/png", "image/webp"]);
+    else assert.equal(accept || "", "");
+    return chooser;
   }
   const layout = () => page.evaluate(() => Object.fromEntries(
     ["More", "Prompt", "QuickChoice", "Dictate", "Send", "WriteBox"].map(id => {
       const { x, y, width, height } = document.getElementById("ai" + id).getBoundingClientRect();
       return [id, { x, y, width, height, mid: y + height / 2 }];
     })));
-  assert.ok(await page.locator("#aiVoiceCall").isVisible());
+  assert.equal(await page.locator("#aiToolbox,#aiAttach,#aiHelp,#aiHelpText,#aiTemplates,#aiWeb,#aiNotion,#aiImageCount,#aiDraft,#aiFileHint,#aiVoiceCall,#aiVoiceName,#aiLiveShortcut").count(), 0);
+  assert.equal(await more.getAttribute("aria-label"), "Add files");
+  assert.equal(await more.getAttribute("aria-controls"), "aiPicker");
+  assert.ok(await page.locator("#aiDictate").isVisible());
   assert.ok(await send.isHidden());
+  const unrelatedWrites = await page.evaluate(() => {
+    const observer = new MutationObserver(() => {});
+    for (const id of ["aiLedger", "aiState", "aiTitle", "aiActive", "aiThreads", "aiArchive"]) {
+      observer.observe(document.getElementById(id), {subtree:true, attributes:true, childList:true});
+    }
+    const field = document.getElementById("aiPrompt");
+    for (let i = 1; i <= 20; i++) {
+      field.value = "a".repeat(i);
+      field.dispatchEvent(new Event("input", {bubbles:true}));
+    }
+    const writes = observer.takeRecords().length;
+    observer.disconnect();
+    return writes;
+  });
+  assert.equal(unrelatedWrites, 0);
+  console.log("PASS typing 20 characters leaves account, chat heading, threads and archive unchanged");
   await input.fill("Hello");
   const line = await layout();
   assert.ok(line.WriteBox.height <= 60 && line.More.x < line.Prompt.x);
@@ -163,7 +274,9 @@ async function run(browser) {
   const nextEffort = initialEffort === "high" ? "low" : "high";
   await quick.selectOption(nextEffort);
   await ready();
-  assert.equal(await page.locator("#aiEffort").inputValue(), nextEffort);
+  assert.equal(await page.locator("#aiSettings #aiEffort").count(), 0);
+  assert.equal(await quick.inputValue(), nextEffort);
+  assert.equal(modelWrites.at(-1).effort, nextEffort);
   assert.equal(await input.inputValue(), "Hello");
   await quick.selectOption(initialEffort);
   await ready();
@@ -178,18 +291,12 @@ async function run(browser) {
   await input.fill("Short");
   assert.equal((await layout()).WriteBox.height, line.WriteBox.height);
   await input.fill("");
-  await page.waitForFunction(() => !document.getElementById("aiDraft").textContent);
-  await toolsMenu(); await capture("plus-menu");
-  const chooser = page.waitForEvent("filechooser");
-  await page.locator("#aiAttach").click();
-  await (await chooser).setFiles([]);
-  assert.ok(await toolbox.isHidden());
-  console.log("PASS adaptive composer, quick reasoning, voice/send switch and plus menu");
-  const help = page.locator("#aiHelp"), helpText = page.locator("#aiHelpText");
-  assert.equal(await helpText.isVisible(), false);
-  await toolsMenu(); await help.click();
-  assert.match(await helpText.innerText(), /API project/);
-  await help.click(); await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !window.ConsoleAI.hasDraft());
+  await (await openPicker(more)).setFiles([]);
+  assert.equal(await page.locator("#aiFiles .ai-file").count(), 0);
+  assert.ok(await send.isHidden());
+  assert.equal(calls.length, 0);
+  console.log("PASS adaptive composer, quick reasoning, dictation, direct plus picker and cancel");
   await unit.hover();
   await capture("hover");
   await unit.click();
@@ -221,19 +328,45 @@ async function run(browser) {
   assert.equal(await page.locator("#aiForget").isVisible(), false);
   assert.equal(await page.locator("#aiSave").isVisible(), false);
   assert.equal(await page.locator("#aiSettings p").count(), 0);
-  const effort = page.locator("#aiEffort");
+  const effort = quick;
   assert.deepEqual(await effort.locator("option:enabled").allTextContents(),
     ["Default", "Low", "Medium", "High", "XHigh", "Max"]);
-  await effort.selectOption("max");
   const outputLimit = page.locator("#aiLimit");
-  assert.deepEqual(await outputLimit.locator("option").evaluateAll(nodes => nodes.map(n => n.value)),
-    ["1024", "4096", "8192", "16384", "32768", "65536", "128000"]);
-  assert.equal(await outputLimit.locator("option").last().textContent(), "128,000 · Max");
-  await outputLimit.selectOption("128000");
+  const limits = () => outputLimit.locator("option").evaluateAll(nodes => nodes.map(n => n.value));
+  const toggleLimits = page.locator("#aiLimitToggle");
+  assert.deepEqual(await limits(), ["4096", "16384", "128000"]);
+  await toggleLimits.click();
+  assert.deepEqual(await limits(), ["1024", "4096", "8192", "16384", "32768", "65536", "128000"]);
+  await outputLimit.selectOption("8192");
+  await ready();
+  await toggleLimits.click();
+  assert.deepEqual(await limits(), ["4096", "8192", "16384", "128000"]);
+  assert.equal(await outputLimit.inputValue(), "8192");
+  rejectModel = true;
+  await outputLimit.selectOption("16384");
+  await page.locator("#aiSave").waitFor();
+  assert.equal(await page.locator("#aiState").innerText(), "Not saved");
+  assert.equal(await page.locator("#aiSave").innerText(), "Retry save");
+  assert.equal(await send.isDisabled(), true);
+  rejectModel = false;
   await page.locator("#aiSave").click();
   await ready();
-  assert.match(await page.locator("#aiActive").textContent(), /Max/);
-  await settings.click();
+  assert.match(await page.locator("#aiActive").textContent(), /16,384/);
+  delayModel = true;
+  await effort.selectOption("max");
+  assert.equal(await outputLimit.locator("option").last().textContent(), "128,000 · Max");
+  await outputLimit.selectOption("128000");
+  assert.equal(await page.locator("#aiSave").isVisible(), false);
+  await ready();
+  delayModel = false;
+  assert.match(await page.locator("#aiActive").textContent(), /Max.*128,000/);
+  assert.equal(await page.locator("#aiState").innerText(), "Saved");
+  assert.equal(await page.locator("#aiCancel").isVisible(), false);
+  assert.equal(await outputLimit.isVisible(), true);
+  assert.equal(modelWrites.at(-1).limit, 128000);
+  assert.equal(modelWrites.at(-1).effort, "max");
+  assert.equal(calls.length, 0);
+  console.log("PASS compact limits, retained custom cap, failed save and retry, rapid settings autosave");
   await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
   await page.setViewportSize({ width: 1210, height: 840 });
   await capture("settings-dark");
@@ -311,8 +444,12 @@ async function run(browser) {
   });
   assert.equal(await input.inputValue(), "请用 SVG 画风景\n");
   assert.equal(calls.length, 0);
+  delayModel = true;
+  await quick.selectOption("high");
+  await quick.selectOption("max");
   await input.press("Enter");
   await ready();
+  delayModel = false;
   assert.equal(calls[0].payload.tools[0].type, "image_generation");
   assert.equal(calls[0].payload.max_tool_calls, 1);
   assert.equal(calls[0].payload.reasoning.effort, "max");
@@ -398,14 +535,22 @@ async function run(browser) {
   assert.ok(await page.locator("#aiReload").isHidden());
   assert.equal(calls[4].payload.stream, true);
   fail = false;
+  delayModel = true;
+  await quick.selectOption("high");
+  await quick.selectOption("max");
   await page.locator("#aiNew").click();
   await ready();
+  delayModel = false;
   assert.equal(await page.locator("#aiModel").inputValue(), "gpt-6.3-astra");
   assert.equal(await quick.inputValue(), "max");
   assert.equal(await outputLimit.inputValue(), "128000");
   assert.equal(await outputLimit.locator("option").last().textContent(), "128,000 · 最高");
   assert.equal(await page.locator("#aiLog img").count(), 0);
   assert.equal(await input.inputValue(), "");
+  const actions = page.locator("#aiChatActions");
+  assert.equal(await actions.getAttribute("aria-label"), "对话操作");
+  assert.equal(await page.locator("#aiRename").isVisible(), false);
+  await actions.click();
   await page.locator("#aiRename").click();
   await page.locator("#aiChatName").fill("附件验证");
   assert.equal(await page.locator("#aiAccept").textContent(), "重命名");
@@ -427,12 +572,15 @@ async function run(browser) {
   assert.deepEqual(await effort.locator('[value="max"]').evaluate(o => [o.hidden, o.disabled]), [true, true]);
   assert.equal(await effort.inputValue(), "");
   await effort.selectOption("xhigh");
-  await page.locator("#aiSave").click();
   await ready();
-  await toolsMenu(); await page.locator("#aiTemplates").selectOption("analyze");
-  const draft = await input.inputValue();
-  assert.ok(draft);
-  await page.locator("#aiPicker").setInputFiles({ name: "说明.txt", mimeType: "text/plain", buffer: Buffer.from("Sample note") });
+  assert.equal(await page.locator("#aiSave").isVisible(), false);
+  assert.equal(modelWrites.at(-1).model, "gpt-5.4-mini");
+  assert.equal(modelWrites.at(-1).effort, "xhigh");
+  await settings.click();
+  const draft = "请分析这些附件。";
+  await input.fill(draft);
+  assert.equal(await more.getAttribute("aria-label"), "添加附件");
+  await (await openPicker(more)).setFiles({ name: "说明.txt", mimeType: "text/plain", buffer: Buffer.from("Sample note") });
   await ready();
   await page.evaluate(() => {
     const drop = new DataTransfer();
@@ -526,7 +674,8 @@ async function run(browser) {
   await nameField.press("Escape");
   await ready();
   await language(false);
-  await page.locator("#aiDelete").click();
+  const archiveCurrent = async () => { await actions.click(); await page.locator("#aiThreadRemove").click(); };
+  await archiveCurrent();
   const undo = page.locator("#aiUndo");
   const archive = page.locator("#aiArchive summary");
   const archived = page.locator("#aiArchiveList .ai-row");
@@ -542,7 +691,7 @@ async function run(browser) {
   assert.equal(await page.locator("#aiLog .ai-file").count(), 3);
   assert.equal(await page.locator("#aiThreads button").count(), 2);
   await language(true);
-  await page.locator("#aiDelete").click();
+  await archiveCurrent();
   await undo.waitFor();
   assert.equal(await dialog.isVisible(), false);
   assert.equal(await undo.textContent(), "撤销");
@@ -565,17 +714,20 @@ async function run(browser) {
     }
   }, png);
   await ready();
-  assert.match(await page.locator("#aiFileHint").textContent(), /3 张图片/);
   assert.equal(await page.locator("#aiFiles .ai-file").count(), 3);
   await language(false);
-  assert.match(await page.locator("#aiFileHint").textContent(), /3 images/);
+  assert.equal(await page.locator("#aiFiles .ai-file").count(), 3);
   await language(true);
-  await input.fill("请对比这三张图。");
-  const web = page.locator("#aiWeb");
-  await toolsMenu(); await web.click();
+  const web = page.locator("#aiWebChip");
+  await input.fill("请联网搜索相似的图片。");
+  assert.equal(await web.isVisible(), true);
   assert.equal(await send.isDisabled(), true);
   assert.match(await page.locator("#aiWebHint").innerText(), /移除附件/);
-  await toolsMenu(); await web.click();
+  await web.click();
+  assert.equal(await web.isVisible(), false);
+  assert.equal(await page.locator("#aiWebHint").isVisible(), false);
+  assert.equal(await send.isEnabled(), true);
+  await input.fill("请对比这三张图。");
   reply = "All three";
   hold = true;
   await send.click();
@@ -593,10 +745,11 @@ async function run(browser) {
   assert.equal(await page.locator("#aiThreadRemove").isDisabled(), true);
   await page.keyboard.press("Escape");
   const next = "好的，按刚才讨论的方案画出来吧。";
+  const nextSaved = draftSaved(next);
   await input.fill(next);
   await input.press("Control+Enter");
   assert.equal(await send.isDisabled(), true);
-  await page.waitForFunction(() => document.getElementById("aiDraft").textContent === "草稿已保存");
+  await nextSaved;
   await page.locator("#aiThreads button").filter({ hasText: "SVG" }).click();
   await ready();
   assert.equal(await thinking.count(), 0);
@@ -638,10 +791,12 @@ async function run(browser) {
   assert.equal(calls.length, 9);
   const q = "请联网搜索 CodexControlConsole 的 GitHub 发布页";
   await input.fill(q);
-  assert.equal(await web.getAttribute("aria-pressed"), "true");
-  await toolsMenu(); await web.click();
-  assert.equal(await web.getAttribute("aria-pressed"), "false");
-  await toolsMenu(); await web.click();
+  assert.equal(await web.isVisible(), true);
+  assert.equal(await page.locator("#aiWebHint").isVisible(), false);
+  await web.click();
+  assert.equal(await web.isVisible(), false);
+  await input.fill(""); await input.fill(q);
+  assert.equal(await web.isVisible(), true);
   assert.equal(await send.getAttribute("title"), "搜索");
   await send.click();
   await ready();
@@ -651,7 +806,7 @@ async function run(browser) {
   assert.deepEqual(search.input, [{ role: "user", content: q }]);
   assert.equal(search.tool_choice, "required");
   assert.equal(search.store, false);
-  assert.equal(await web.getAttribute("aria-pressed"), "false");
+  assert.equal(await web.isVisible(), false);
   const links = last.locator(".ai-citation");
   assert.equal(await links.count(), 2);
   assert.equal(await links.first().getAttribute("href"), "https://github.com/tx74666/CodexControlConsole/releases");
@@ -668,18 +823,19 @@ async function run(browser) {
   await language(false);
   assert.equal(await links.count(), 2);
   assert.match(await last.innerText(), /Searched the web/);
-  assert.equal(await web.locator("span").textContent(), "Web search");
   await input.fill("Please search the web for a public release");
+  assert.equal(await web.isVisible(), true);
+  assert.equal(await web.locator("span").textContent(), "Web search");
   assert.equal(await send.getAttribute("title"), "Search");
   await input.fill("What is web search?");
-  assert.equal(await web.getAttribute("aria-pressed"), "false");
+  assert.equal(await web.isVisible(), false);
   await input.fill("");
   assert.equal(calls.length, 10);
   const other = page.locator("#aiThreads button").filter({ hasText: "SVG" });
   const threadRemove = page.locator("#aiThreadRemove");
   await input.fill("Keep this draft");
   await other.click({ button: "right" });
-  assert.equal(await threadRemove.innerText(), "Delete chat");
+  assert.equal(await threadRemove.innerText(), "Archive chat");
   await capture("thread-menu");
   await threadRemove.click();
   await other.waitFor({ state: "detached" });
@@ -693,7 +849,7 @@ async function run(browser) {
   assert.equal(await other.count(), 1);
   await language(true);
   await other.click({ button: "right" });
-  assert.equal(await threadRemove.innerText(), "删除对话");
+  assert.equal(await threadRemove.innerText(), "移入归档");
   await threadRemove.click();
   await other.waitFor({ state: "detached" });
   await ready();
@@ -716,8 +872,7 @@ async function run(browser) {
   await send.click();
   await thinking.waitFor();
   assert.ok(await thinking.isVisible());
-  await input.fill("My next draft");
-  await page.waitForFunction(() => document.getElementById("aiDraft").textContent === "Draft saved");
+  await Promise.all([draftSaved("My next draft"), input.fill("My next draft")]);
   hold = false; resume();
   await ready();
   assert.equal(await input.inputValue(), "My next draft");
@@ -762,7 +917,7 @@ async function run(browser) {
   assert.equal(await page.locator("#aiLog .ai-citation").count(), 2);
   assert.equal(await archived.count(), 2);
   assert.equal(await page.locator("#aiThreads button").count(), 1);
-  await page.locator("#aiDelete").click();
+  await archiveCurrent();
   await undo.waitFor();
   await input.fill("Keep my new chat");
   await undo.click();
@@ -819,7 +974,25 @@ async function run(browser) {
   assert.deepEqual(calls[12].payload.input, [{ role: "user", content: "Hello" }]);
   await language(false);
   await input.fill("Draft ");
-  const mic = page.locator("#aiDictate"), live = page.locator("#aiVoiceCall");
+  const mic = page.locator("#aiDictate");
+  const recording = page.locator("#aiVoicePanel[data-state=recording]");
+  const voiceAttach = recording.locator("#aiVoiceAttach");
+  const voiceFiles = page.locator("#aiFiles .ai-file");
+  let voiceSends = 0, uploads = 0;
+  page.on("request", request => {
+    if (request.url().endsWith("/chat-send")) voiceSends++;
+    if (request.url().endsWith("/chat-attach")) uploads++;
+  });
+  const checkRecording = async () => {
+    assert.ok(await recording.isVisible());
+    assert.equal(await page.evaluate(() => testMic.readyState), "live");
+  };
+  const pickVoiceImage = async () => {
+    const picker = await openPicker(voiceAttach, true);
+    await picker.setFiles({ name: "speaking.png", mimeType: "image/png", buffer: bytes });
+    await voiceFiles.locator('img[alt="speaking.png"]').waitFor();
+    await checkRecording();
+  };
   const visibility = hidden => page.evaluate(value => {
     Object.defineProperty(document, "hidden", { configurable: true, value });
     Object.defineProperty(document, "visibilityState", { configurable: true, value: value ? "hidden" : "visible" });
@@ -871,14 +1044,51 @@ async function run(browser) {
     };
   });
   await mic.click();
-  const voiceActions = page.locator("#aiVoicePanel button:visible");
+  const voiceActions = page.locator("#aiVoicePanel button:visible:not(#aiVoiceAttach)");
   await page.waitForFunction(() => !document.querySelector("#aiVoiceSend").disabled);
+  assert.ok(await voiceAttach.isVisible());
+  assert.equal(await voiceAttach.getAttribute("aria-label"), "Add images");
+  assert.equal(await voiceAttach.getAttribute("aria-controls"), "aiPicker");
+  assert.equal(await voiceAttach.locator("svg path").getAttribute("d"), await more.locator("svg path").getAttribute("d"));
+  assert.equal(await page.locator("#aiVoiceOriginal").isVisible(), true);
+  assert.equal(await page.locator("#aiVoiceOriginal").textContent(), "Draft ");
   assert.deepEqual(await voiceActions.evaluateAll(buttons => buttons.map(b => b.title)),
     ["Cancel dictation", "Stop and keep as draft", "Transcribe and send"]);
   const wave = await page.locator("#aiWave").boundingBox();
+  assert.ok((await page.locator("#aiVoiceDraft").boundingBox()).y < wave.y);
   assert.ok((await voiceActions.first().boundingBox()).x < wave.x && wave.x + wave.width <= (await voiceActions.nth(1).boundingBox()).x);
   assert.ok((await voiceActions.nth(1).boundingBox()).x < (await voiceActions.last().boundingBox()).x);
   await capture("dictation-actions");
+  // A drop bypasses the image accept filter. It must not attach a document
+  // or interrupt recording, and a subsequent image can still be accepted.
+  const beforeInvalidDrop = uploads;
+  await recording.evaluate(panel => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["not an image"], "document.txt", { type: "text/plain" }));
+    panel.dispatchEvent(new DragEvent("drop", { bubbles:true, dataTransfer:dt }));
+  });
+  await checkRecording();
+  assert.match(await page.locator("#aiNotice").textContent(), /PNG.*JPEG.*WebP.*GIF/);
+  assert.equal(await voiceFiles.count(), 0);
+  assert.equal(uploads, beforeInvalidDrop);
+  for (const event of ["paste", "drop"]) {
+    await recording.evaluate((panel, { event, png }) => {
+      const dt = new DataTransfer();
+      const image = Uint8Array.from(atob(png), ch => ch.charCodeAt(0));
+      dt.items.add(new File([image], event + ".png", { type: "image/png" }));
+      const target = event === "paste" ? document.body : panel;
+      target.dispatchEvent(event === "paste"
+        ? new ClipboardEvent("paste", { bubbles: true, clipboardData: dt })
+        : new DragEvent("drop", { bubbles: true, dataTransfer: dt }));
+    }, { event, png });
+    await voiceFiles.locator(`img[alt="${event}.png"]`).waitFor();
+    await checkRecording();
+  }
+  await voiceFiles.filter({ hasText: "drop.png" }).locator("button").last().click();
+  await voiceFiles.filter({ hasText: "drop.png" }).waitFor({ state: "detached" });
+  await checkRecording();
+  assert.equal(voiceSends, 0);
+  await capture("dictation-image");
   await visibility(true);
   assert.equal(await page.evaluate(() => testMic.readyState), "live");
   await visibility(false);
@@ -888,43 +1098,54 @@ async function run(browser) {
   assert.equal(await input.inputValue(), "Draft ");
   assert.equal(await page.evaluate(() => testMic.readyState), "ended");
   assert.equal(dictations.length, 0);
+  assert.equal(await voiceFiles.count(), 1);
+  assert.ok(await voiceFiles.locator('img[alt="paste.png"]').isVisible());
+  await voiceFiles.locator("button").last().click();
+  await ready();
+  assert.equal(await voiceFiles.count(), 0);
+  assert.equal(voiceSends, 0);
   await mic.click();
   await page.waitForFunction(() => !document.querySelector("#aiVoiceStop").disabled);
   await language(true);
+  // A slow draft attachment must not consume the send action or race the
+  // transcript's own write to the same chat revision.
+  let finishUpload;
+  const uploading = new Promise(resolve => {
+    finishUpload = resolve;
+  });
+  await page.route("**/api/workflow/ai/chat-attach", async route => {
+    await uploading;
+    await route.fallback();
+  }, {times: 1});
+  const held = page.waitForRequest(req => req.url().endsWith("/chat-attach"));
+  assert.equal(await voiceAttach.getAttribute("aria-label"), "添加图片");
+  await (await openPicker(voiceAttach, true)).setFiles({ name: "pending.png", mimeType: "image/png", buffer: bytes });
+  await held;
+  assert.ok(await page.locator("#aiVoiceSend").isDisabled());
+  assert.ok(await page.locator("#aiVoiceStop").isEnabled());
   await stopForDictation("#aiVoiceStop");
+  await page.waitForSelector('#aiVoicePanel[data-state="saving"]');
+  assert.equal(voiceSends, 0);
+  finishUpload();
   await page.waitForFunction(() => document.querySelector("#aiPrompt").value === "Draft Spoken text.");
   await visibility(false);
+  await voiceFiles.locator('img[alt="pending.png"]').waitFor();
+  await voiceFiles.locator("button").last().click();
+  await ready();
   await language(false);
   assert.equal(calls.length, 13);
   assert.equal(dictations.length, 1);
   console.log("PASS minimized recording and transcription, language change and no surprise send");
-  await toolsMenu(); await page.locator("#aiLiveShortcut").click();
-  await page.waitForFunction(() => document.getElementById("aiVoiceState").textContent === "Listening");
-  await visibility(true);
-  assert.equal(await page.evaluate(() => testMic.readyState), "live");
-  await visibility(false);
-  await page.locator("#aiMute").click();
-  assert.equal(await page.evaluate(() => testMic.enabled), false);
-  await page.locator("#aiMute").click();
-  assert.equal(await page.evaluate(() => testMic.enabled), true);
-  await page.evaluate(() => {
-    const inject = (type, fields) => testChannel.onmessage({ data: JSON.stringify({ type, ...fields }) });
-    inject("input_audio_buffer.committed", { item_id: "speech" });
-    inject("response.created", { response: { id: "out" } });
-    inject("response.output_audio_transcript.done", { response_id: "out", transcript: "Voice reply" });
-    inject("response.done", { response: { id: "out", status: "completed" } });
-    inject("output_audio_buffer.stopped", { response_id: "out" });
-    inject("conversation.item.input_audio_transcription.completed", { item_id: "speech", transcript: "My voice" });
-  });
-  await page.waitForFunction(() => document.querySelector("#aiLog").textContent.includes("Voice reply"));
-  await page.locator("#aiVoiceStop").click();
-  await ready();
+  await (await openPicker(more)).setFiles([]); // Normal plus clears the dictation image filter.
+  assert.equal(voiceSends, 0);
   assert.equal(await input.inputValue(), "Draft Spoken text.");
   assert.equal(await page.evaluate(() => testMic.readyState), "ended");
   assert.equal(calls.length, 13);
   await input.fill("Voice draft ");
   await mic.click();
   await page.waitForFunction(() => !document.querySelector("#aiVoiceSend").disabled);
+  await pickVoiceImage();
+  assert.equal(voiceSends, 0);
   await stopForDictation("#aiVoiceSend");
   await page.evaluate(() => document.querySelector("#aiVoiceSend").click());
   await page.waitForFunction(() => document.querySelector("#aiLog .user:last-of-type") || document.querySelector("#aiLog").textContent.includes("Voice draft Spoken text."));
@@ -933,8 +1154,14 @@ async function run(browser) {
   assert.equal(calls.length, 14);
   assert.equal(await input.inputValue(), "");
   assert.match(await page.locator("#aiLog .user").last().innerText(), /Voice draft Spoken text\./);
+  assert.equal(voiceSends, 1);
+  assert.equal(await voiceFiles.count(), 0);
+  const spoken = calls.at(-1).payload.input.at(-1).content;
+  assert.deepEqual(spoken.map(part => part.type), ["input_text", "input_image"]);
+  assert.equal(spoken[0].text, "Voice draft Spoken text.");
+  assert.ok(spoken[1].image_url === "data:image/png;base64," + png, "send the exact image picked while speaking");
   assert.equal(calls.at(-1).payload.tools[0].type, "image_generation");
-  console.log("PASS voice permission, cancel, dictation, mute, late transcript, hang up and draft preservation");
+  console.log("PASS voice permissions, image-only plus, cancel, dictation, exact picture and draft preservation");
   await input.fill("Retry ");
   failDictation = true;
   await mic.click();
@@ -978,6 +1205,7 @@ async function run(browser) {
   });
   await mic.click();
   await page.waitForFunction(() => !document.querySelector("#aiVoiceStop").disabled);
+  await pickVoiceImage();
   await visibility(true);
   await page.waitForFunction(() => toneContext.currentTime > 1.4);
   await visibility(false);
@@ -988,8 +1216,76 @@ async function run(browser) {
   assert.ok(Buffer.from(dictations.at(-1), "base64").length > 1000);
   assert.equal(dictations.length, 5);
   assert.equal(calls.length, 14);
+  assert.equal(voiceSends, 1);
+  assert.ok(await voiceFiles.locator('img[alt="speaking.png"]').isVisible());
+  await voiceFiles.locator("button").last().click();
+  await ready();
+  assert.equal(await voiceFiles.count(), 0);
+  console.log("PASS pick, paste, drop and remove during recording, draft on cancel or stop, one explicit send with image");
   await input.fill("");
   console.log("PASS native MediaRecorder with synthetic audio spanning a visibility change");
+  // Feed a real AudioWorklet and MediaRecorder from the oscillator. The
+  // transcription data channel is local to this page and has no network peer.
+  await page.evaluate(() => {
+    RTCPeerConnection.prototype.addTransceiver = () => {};
+    RTCPeerConnection.prototype.createDataChannel = () => {
+      window.liveFrames = 0;
+      return window.testChannel = {
+        readyState: "open", close() { this.readyState = "closed"; },
+        emit(type, values) { this.onmessage({ data: JSON.stringify({ type, item_id: "d", ...values }) }); },
+        send(data) {
+          const e = JSON.parse(data);
+          if (e.type === "input_audio_buffer.append" && atob(e.audio).length === 4800) window.liveFrames++;
+          if (e.type === "input_audio_buffer.commit") {
+            this.emit("conversation.item.input_audio_transcription.completed", { transcript: "请保留之前的文字。" });
+            this.emit("input_audio_buffer.committed");
+          }
+        }
+      };
+    };
+  });
+  await language(true);
+  const voiceOriginal = "先把这段话留在输入框里。\n最后再确认。";
+  const cursor = voiceOriginal.indexOf("最后");
+  const liveStart = async () => {
+    await input.fill(voiceOriginal);
+    await input.evaluate((field, pos) => field.setSelectionRange(pos, pos), cursor);
+    await page.evaluate(() => { window.liveFrames = 0; });
+    await mic.click();
+    await page.waitForFunction(() => liveFrames > 1);
+    await page.evaluate(() => {
+      for (const delta of ["请保留", "这一句"]) testChannel.emit("conversation.item.input_audio_transcription.delta", { delta });
+    });
+    assert.equal(await page.locator("#aiVoiceInterim").innerText(), "请保留这一句");
+    assert.equal(await page.locator("#aiVoiceDraft").textContent(), voiceOriginal.slice(0, cursor) + "请保留这一句" + voiceOriginal.slice(cursor));
+    assert.equal(await input.inputValue(), voiceOriginal);
+  };
+  await liveStart();
+  if (output) await page.locator("#aiVoicePanel").screenshot({ path: path.join(output, "live-draft" + (installed ? "-installed.png" : "-source.png")) });
+  await page.locator("#aiVoiceCancel").click();
+  await ready();
+  assert.equal(await input.inputValue(), voiceOriginal);
+  await page.evaluate(() => toneContext.close());
+  await liveStart();
+  await page.locator("#aiVoiceStop").click();
+  await ready();
+  assert.equal(await input.inputValue(), voiceOriginal.slice(0, cursor) + "请保留之前的文字。" + voiceOriginal.slice(cursor));
+  await page.evaluate(() => toneContext.close());
+  await liveStart();
+  await page.evaluate(() => testChannel.onerror());
+  await page.locator("#aiVoiceSend").click();
+  await retry.waitFor();
+  assert.equal(await input.inputValue(), voiceOriginal);
+  assert.equal(dictations.length, 5);
+  assert.equal(calls.length, 14);
+  await page.locator("#aiVoiceError button").last().click();
+  await page.evaluate(() => {
+    delete RTCPeerConnection.prototype.addTransceiver;
+    return toneContext.close();
+  });
+  await language(false);
+  await input.fill("");
+  console.log("PASS draft and live partials at caret, cancel, final once, disconnect without resend");
   const notion = page.locator("#aiNotionChip");
   await input.fill("不要查 Notion，直接画 Mira");
   assert.equal(await notion.isVisible(), false);
@@ -997,7 +1293,8 @@ async function run(browser) {
   assert.equal(await notion.isVisible(), true);
   await notion.click();
   assert.equal(await notion.isVisible(), false);
-  await toolsMenu(); await page.locator("#aiNotion").click();
+  await input.fill("");
+  await input.fill("请参照 Notion 的设定重画 COSHA、Mira 和黑猫大王");
   assert.equal(await notion.isVisible(), true);
   await capture("notion");
   reply = "fixture-image";
@@ -1219,6 +1516,77 @@ async function run(browser) {
   await page.getByText("Recovered from active request", {exact:true}).first().waitFor();
   assert.equal(calls.length, beforeLoss + 2);
   console.log("PASS lost HTTP receipt during and after generation, one request per message");
+  await page.locator("#aiNew").click(); await ready();
+  const bar = page.locator("#aiBatchBar");
+  const pictures = page.locator("#aiLog .ai-picture img"), jobs = page.locator("#aiLog .ai-batch-index");
+  for (const prompt of ["分析这三张图片", "参考三张图生成一张新图", "你可以画多张吗？", "不要画三张",
+    "怎么画三张图？", "画一张图，有三个小猫", "请用三张参考图画一个头像", "Can you draw 3 images?", "Compare 3 pictures",
+    "Write prompts to generate three images", "Draw three cats in one picture", "I can't generate 3 images", "生成3张表格", "我发现他没法一次画很多张啊", "画三张图需要多久", "Create 3 versions of this email", "Generate 0 images", "画三张图怎么收费", "别画多张", "请不要生成两张图"]) {
+    await input.fill(prompt);
+    assert.equal(await bar.isVisible(), false, prompt);
+  }
+  for (const [prompt, n] of [["请画两张图", 2], ["画三张不同风格的图", 3], ["Create four different posters", 4],
+    ["这样你觉得合理吗？你觉得这样拍合理吗？还是说有更好的拍法？然后我们要用其他风格吗？你当然可以画多张，可以画多张，不一定非要画一张，你懂我意思吧。", 3], ["生成3张。", 3], ["用参考图画三张独立的图，依次为红、绿、蓝。", 3], ["请画三张不同风格的主菜单，不要文字", 3], ["画八张图", 6]]) {
+    await input.fill(prompt);
+    assert.ok((await bar.innerText()).includes(String(n)), prompt);
+  }
+  await capture("batch-preview");
+  await page.locator("#aiSingleImage").click();
+  assert.equal(await bar.isVisible(), false);
+  await input.fill("");
+  const startBatch = calls.length;
+  reply = "fixture-image";
+  await input.fill("Please draw three images of sunrise, noon and sunset separately");
+  assert.match(await bar.innerText(), /3/);
+  pauseBatchAt = 2;
+  await send.click();
+  await pictures.first().waitFor();
+  assert.equal(await jobs.count(), 1);
+  assert.equal(calls.length, startBatch + 2);
+  assert.match(await thinking.innerText(), /2 \/ 3/);
+  await input.fill("Draft while drawing");
+  await page.evaluate(() => { window.firstBatchPicture = document.querySelector("#aiLog .ai-picture img"); });
+  await capture("batch-progress");
+  pauseBatchAt = 0; resume();
+  await pictures.nth(2).waitFor();
+  await ready();
+  assert.equal(await input.inputValue(), "Draft while drawing");
+  assert.equal(await page.evaluate(() => firstBatchPicture.isConnected), true);
+  assert.equal(await page.locator("#aiLog .user").count(), 1);
+  assert.equal(calls.length, startBatch + 3);
+  for (let i = 0; i < 3; i++) {
+    assert.ok(calls[startBatch + i].payload.instructions.includes("image " + (i + 1) + " of 3"));
+    assert.ok((await jobs.nth(i).innerText()).includes((i + 1) + " / 3"));
+    assert.match(await page.locator("#aiLog .ai-picture a[download]").nth(i).getAttribute("download"), new RegExp("-" + (i+1) + "-of-3.png$"));
+  }
+  await page.locator("#aiNew").click(); await ready();
+  await input.fill("再画三张不同风格的界面");
+  pauseBatchAt = 2;
+  await input.press("Enter");
+  await pictures.first().waitFor();
+  await page.reload();
+  await page.waitForFunction(() => window.ConsoleAI);
+  if (installed) await page.evaluate(() => window.ConsoleAI.activate());
+  await thinking.waitFor(); await language(false);
+  await pictures.first().waitFor();
+  assert.match(await thinking.innerText(), /2 \/ 3/);
+  assert.equal(await page.locator("#aiLog .user").count(), 1);
+  await input.fill("Keep this");
+  await stop.click(); await ready();
+  assert.equal(await input.inputValue(), "Keep this");
+  assert.match(await last.innerText(), /Generation stopped/);
+  pauseBatchAt = 0; resume();
+  await page.locator("#aiNew").click(); await ready();
+  assert.equal(calls.length, startBatch + 5);
+  failBatchAt = 2;
+  await input.fill("Generate three images of gardens"); await send.click(); await ready();
+  await pictures.first().waitFor();
+  failBatchAt = 0;
+  assert.equal(await pictures.count(), 1);
+  assert.equal(await input.inputValue(), "");
+  assert.match(await page.locator("#aiNotice").innerText(), /Completed images have been kept/);
+  assert.equal(calls.length, startBatch + 7);
+  console.log("PASS image batches: scope, natural counts, single-image override, incremental rendering, draft, reload, stop and partial failure");
   assert.deepEqual(errors, []);
   console.log("PASS", installed ? "installed" : "source", "API balance, units, persistence, on-demand quota, English, Chinese, dialogs, SVG, PNG, clipboard, downloads, thread isolation, drafts, models, upload, drag/drop, paste, preview, edits, code, web search, citations, right-click archive, undo, restore, immediate send, draft during reply, reload", sha);
 }

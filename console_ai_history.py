@@ -1,8 +1,7 @@
 """Private API conversations in the existing local workflow database.
 
-The desktop AI dispatcher scopes paired phone requests to phone-created chats.
-Never keep a transaction
-or a shared lock open while waiting for a provider.
+Paired phones share sent desktop conversations and their own phone threads.
+Never keep a transaction or a shared lock open while waiting for a provider.
 """
 import base64
 from contextlib import closing, contextmanager
@@ -21,7 +20,7 @@ _WRITE = {"revision", "id", "version"}
 FIELDS = {
     "chat-knowledge": {"revision"},
     "chat-knowledge-save": {"revision", "version", "enabled", "profile", "topics"},
-    "chat-open": {"revision", "id"}, "chat-new": {"revision"},
+    "chat-open": {"revision", "id"}, "chat-new": {"revision"}, "chat-index": {"revision"},
     "chat-read": {"revision", "id"}, "chat-older": {"revision", "id", "before"},
     "chat-png": {"revision", "id", "seq"},
     "chat-file": {"revision", "id", "file"},
@@ -31,6 +30,7 @@ FIELDS = {
     "chat-purge": {"revision", "items"},
     "chat-draft": _WRITE | {"draft"}, "chat-model": _WRITE | {"model", "limit", "effort"},
     "chat-send": _WRITE | {"kind", "prompt"},
+    "chat-batch": _WRITE | {"kind", "prompt", "count"},
     "chat-stop": {"revision", "id", "base"}, "chat-progress": {"revision", "id"},
     "chat-voice-turn": _WRITE | {"prompt", "answer", "interrupted"},
     "chat-voice-image": _WRITE | {"prompt", "description"},
@@ -80,6 +80,7 @@ def _database(adapter, write):
             seq INTEGER PRIMARY KEY AUTOINCREMENT, chat TEXT NOT NULL,
             created INTEGER NOT NULL, payload BLOB NOT NULL, png BLOB)""")
         db.execute("CREATE INDEX IF NOT EXISTS api_turn_order ON api_chat_turns(chat,seq)")
+        db.execute("CREATE TABLE IF NOT EXISTS api_phone_chats(chat TEXT PRIMARY KEY, scope BLOB NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS api_chat_files (
             id TEXT PRIMARY KEY, chat TEXT NOT NULL, seq INTEGER NOT NULL,
             name BLOB NOT NULL, size INTEGER NOT NULL, content BLOB NOT NULL)""")
@@ -175,6 +176,15 @@ def _archive(db, owner):
              "title": _open(row["title"]) or " ".join(_open(row["draft"]).split())[:48]} for row in rows]
 
 
+def _active(row, job):
+    if not row["pending"] or not job:
+        return {"activeBase": None}
+    state = {"activeBase": job.base}
+    if getattr(job, "batch", None):
+        state["batch"] = job.batch
+    return state
+
+
 def _summary(row, running):
     pending = row["pending"]
     options = json.loads(row["options"])
@@ -185,7 +195,7 @@ def _summary(row, running):
             "imageTool": _supports_images(options["model"]),
             "spentNano": row["spent"], "unpriced": row["unpriced"],
             "busy": pending if row["id"] in running else "",
-            "activeBase": running[row["id"]].base if pending and row["id"] in running else None,
+            **_active(row, running.get(row["id"])),
             "error": "uncertain" if pending and row["id"] not in running else row["last_error"]}
 
 
@@ -237,9 +247,14 @@ def _view(db, owner, running, chat_id, public, *, create=False, activate=True, r
     row = _get(db, owner, chat_id)
     if activate:
         db.execute("UPDATE api_chats SET opened=? WHERE id=?", (now, chat_id))
-    outgoing = db.execute("SELECT prompt FROM api_chat_outgoing WHERE chat=?", (chat_id,)).fetchone()
+    outgoing = db.execute("SELECT base,prompt FROM api_chat_outgoing WHERE chat=?", (chat_id,)).fetchone()
     prompt = _open(outgoing["prompt"]) if outgoing else ""
     draft = _open(row["draft"])
+    page = _page(db, chat_id)
+    # A partial batch already has its prompt in the transcript, including
+    # after a restart. Never suggest resending a whole partly paid batch.
+    if outgoing and page["turns"] and page["turns"][-1].get("base") == outgoing["base"]:
+        prompt = ""
     # An interrupted process cannot resume a paid request. Recover its text.
     if prompt and chat_id not in running and not draft:
         draft, prompt = prompt, ""
@@ -249,7 +264,7 @@ def _view(db, owner, running, chat_id, public, *, create=False, activate=True, r
     return {"chats": [_summary(item, running) for item in chats], "archive": _archive(db, owner),
             "knowledgeEnabled": bool(enabled),
             "current": _summary(row, running), "draft": draft, "outgoing": prompt,
-            "files": files.items(db, chat_id), **_page(db, chat_id)}
+            "files": files.items(db, chat_id), **page}
 
 
 def _context(db, chat_id, prompt):
@@ -287,6 +302,12 @@ def _context(db, chat_id, prompt):
                 previous_repo = turn["reply"].get("repoId", "")
             continue
         answer = turn["reply"].get("text", "")
+        batch = turn["reply"].get("batch")
+        if batch:
+            label = f"Image {batch['index']} of {batch['total']}"
+            if batch["index"] > 1:
+                turn["prompt"] = f"[{label} from the same request.]"
+            answer = f"[{label}]\n{answer}"
         # Direct Images calls have no text field. Tool replies often have
         # an empty caption. Reserve space for their outcome and media status.
         reserve = 160 if row["image_size"] else 0
@@ -359,6 +380,60 @@ def _context(db, chat_id, prompt):
             "attachments": attachments, "generated": generated}
 
 
+def _phone_repo_fields(reply):
+    # Keep the local catalog key and all other desktop-only fields on the PC.
+    if not reply.get("localRepo"):
+        return {}
+    fields = {key: reply[key] for key in ("localRepo", "github", "repoUrl", "repoCommit") if key in reply}
+    # A desktop user can continue a phone conversation. A file they preview
+    # separately on that desktop is not a phone-requested excerpt.
+    if reply.get("phoneLookup") and reply.get("github") and reply.get("repoFile"):
+        fields["repoFile"] = {key: reply["repoFile"][key] for key in ("path", "ref", "content")}
+    return fields
+
+
+# Apply the same visibility rule for history, continuation, paging and PNGs.
+# A desktop placeholder, unsent draft or failed first send is never a thread
+# on a paired phone. Keep other phones' device-bound conversations isolated.
+_SHARED_CHATS = """FROM api_chats c LEFT JOIN api_phone_chats p ON p.chat=c.id
+    WHERE c.owner=? AND c.id NOT IN (SELECT chat FROM api_chat_archive)
+    AND (p.scope=? OR (p.chat IS NULL AND EXISTS
+        (SELECT 1 FROM api_chat_turns t WHERE t.chat=c.id)))"""
+
+
+def _chat_index(db, owner, running, scope=None):
+    if scope is None:
+        rows = db.execute("""SELECT * FROM api_chats WHERE owner=?
+            AND id NOT IN (SELECT chat FROM api_chat_archive) ORDER BY updated DESC,opened DESC""", (owner,))
+        return [_summary(row, running) for row in rows]
+    # Do not load desktop draft text or send cost, preview or attachment metadata.
+    rows = db.execute("""SELECT c.id,c.title,c.version,c.options,c.pending,c.last_error,
+        (length(c.draft)>0 OR EXISTS (SELECT 1 FROM api_chat_files f WHERE f.chat=c.id AND f.seq=0)) AS reserved,
+        (SELECT max(t.seq) FROM api_chat_turns t WHERE t.chat=c.id) AS latest """
+        + _SHARED_CHATS + " ORDER BY c.updated DESC,c.opened DESC", (owner, scope))
+    chats = []
+    for row in rows:
+        options = json.loads(row["options"])
+        pending = row["pending"]
+        busy = pending if row["id"] in running else ""
+        chats.append({"id": row["id"], "title": _open(row["title"]), "version": row["version"],
+                      "model": options["model"], "effort": options["effort"],
+                      "imageTool": _supports_images(options["model"]), "busy": busy,
+                      "error": "uncertain" if pending and not busy else row["last_error"],
+                      "reserved": bool(row["reserved"]), "latest": row["latest"]})
+    return chats
+
+
+def _phone_page(db, chat_id, before=2**63-1):
+    page = _page(db, chat_id, before)
+    turns = []
+    for item in page["turns"]:
+        reply = item["reply"]
+        turns.append({"seq": item["seq"], "prompt": item["prompt"], "text": reply.get("text", ""),
+                      "image": item["image"], "stopped": bool(reply.get("stopped")), **_phone_repo_fields(reply)})
+    return {"turns": turns, "older": page["older"]}
+
+
 def _phone_view(db, owner, public, scope, running, chat_id, create):
     if create:
         chat_id = uuid.uuid4().hex
@@ -367,35 +442,25 @@ def _phone_view(db, owner, public, scope, running, chat_id, create):
                       VALUES(?,?,0,?,?,X'',X'',?)""",
                    (chat_id, owner, now, now // 1000000, _new_chat_options(db, owner, public)))
         db.execute("INSERT INTO api_phone_chats(chat,scope) VALUES(?,?)", (chat_id, scope))
-    rows = db.execute("""SELECT c.* FROM api_chats c JOIN api_phone_chats p ON p.chat=c.id
-                         WHERE c.owner=? AND p.scope=? AND c.id NOT IN (SELECT chat FROM api_chat_archive)
-                         ORDER BY c.updated DESC,c.opened DESC""", (owner, scope)).fetchall()
-    selected = chat_id or (rows[0]["id"] if rows else "")
-    if selected and not any(row["id"] == selected for row in rows):
+    chats = _chat_index(db, owner, running, scope)
+    selected = chat_id or (chats[0]["id"] if chats else "")
+    if selected and not any(row["id"] == selected for row in chats):
         _conflict()
-    chats = []
-    for row in rows:
-        summary = _summary(row, running)
-        chats.append({k: summary[k] for k in ("id", "title", "version", "model", "effort", "busy", "error", "imageTool")})
-    turns = []
-    if selected:
-        for item in _page(db, selected)["turns"]:
-            reply = item["reply"]
-            turns.append({"seq": item["seq"], "prompt": item["prompt"], "text": reply.get("text", ""),
-                          "image": item["image"], "stopped": bool(reply.get("stopped"))})
-    return {"chats": chats, "id": selected, "turns": turns}
+    page = _phone_page(db, selected) if selected else {"turns": [], "older": False}
+    return {"chats": chats, "id": selected, **page}
 
 
 def _prepare(db, owner, public, action, body, running, validate, phone_scope=None):
     if action in ("chat-knowledge", "chat-knowledge-save"):
         return _knowledge(db, owner, action, body)
     chat_id = _text(body.get("id", ""), 32)
+    if action == "chat-index":
+        return {"chats": _chat_index(db, owner, running, phone_scope)}
     if phone_scope is not None:
-        db.execute("""CREATE TABLE IF NOT EXISTS api_phone_chats(chat TEXT PRIMARY KEY, scope BLOB NOT NULL)""")
         if action in ("chat-open", "chat-new"):
             return _phone_view(db, owner, public, phone_scope, running, chat_id, action == "chat-new")
-        if action not in ("chat-send", "chat-png") or not db.execute(
-                "SELECT 1 FROM api_phone_chats WHERE chat=? AND scope=?", (chat_id, phone_scope)).fetchone():
+        if action not in ("chat-send", "chat-png", "chat-older") or not db.execute(
+                "SELECT 1 " + _SHARED_CHATS + " AND c.id=?", (owner, phone_scope, chat_id)).fetchone():
             _conflict()
     now = time.time_ns() // 1000000
     if action in ("chat-open", "chat-new", "chat-archive", "chat-restore"):
@@ -431,6 +496,8 @@ def _prepare(db, owner, public, action, body, running, validate, phone_scope=Non
         if type(seq) is not int or not 0 < seq < 2**63:
             _conflict()
         if action == "chat-older":
+            if phone_scope is not None:
+                return _phone_page(db, chat_id, seq)
             return _page(db, chat_id, seq)
         image = db.execute("SELECT png FROM api_chat_turns WHERE chat=? AND seq=?", (chat_id, seq)).fetchone()
         if not image or not image["png"]:
@@ -480,7 +547,7 @@ def _prepare(db, owner, public, action, body, running, validate, phone_scope=Non
     elif action == "chat-send":
         kind = body["kind"]
         if phone_scope is not None:
-            # Never submit a desktop draft, its attachments, or a local tool request.
+            # A phone cannot specify a tool or submit a desktop draft or attachment.
             if kind not in ("send", "auto") or files.items(db, chat_id) or row["pending"] or (
                     row["draft"] and not (row["last_error"] and _open(row["draft"]) == body["prompt"])):
                 _conflict()
@@ -527,7 +594,7 @@ def _prepare(db, owner, public, action, body, running, validate, phone_scope=Non
     return summary
 
 
-def _finish(adapter, owner, body, reply, receipt, failure):
+def _finish(adapter, owner, body, reply, receipt, failure, *, more=False, partial=False):
     chat_id = body["id"]
     png = None
     if reply:
@@ -547,19 +614,25 @@ def _finish(adapter, owner, body, reply, receipt, failure):
             seq = db.execute("INSERT INTO api_chat_turns(chat,created,payload,png) VALUES(?,?,?,?)",
                              (chat_id, now, payload, png)).lastrowid
             db.execute("UPDATE api_chat_files SET seq=? WHERE chat=? AND seq=0", (seq, chat_id))
+        cost = receipt.get("cost")
+        charge = (cost or 0, int("cost" in receipt and cost is None))
+        if more:
+            # Make each PNG and its charge visible immediately, keeping the
+            # original outgoing identity and draft revision until the last one.
+            db.execute("UPDATE api_chats SET updated=?,spent=spent+?,unpriced=unpriced+? WHERE id=?",
+                       (now, *charge, chat_id))
+            return
         # Only draft saves can advance the version during a call. A failed
         # prompt must never overwrite text already entered for the next turn.
         draft = row["draft"]
-        if reply or not draft:
+        if reply or partial or not draft:
             db.execute("DELETE FROM api_chat_outgoing WHERE chat=?", (chat_id,))
-            if not reply:
+            if not reply and not partial:
                 draft = outgoing["prompt"]
-        cost = receipt.get("cost")
         db.execute("""UPDATE api_chats SET version=version+1,updated=?,pending='',last_error=?,
                       draft=?,spent=spent+?,unpriced=unpriced+? WHERE id=?""",
-                   (now, failure, draft, cost or 0,
-                    int("cost" in receipt and cost is None), chat_id))
-        return _summary(_get(db, owner, chat_id), set())
+                   (now, failure, draft, *charge, chat_id))
+        return _summary(_get(db, owner, chat_id), {})
 
 
 def _progress(adapter, owner, body, stop):
@@ -570,7 +643,7 @@ def _progress(adapter, owner, body, stop):
     with _database(adapter, False) as db:
         row = _get(db, owner, chat_id)
         if not stop:
-            return {"activeBase": job.base if job and row["pending"] else None}
+            return _active(row, job)
         if (not job or not row["pending"] or type(body["base"]) is not int or job.base != body["base"]
                 or row["pending"].startswith("voice-")):
             _conflict()
@@ -580,6 +653,8 @@ def _progress(adapter, owner, body, stop):
             _conflict()
         original = dict(id=chat_id, version=job.base, kind=row["pending"], prompt=_open(outgoing[0]))
         reply = dict(model=json.loads(row["options"])["model"], usage={}, text="", interrupted=True, stopped=True)
+        if getattr(job, "batch", None):
+            reply["batch"] = {"index": job.batch["done"] + 1, "total": job.batch["total"]}
     summary = _finish(adapter, owner, original, reply, {}, "")
     job.stop()
     del adapter._ai_sending[chat_id]
@@ -587,6 +662,13 @@ def _progress(adapter, owner, body, stop):
 
 
 def handle(adapter, owner, public, action, body, complete, validate, *, phone_scope=None):
+    count = 1
+    if action == "chat-batch":
+        count = body["count"]
+        if (phone_scope is not None or type(count) is not int or not 2 <= count <= 6
+                or body["kind"] not in ("auto", "notion", "notion-project")):
+            _error("invalid_input", "请选择 2 到 6 张图片。")
+        action = "chat-send"
     # Keep the spoken request as the user's message. Only the image endpoint
     # receives the resolved visual description from the Realtime tool call.
     if action == "chat-voice-image":
@@ -598,40 +680,66 @@ def handle(adapter, owner, public, action, body, complete, validate, *, phone_sc
         running = adapter._ai_sending
         if action in ("chat-stop", "chat-progress"):
             return _progress(adapter, owner, body, action == "chat-stop")
-        with _database(adapter, action not in ("chat-read", "chat-older", "chat-png", "chat-file", "chat-knowledge")) as db:
+        with _database(adapter, action not in ("chat-index", "chat-read", "chat-older", "chat-png", "chat-file", "chat-knowledge")) as db:
             result = _prepare(db, owner, public, action, body, running, validate, phone_scope)
+            if count > 1 and not _supports_images(result[0]["model"]):
+                _error("ai_tool_unsupported", "当前对话模型不支持对话生图。")
         if action != "chat-send":
             return result
         job = running[body["id"]] = ChatRequest(body["version"])
+        if count > 1:
+            job.batch = {"total": count, "done": 0}
     try:
         options, payload = result
-        receipt = {"control": job}
-        failure = None
-        try:
-            reply = complete(body["kind"], options, payload, receipt)
-        except WorkflowModelError as exc:
-            failure = exc
-        with adapter._lock:
-            if job.cancelled.is_set():
-                # A stopped worker may still have a usage receipt. Account for it
-                # without touching the new draft, version or next active request.
-                if "cost" in receipt:
-                    with _database(adapter, True) as db:
-                        db.execute("""UPDATE api_chats SET spent=spent+?,unpriced=unpriced+?
-                                      WHERE owner=? AND id=?""",
-                                   (receipt["cost"] or 0, int(receipt["cost"] is None), owner, body["id"]))
-                return {"stopped": True}
-            if failure:
-                _finish(adapter, owner, body, None, receipt, failure.code)
-                raise failure
+        recorded = True
+        for index in range(1, count + 1):
+            receipt = {"control": job}
+            failure = None
+            if count > 1:
+                payload["batch"] = {"index": index, "total": count}
             try:
-                summary = _finish(adapter, owner, body, reply, receipt, "")
-            except (sqlite3.Error, WorkflowModelError, OSError):
-                # Deliver the paid result even if the local write failed. Never resend.
-                return {"unsaved": True, "reply": reply}
-            if phone_scope is not None:
-                return {"id": body["id"], "recorded": reply["recorded"]}
-            return {"current": summary, "recorded": reply["recorded"]}
+                # Reuse the initial context, attachments and Notion lookup.
+                # Never feed earlier outputs back into the same batch.
+                if index > 1:
+                    with adapter._lock:
+                        job.check()
+                        if adapter._read(adapter.directory / "desktop-ai.json", {}).get("revision") != public["revision"]:
+                            _error("ai_changed", "连接已在其他窗口变更，请重新读取。", 409)
+                reply = complete(body["kind"] if index == 1 else "auto", options, payload, receipt)
+            except WorkflowModelError as exc:
+                failure = exc
+            with adapter._lock:
+                if job.cancelled.is_set():
+                    # A stopped worker may still have a usage receipt. Account for it
+                    # without touching the new draft, version or next active request.
+                    if "cost" in receipt:
+                        with _database(adapter, True) as db:
+                            db.execute("""UPDATE api_chats SET spent=spent+?,unpriced=unpriced+?
+                                          WHERE owner=? AND id=?""",
+                                       (receipt["cost"] or 0, int(receipt["cost"] is None), owner, body["id"]))
+                    return {"stopped": True}
+                if failure:
+                    _finish(adapter, owner, body, None, receipt, failure.code, partial=index > 1)
+                    raise failure
+                recorded = recorded and reply["recorded"]
+                if count > 1:
+                    reply["batch"] = payload["batch"]
+                missing = count > 1 and not reply.get("png")
+                more = index < count and not missing
+                try:
+                    summary = _finish(adapter, owner, body, reply, receipt,
+                                      "ai_batch_no_image" if missing else "", more=more)
+                except (sqlite3.Error, WorkflowModelError, OSError):
+                    # Deliver the paid result even if the local write failed. Never resend.
+                    if phone_scope is not None and reply.get("localRepo"):
+                        reply = {"text": reply["text"], **_phone_repo_fields(reply)}
+                    return {"unsaved": True, "reply": reply}
+                if more:
+                    job.batch = {"total": count, "done": index}
+                    continue
+                if phone_scope is not None:
+                    return {"id": body["id"], "recorded": recorded}
+                return {"current": summary, "recorded": recorded}
     finally:
         with adapter._lock:
             if running.get(body["id"]) is job:

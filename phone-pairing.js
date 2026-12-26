@@ -3,7 +3,6 @@
   const byId = id => document.getElementById(id);
   const dialog = byId('phoneCompanionDialog');
   if (!dialog) return;
-  const open = byId('phoneCompanionOpen');
   const select = byId('phoneCompanionInterface');
   const status = byId('phoneCompanionStatus');
   const start = byId('phoneCompanionStart');
@@ -41,7 +40,7 @@
     renew.disabled = busy;
     stop.disabled = busy;
     byId('phoneCompanionDetails').hidden = !value.enabled;
-    status.textContent = value.enabled ? '手机入口已开启，可以配对后使用互传和任务同步。' : addresses.length ? '手机入口已关闭，需要使用时再开启。' : '没有找到已连接的 Wi‑Fi 或网线，请先连接网络。';
+    status.textContent = value.enabled ? '手机入口已开启，扫码即可配对。' : addresses.length ? '手机入口已关闭，需要使用时再开启。' : '没有找到已连接的 Wi‑Fi 或网线，请先连接网络。';
     const link = byId('phoneCompanionUrl');
     if (value.enabled) {
       const transferUrl = new URL(useIpQr ? value.url : value.connectionUrl || value.url);
@@ -115,12 +114,13 @@
       status.textContent = error.message;
     }
   }
-  open?.addEventListener('click', () => {
+  function open() {
     if (!dialog.open) dialog.showModal();
     refresh();
     window.clearInterval(timer);
     timer = window.setInterval(refresh, 15000);
-  });
+  }
+  byId('phoneCompanionOpen').addEventListener('click', open);
   byId('phoneCompanionClose').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {++sequence; window.clearInterval(timer); timer=0;});
   start.addEventListener('click', () => act('start', {host:select.value}));

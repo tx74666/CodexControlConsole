@@ -610,6 +610,24 @@ h2 {
   user-select: none;
 }
 
+#consoleCollaborationView .panel-head { align-items: center; }
+#consoleCollaborationView .panel-head > :is(.panel-actions, .feedback-head-tools) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+#consoleCollaborationView .collaboration-panel-collapsed {
+  padding-block: 9px;
+  min-height: 0;
+}
+#consoleCollaborationView .collaboration-panel-collapsed > .panel-head { margin-bottom: 0; }
+#consoleCollaborationView .collaboration-panel-collapsed h2 { font-size: 16px; }
+#consoleCollaborationView .collaboration-panel-collapsed :is(.download-map-tools, .blender-github-head-tools, .feedback-head-tools) > :not([data-collaboration-collapse]),
+#consoleCollaborationView .collaboration-panel-collapsed #blenderGithubState[data-state=loading] { display: none; }
+#consoleRepositoryPublishHost:empty { display: none; }
+
 .collaboration-panel-body {
   min-width: 0;
   display: grid;
@@ -651,7 +669,7 @@ h2 {
   --blender-subtab-index: 0;
 }
 
-.console-subview[hidden] {
+.console-subview[hidden], #consoleDocumentMain[hidden], #consoleCollaborationView[hidden] {
   display: none !important;
 }
 
@@ -670,6 +688,54 @@ h2 {
   display: grid;
   gap: 12px;
   min-width: 0;
+}
+
+.document-shortcuts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}
+.document-shortcuts #documentRefresh { margin-left: auto; }
+.document-shortcuts .document-resources-entry { gap: 5px; text-decoration: none; color: var(--text); }
+.document-shortcuts .document-resources-entry strong { font-size: 15px; }
+#documentStatus:empty { display: none; }
+.document-tools {
+  display: grid;
+  align-items: start;
+  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+}
+#consoleLocalTools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#consolePluginTools > summary { align-items: center; }
+#consolePluginTools > summary h2 { font-size: 16px; }
+.console-management-header { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.console-management-header h2 { font-size: 18px; }
+.document-tools .device-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
+  gap: 10px;
+  padding: 13px 15px;
+  font: inherit;
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.device-shortcut svg { color: var(--muted); }
+.document-tools .device-shortcut:is(:hover, :focus-visible), .document-tools .device-shortcut:hover svg { color: var(--green); border-color: var(--line-strong); }
+.document-tools .common-collapsible > summary { align-items: center; }
+.document-tools .common-collapsible h2 { font-size: 16px; }
+.document-tools .common-collapsible > summary > div { gap: 0; }
+.document-tools .common-collapsible:not([open]) :is(.workspace-pill, .builtin-media-notice:empty) { display: none; }
+.document-tools .common-collapsible:not([open]) { padding: 0; }
+.document-tools .common-collapsible:not([open]) > summary { padding: 13px 15px; }
+.document-tools > details[open] { grid-column: 1 / -1; }
+@media (max-width: 740px) {
+  .document-tools, #consoleLocalTools { grid-template-columns: minmax(0, 1fr); }
 }
 
 .document-folder-form, .document-sample-actions, .document-compare-actions, .document-browser-actions {
@@ -949,7 +1015,8 @@ h2 {
 }
 
 .console-subnav {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  --console-tabs: 2;
+  grid-template-columns: repeat(var(--console-tabs), minmax(0, 1fr));
 }
 
 .blender-subnav::before,
@@ -990,7 +1057,7 @@ h2 {
 }
 
 .console-subtab-drop {
-  width: calc((100% - 40px) / 5);
+  width: calc(100% / var(--console-tabs) - 8px);
 }
 
 .blender-subtab,
@@ -1197,7 +1264,16 @@ h2 {
 .panel-head > .space-toolbar, .space-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .space-toolbar > :first-child { flex: 1; min-width: 100px; overflow-wrap: anywhere; }
 .space-toolbar .ghost-button { min-height: 30px; min-width: 34px; padding: 5px 11px; font-size: 13px; }
-#spaceRefresh { min-height: 36px; }
+#spaceRefresh, #randomRealmWebsite { min-height: 36px; }
+#randomRealmWebsite {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--green);
+  text-decoration: none;
+  white-space: nowrap;
+}
+#randomRealmWebsite:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 #spaceLayout { display: grid; grid-template-columns: clamp(184px, 19%, 246px) minmax(0, 1fr); border: 1px solid var(--line); border-radius: 13px; overflow: hidden; }
 #spaceBoards, #spaceReader { height: clamp(460px, calc(100dvh - 344px), 960px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 #spaceBoards { background: var(--card-bg); border-right: 1px solid var(--line); padding: 10px; min-width: 0; }
@@ -2273,9 +2349,10 @@ h2 {
   gap: 8px;
 }
 
-.randomrealm-build-folders {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
+.randomrealm-release-panel .randomrealm-release-actions { grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr)); }
+.randomrealm-build-tools > summary { cursor: pointer; color: var(--muted); font-size: 13px; padding-block: 7px; }
+.randomrealm-build-tools[open] > summary { margin-bottom: 6px; }
+#randomRealmMusicOrderStatus:empty { display: none; }
 
 .steamwork-actions {
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -2765,64 +2842,9 @@ h2 {
 }
 
 .blender-hub-grid {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.blender-hub-card {
-  min-width: 0;
-  min-height: 118px;
-  display: grid;
-  align-content: start;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--meta-bg);
-  color: var(--soft);
-  text-align: left;
-  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
-}
-
-button.blender-hub-card {
-  cursor: pointer;
-  font: inherit;
-}
-
-.blender-hub-card.active,
-button.blender-hub-card:hover,
-button.blender-hub-card:focus-visible {
-  border-color: var(--line-strong);
-  background: color-mix(in srgb, var(--green) 11%, var(--meta-bg));
-}
-
-button.blender-hub-card:active {
-  transform: translateY(1px);
-}
-
-.blender-hub-kicker {
-  color: var(--green);
-  font-size: 11px;
-  font-weight: 850;
-  line-height: 1;
-  text-transform: uppercase;
-}
-
-.blender-hub-card strong {
-  overflow: hidden;
-  color: var(--text);
-  font-size: 16px;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.blender-hub-card small {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.35;
 }
 
 .blender-github-panel {
@@ -7741,7 +7763,8 @@ body.lyrics-resizing * {
   padding-bottom: 2px;
 }
 
-.music-dock.drag-over {
+.music-dock.drag-over,
+#musicAddCookieButton.drag-over {
   border-radius: 8px;
   outline: 2px dashed var(--line-strong);
   outline-offset: 4px;
@@ -8054,6 +8077,7 @@ body.lyrics-resizing * {
   flex-wrap: wrap;
 }
 
+#musicLibraryStatus { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .music-link-status {
   min-height: 0;
 }
@@ -8408,7 +8432,6 @@ body.music-track-dragging .delete-track-button {
   .quick-slot-row,
   .codex-art-grid,
   .project-row,
-  .blender-hub-grid,
   .texture-manager-layout,
   .texture-package-panel,
   .todo-composer,
@@ -9214,6 +9237,42 @@ body.music-track-dragging .delete-track-button {
     width: 100%;
   }
 }
+/* Keep the title, module switcher and controls in one row where they fit. */
+.app-shell:has(> .topbar) { padding-top: 10px; }
+.app-shell > .topbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+}
+.topbar > .brand { display: contents; }
+.topbar .brand > h1 {
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 24px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.topbar .brand > :is(.module-bar, .module-nav) { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
+.topbar .top-actions {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  align-self: center;
+  align-items: center;
+  gap: 6px;
+}
+.topbar .time-stack { display: flex; align-items: center; gap: 6px; width: auto; height: auto; }
+.topbar .module-archive { position: relative; bottom: auto; width: 32px; }
+.topbar .archive-drop { width: 32px; height: 32px; }
+.topbar :is(.status-button, .time-card) { width: auto; min-width: 48px; height: 32px; padding: 0 10px; font-size: 13px; }
+.topbar .time-card strong { font-size: 13px; font-variant-numeric: tabular-nums; }
+@media (min-width: 1140px) {
+  .app-shell > .topbar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; }
+  .topbar .brand > :is(.module-bar, .module-nav) { grid-column: 2; grid-row: 1; }
+  .topbar .top-actions { grid-column: 3; }
+}
 .document-reader-actions { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 /* The phone connection is a small optional entry, not another home panel. */
 .phone-pair-dialog { width: min(540px, calc(100vw - 40px)); box-sizing: border-box; max-height: calc(100dvh - 48px); overflow: auto; padding: 24px; color: var(--text, #e8edf5); background: var(--panel, #162231); border: 1px solid #455365; border-radius: 16px; }
@@ -9232,14 +9291,74 @@ body.music-track-dragging .delete-track-button {
 .phone-pair-dialog summary { min-height: 30px; cursor: pointer; }
 .phone-remembered-device{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 0;border-bottom:1px solid var(--line)}.phone-remembered-settings{margin:14px 0}.phone-remembered-settings summary{cursor:pointer}
 
-.work-secondary { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; min-width: 0; }
+.work-secondary { min-width: 0; }
 .work-secondary > summary { cursor: pointer; padding: 8px 0; color: var(--muted); }
 .work-secondary[open] > summary { margin-bottom: 12px; }
 #consoleWorkView { display: block; }
 #consoleWorkView[hidden] { display: none; }
-.console-subnav [data-console-view-target="common"], .console-subnav [data-console-view-target="collaboration"] { font-size: 12px; }
 
-.work-view-nav{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}.work-view-nav button{min-height:44px;padding:9px 16px;border:1px solid var(--line,#39465b);border-radius:9px;background:var(--panel,#1c283b);color:var(--text,#e5edff);font:inherit;cursor:pointer}.work-view-nav button[aria-pressed=true]{border-color:var(--accent,#78b6ff);background:var(--accent,#78b6ff);color:#101e30;font-weight:700}@media(max-width:700px){.work-view-nav button{flex:1;padding:9px 8px;font-size:13px}}
+.work-view-nav { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; max-width: 960px; margin: 0 auto 14px; }
+.work-view-nav .work-view-more { margin-left: auto; }
+.work-view-nav .work-view-more > summary { display: flex; align-items: center; gap: 9px; list-style: none; }
+.work-view-nav .work-view-more > summary::-webkit-details-marker { display: none; }
+.work-view-more > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg) translateY(-2px);
+}
+.work-view-more[open] > summary::after { transform: rotate(225deg) translate(-2px, -1px); }
+.work-view-nav :is(summary, button, a):focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.work-more-actions [data-work-view="conversations"] { border-bottom: 1px solid var(--line); border-radius: 0; margin-bottom: 3px; }
+#desktopPlanInbox .plan-heading:first-child h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#desktopPlanInbox .plan-heading:first-child:has(#planLatest[hidden]) { margin: 0; }
+.work-view-nav :is(button, a), .work-view-nav .work-view-more > summary {
+  min-height: 34px;
+  line-height: 18px;
+  padding: 7px 13px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+.work-view-nav :is(button, a, summary):hover { background: var(--meta-bg); color: var(--text); }
+.work-view-nav [aria-pressed=true], .work-view-nav .work-view-more:has([aria-pressed=true]) > summary {
+  color: var(--green);
+  background: var(--meta-bg);
+  border-color: var(--line);
+}
+.work-view-nav .work-view-more { position: relative; display: block; }
+.work-more-actions {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 8;
+  display: grid;
+  min-width: 204px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--solid-popover-bg);
+  box-shadow: var(--shadow);
+}
+.work-more-actions :is(button, a) { text-align: left; color: var(--text); }
+@media (max-width: 700px) {
+  .work-view-nav > button, .work-view-nav .work-view-more > summary { padding-inline: 9px; }
+}
 .dev-room-view-options { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 18px; }
 .dev-room-view-options .ghost-button { min-height: 32px; padding: 6px 13px; }
 .dev-room-view-options [aria-pressed="true"] { color: var(--green); border-color: var(--line-strong); background: var(--panel); }
@@ -9268,10 +9387,9 @@ body.music-track-dragging .delete-track-button {
 }
 
 /* Workspace · Plan */
-#consoleWorkView:has(#desktopPlanInbox:not([hidden])) > .work-secondary { display: none; }
-#desktopPlanInbox { max-width: 960px; margin: 22px auto; font-size: 14px; }
+#desktopPlanInbox { max-width: 960px; margin: 0 auto; font-size: 14px; }
 #desktopPlanInbox :is(.plan-heading,.plan-actions,#planList summary,#planPreviews,.plan-gallery) { display: flex; align-items: center; gap: 10px; min-width: 0; }
-#desktopPlanInbox .plan-heading { flex-wrap: wrap; justify-content: space-between; margin: 18px 0 12px; }
+#desktopPlanInbox .plan-heading { flex-wrap: wrap; justify-content: space-between; margin: 14px 0 10px; }
 #desktopPlanInbox :is(h2,h3) { margin: 0; font-size: 18px; }
 #desktopPlanInbox h3 { font-size: 15px; }
 #desktopPlanInbox small { color: var(--muted); font-size: 12px; font-weight: 400; }
@@ -9290,10 +9408,14 @@ body.music-track-dragging .delete-track-button {
 #desktopPlanInbox #planVoiceState { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 #desktopPlanInbox #planVoiceTime { font-variant-numeric: tabular-nums; }
 #desktopPlanInbox #planVoicePanel button:not([hidden]) { display: grid; place-items: center; border-radius: 50%; width: 36px; height: 36px; flex: none; padding: 0; }
+#desktopPlanInbox #planVoicePanel #planAttach { display: inline-flex; width: auto; gap: 4px; padding: 0 10px; border-radius: 9px; }
 #desktopPlanInbox #planDictate { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; }
 #desktopPlanInbox #planLatest { font-size: 13px; color: var(--green); }
 #desktopPlanInbox .plan-compose { container-type: inline-size; }
 @container (max-width: 385px) {
+  #desktopPlanInbox #planVoicePanel:not([hidden]) { gap: 5px; }
+  #desktopPlanInbox #planVoicePanel #planAttach span[data-msg] { display: none; }
+  #desktopPlanInbox #planVoicePanel #planAttach { padding-inline: 8px; font-size: 17px; }
   #desktopPlanInbox #planDictate span { display: none; }
   #desktopPlanInbox #planDictate { padding: 6px; }
   #desktopPlanInbox #planWriteBox { gap: 6px; }
@@ -9317,13 +9439,47 @@ body.music-track-dragging .delete-track-button {
 #desktopPlanInbox #planList > small { display: inline-block; padding: 14px 6px; }
 #desktopPlanInbox details { border-top: 1px solid var(--line); }
 #desktopPlanInbox details[open] { padding-bottom: 14px; }
-#desktopPlanInbox summary { padding: 12px 4px; list-style: none; cursor: pointer; }
-#desktopPlanInbox summary:hover { color: var(--status-success); }
+#desktopPlanInbox summary { padding: 5px 4px; min-height: 44px; list-style: none; cursor: pointer; }
+#desktopPlanInbox summary:has(img) { padding-block: 10px; }
+#desktopPlanInbox summary:hover:not(:has(.plan-icon:hover)) { color: var(--status-success); }
 #desktopPlanInbox summary::after { content: ""; width: 6px; height: 6px; margin: -3px 5px 0; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); flex: none; }
 #desktopPlanInbox details[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
 #desktopPlanInbox summary strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #desktopPlanInbox summary img { width: 36px; height: 36px; border-radius: 7px; }
 #desktopPlanInbox p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; margin: 0 4px 12px; }
+#desktopPlanInbox #planArchive { margin-left: auto; }
+#desktopPlanInbox .plan-tools { display: flex; flex: none; gap: 2px; }
+#desktopPlanInbox .plan-icon { display: grid; place-items: center; padding: 0; width: 34px; height: 34px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; cursor: pointer; }
+#desktopPlanInbox .plan-icon:is(:hover,:focus-visible) { background: var(--secondary-button-bg); color: var(--status-success); }
+#desktopPlanInbox .plan-delete:is(:hover,:focus-visible) { color: var(--status-danger); background: color-mix(in srgb, var(--status-danger) 12%, transparent); }
+#desktopPlanInbox .plan-icon:focus-visible { outline: 2px solid currentColor; }
+#desktopPlanInbox .plan-menu-target summary { background: var(--secondary-button-bg); border-radius: 8px; }
+#planMenu { position: fixed; inset: auto; margin: 0; width: min(204px, 100vw - 12px); max-height: calc(100vh - 12px); padding: 5px; border: 1px solid var(--line); border-radius: 12px; color: var(--text); background: var(--solid-popover-bg); box-shadow: var(--shadow); overflow: auto; }
+#desktopPlanInbox #planMenu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 8px 10px; border-radius: 7px; color: inherit; background: transparent; text-align: left; cursor: pointer; }
+#planMenu svg { flex: none; }
+#desktopPlanInbox #planMenu button:is(:hover,:focus-visible) { background: var(--secondary-button-bg); outline: none; }
+#desktopPlanInbox #planMenu button:last-child { margin-top: 7px; position: relative; }
+#planMenu button:last-child::before { content: ""; position: absolute; left: 6px; right: 6px; top: -4px; height: 1px; background: var(--line); }
+#desktopPlanInbox #planMenu [data-action="delete"] { color: var(--status-danger); }
+#desktopPlanInbox #planMenu [data-action="delete"]:is(:hover,:focus-visible) { background: color-mix(in srgb, var(--status-danger) 12%, transparent); }
+#planConfirm { width: min(490px, 90vw); padding: 22px; color: var(--text); background: var(--solid-popover-bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+#planConfirm::backdrop { background: #0007; }
+#desktopPlanInbox #planConfirm h3 { font-size: 18px; margin-bottom: 16px; }
+#desktopPlanInbox #planSubject { margin-inline: 0; font-weight: 600; max-height: 5em; overflow: auto; }
+#desktopPlanInbox #planDetails { color: var(--muted); margin-inline: 0; }
+#planEditor label { display: grid; gap: 6px; margin-block: 12px; }
+#planEditor :is(input,textarea) { width: 100%; font: inherit; color: var(--text); border: 1px solid var(--line); border-radius: 9px; background: var(--meta-bg); padding: 9px; }
+#planEditor textarea { resize: vertical; line-height: 1.55; }
+#planChangeError { color: var(--status-danger); }
+#desktopPlanInbox #planConfirm .plan-actions { justify-content: flex-end; margin-top: 20px; }
+#desktopPlanInbox #planAccept { color: white; background: #087653; border-color: transparent; }
+#desktopPlanInbox #planAccept.plan-danger { background: #ba3328; }
+#desktopPlanInbox #planAccept:enabled:hover { filter: brightness(.9); }
+#desktopPlanInbox #planList { container-type: inline-size; }
+@container (max-width: 540px) {
+  #desktopPlanInbox #planList summary { gap: 5px; }
+  #desktopPlanInbox summary small:last-of-type { display: none; }
+}
 #planToast:not([hidden]) { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); z-index: 100; padding: 12px 20px; border-radius: 24px; background: var(--solid-popover-bg); border: 1px solid var(--line-strong); color: var(--text); box-shadow: var(--shadow); pointer-events: none; font-size: 14px; font-weight: 600; }
 @media (max-width: 650px) { #planLimits { order: 3; flex-basis: 100%; } }
 
@@ -9355,8 +9511,8 @@ body.music-track-dragging .delete-track-button {
 #aiQuestion form { display: grid; gap: 20px; }
 #consoleAiView #aiQuestionTitle { line-height: 1.6; font-size: 16px; }
 #aiThreadMenu { position: fixed; inset: auto; margin: 0; padding: 5px; border: 1px solid var(--line); border-radius: 11px; background: var(--solid-popover-bg); box-shadow: var(--shadow); }
-#consoleAiView #aiThreadRemove { display: flex; gap: 9px; align-items: center; min-width: 145px; padding: 10px 12px; border-radius: 7px; color: var(--status-danger); font-size: 13px; font-weight: 600; text-decoration: none; }
-#consoleAiView #aiThreadRemove:is(:focus-visible,:hover):enabled { background: color-mix(in srgb, var(--status-danger) 10%, transparent); }
+#consoleAiView #aiThreadMenu button { display: flex; gap: 9px; align-items: center; width: 100%; min-width: 145px; padding: 10px 12px; border-radius: 7px; color: var(--text); font-size: 13px; font-weight: 600; text-decoration: none; }
+#consoleAiView #aiThreadMenu button:is(:focus-visible,:hover):enabled { background: var(--card-bg); }
 #consoleAiView #aiAccept[data-label=forget] { background: var(--status-danger); color: var(--solid-popover-bg); }
 #consoleAiView .ai-connection { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; margin: 4px 3px 0; }
 #aiSettings { border-top: 1px solid var(--line); padding-top: 5px; }
@@ -9381,7 +9537,8 @@ body.music-track-dragging .delete-track-button {
 #aiArchiveList .ai-row > div { display: grid; gap: 4px; min-width: 0; }
 #aiArchiveList strong { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: 13px; color: var(--text); }
 #consoleAiView .ai-heading > div:first-child { flex: 1; min-width: 0; }
-#consoleAiView #aiDelete { color: var(--status-danger); }
+#consoleAiView #aiChatActions { display:grid; place-items:center; width:34px; height:34px; border-radius:50%; color:var(--text); flex:none; }
+#consoleAiView #aiChatActions:is(:hover,[aria-expanded=true]) { background:var(--card-bg); }
 #consoleAiView #aiOlder { margin: 12px auto; }
 #consoleAiView .ai-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 #consoleAiView label { font-size: 12px; font-weight: 700; }
@@ -9408,7 +9565,11 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView #aiAccept.ai-danger { background: #bb3039; }
 #consoleAiView #aiAccept.ai-danger:hover { background: #a5222b; }
 #consoleAiView .ai-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-#consoleAiView .ai-options label { display: grid; gap: 6px; min-width: 0; }
+#consoleAiView #aiSettings .ai-options { grid-template-columns: minmax(0,1fr); }
+#consoleAiView .ai-options > :is(label,.ai-limit-field) { display: grid; grid-template-rows: auto auto; gap: 6px; min-width: 0; }
+#consoleAiView .ai-limit-field > div { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+#consoleAiView #aiLimit { font-weight: 600; }
+#consoleAiView #aiLimitToggle { font-size: 12px; line-height: inherit; font-weight: 500; color: var(--blue); padding: 0; min-height: 0; }
 #consoleAiView .ai-sidebar :is(input,select) { padding: 7px 9px; min-height: 34px; }
 #consoleAiView .ai-sidebar .ghost-button { padding: 7px 12px; min-height: 33px; }
 #consoleAiView .ai-model-choice { display: grid; gap: 5px; }
@@ -9421,7 +9582,6 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView .ai-chat { display: flex; flex-direction: column; position: relative; min-height: clamp(480px, calc(100dvh - 205px), 980px); align-self: start; }
 #consoleAiView .ai-drop { position: absolute; z-index: 3; inset: 10px; border: 2px dashed var(--green); border-radius: 14px; background: var(--popover-bg); color: var(--status-success); font-size: 18px; font-weight: 650; pointer-events: none; }
 #consoleAiView .ai-drop:not([hidden]) { display: grid; place-items: center; }
-#consoleAiView #aiTemplates { cursor: pointer; }
 #aiFiles:empty { display: none; }
 #consoleAiView .ai-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 #consoleAiView .ai-file { display: flex; align-items: center; gap: 8px; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 5px 10px 5px 5px; background: var(--meta-bg); }
@@ -9480,6 +9640,7 @@ body.music-track-dragging .delete-track-button {
 }
 #aiWriteBox:focus-within { border-color: var(--line-strong); }
 #aiFiles { grid-area: 1 / 1 / 2 / -1; padding: 5px 6px 10px; min-width: 0; max-height: 150px; overflow: auto; }
+#consoleAiView .ai-compose > #aiFiles { grid-area: auto; padding: 0 4px; }
 #aiMore { grid-area: 3 / 1; }
 #consoleAiView :is(#aiWebChip,#aiNotionChip) { grid-area: 3 / 2; display: flex; align-items: center; gap: 5px; padding: 6px 9px; border-radius: 18px; background: var(--card-bg); color: var(--blue); }
 #consoleAiView .ai-notion-sources { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: 12px; }
@@ -9504,27 +9665,20 @@ body.music-track-dragging .delete-track-button {
 #consoleAiView #aiQuickEffort { position: absolute; inset: 0; opacity: 0; height: 100%; cursor: pointer; padding: 0; }
 #aiQuickChoice:has(:disabled) { opacity: .55; }
 #aiQuickChoice:focus-within { outline: 2px solid var(--line-strong); }
-#consoleAiView #aiVoiceButtons :is(#aiVoiceCall,#aiSend,#aiStop) { background: var(--text); color: var(--solid-popover-bg); }
+#consoleAiView #aiVoiceButtons :is(#aiSend,#aiStop) { background: var(--text); color: var(--solid-popover-bg); }
 #aiQueueBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); padding-inline: 10px; }
+#aiBatchBar:not([hidden]) {
+  display: flex; align-items: center; gap: 6px 10px; padding: 0 10px; flex-wrap: wrap;
+  color: var(--muted); font-size: 12px;
+}
+#aiBatchLabel, #consoleAiView .ai-batch-index {
+  padding: 3px 8px; border-radius: 8px; color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 10%, transparent); font-weight: 600; white-space: nowrap;
+}
+#consoleAiView #aiSingleImage { margin-inline-start: auto; padding: 4px; color: var(--blue); font-size: 12px; }
 #consoleAiView #aiUnqueue { color: var(--blue); padding: 5px; white-space: nowrap; }
 #consoleAiView #aiWriteBox :is(button:enabled,#aiQuickChoice):hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
-#consoleAiView #aiVoiceButtons :is(#aiVoiceCall,#aiSend,#aiStop):enabled:hover { background: var(--soft); }
-#aiToolbox {
-  position: fixed; inset: auto; margin: 0; width: min(280px, calc(100vw - 16px)); padding: 8px; overflow: auto;
-  border: 1px solid var(--line); border-radius: 18px; background: var(--solid-popover-bg); color: var(--text); box-shadow: var(--shadow);
-}
-#consoleAiView #aiToolbox > button {
-  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; min-height: 38px; color: var(--text);
-  background: transparent; border: 0; border-radius: 10px; font-size: 14px; text-decoration: none;
-}
-#consoleAiView #aiToolbox > button:is(:hover,:focus-visible):enabled,
-#consoleAiView #aiToolbox :is(#aiWeb,#aiNotion)[aria-pressed=true] {
-  background: var(--meta-bg); color: var(--status-success);
-}
-#aiToolbox svg { width: 18px; height: 18px; }
-#aiToolbox .ai-note { padding: 5px 10px; }
-#aiToolbox #aiTemplates { margin-block: 4px; }
-#aiToolbox #aiHelp { font-size: 13px; color: var(--muted); justify-content: space-between; }
+#consoleAiView #aiVoiceButtons :is(#aiSend,#aiStop):enabled:hover { background: var(--soft); }
 @container (max-width: 430px) {
   #consoleAiView :is(#aiWebChip,#aiNotionChip) span { display: none; }
 }
@@ -9534,23 +9688,36 @@ body.music-track-dragging .delete-track-button {
   #consoleAiView #aiMore, #consoleAiView #aiVoiceButtons button { width: 34px; height: 34px; }
   #consoleAiView #aiMeasure, #consoleAiView #aiPrompt { margin-inline: 4px; }
 }
-#consoleAiView .ai-voice-choice { display: flex; align-items: center; justify-content: space-between; }
-#consoleAiView #aiVoiceName { width: 58%; min-height: 32px; padding-block: 4px; }
 #aiVoicePanel { border: 1px solid var(--line-strong); background: var(--card-bg); border-radius: 13px; padding: 14px; }
 #aiVoicePanel > .ai-row { flex-wrap: wrap; gap: 10px; font-size: 14px; }
 #aiVoicePanel .ai-voice-actions { display: flex; gap: 10px; margin-inline-start: auto; }
 #aiWave { width: 75px; height: 26px; color: var(--green); }
 #aiVoiceTime { margin-right: auto; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
 #aiVoicePanel button { min-height: 32px; padding: 5px 12px; }
+@container (max-width: 425px) {
+  #aiVoicePanel.dictating > .ai-row { gap: 4px; }
+  #aiVoicePanel.dictating .ai-row button { width: 34px; height: 34px; }
+}
 #aiVoicePanel #aiVoiceStop { background: var(--text); color: var(--solid-popover-bg); }
 #aiVoicePanel.dictating #aiVoiceStop { background: transparent; color: var(--text); }
 #aiVoicePanel.dictating #aiVoiceStop span { display: none; }
-#aiVoicePanel #aiMute:not([hidden]) + #aiVoiceStop { background: #b82738; color: white; }
 #aiVoicePanel:not(.dictating) #aiVoiceStop svg { display: none; }
 #aiVoicePanel.dictating {
   padding: 8px; border-radius: 30px; border-color: var(--line); background: var(--meta-bg);
 }
 #aiVoicePanel.dictating > .ai-row { flex-wrap: nowrap; gap: 8px; }
+#aiVoiceDraft {
+  max-height: min(10.5em, 26vh); overflow-y: auto; overscroll-behavior: contain;
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  font-size: 16px; line-height: 1.5; color: var(--text);
+  padding: 5px 10px 0; margin: 0 2px 8px;
+}
+#aiVoiceInterim { color: var(--muted); }
+#aiVoiceInterim:not(:empty)::after {
+  content: ""; border-inline-end: 1px solid var(--blue); margin-inline: 1px 2px;
+}
+#aiVoicePanel.dictating:has(#aiVoiceDraft:not([hidden])) { border-radius: 25px; }
+#aiVoicePanel:not(.dictating) #aiVoiceDraft { border-bottom: 1px solid var(--line); padding: 0 0 10px; }
 #aiVoicePanel.dictating .ai-voice-actions { gap: 6px; }
 #aiVoicePanel.dictating button {
   flex: none; display: grid; place-items: center; padding: 0; width: 40px; height: 40px;
@@ -9565,15 +9732,10 @@ body.music-track-dragging .delete-track-button {
 #aiVoicePanel.dictating #aiVoiceState { font-size: 13px; overflow-wrap: anywhere; }
 #aiVoicePanel.dictating[data-state=recording] #aiVoiceState { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-#aiVoiceHeard, #aiVoiceSaid, #aiVoiceError { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 8em; overflow: auto; font-size: 14px; line-height: 1.6; margin-top: 8px; }
-#aiVoiceHeard { color: var(--muted); }
+#aiVoiceError { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 8em; overflow: auto; font-size: 14px; line-height: 1.6; margin-top: 8px; }
 #aiVoiceError { color: var(--status-danger); user-select: text; }
-#aiVoiceHeard:empty, #aiVoiceSaid:empty, #aiVoiceError:empty { display: none; }
-#aiDraft:empty { display: none; }
-#aiHelpText { padding-top: 8px; border-top: 1px solid var(--line); }
-#aiHelp::after { content: "⌄"; margin-inline-start: 5px; }
-#aiHelp[aria-expanded=true]::after { content: "⌃"; }
-#consoleAiView #aiWebHint { color: var(--status-success); }
+#aiVoiceError:empty { display: none; }
+#consoleAiView #aiWebHint { color: var(--status-danger); }
 #consoleAiView .ai-citation { display: inline-block; max-width: 100%; margin-inline: 4px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-bg); font-weight: 600; overflow-wrap: anywhere; }
 #consoleAiView [data-label=noSources] { display: block; color: var(--status-warning); font-size: 12px; margin-top: 8px; }
 @media (max-width: 980px) {

@@ -209,7 +209,7 @@ class StaticBuildChecks(unittest.TestCase):
         with zipfile.ZipFile(result["archive"]) as archive:
             self.assertEqual(set(archive.namelist()), files)
 
-    def test_shared_incubator_code_changes_shell_and_never_packages_runtime_ideas_or_targets(self):
+    def test_shared_dialogue_changes_shell_without_packaging_retired_panels_or_private_ideas(self):
         private = self.project / "workflow-private"
         private.mkdir()
         (private / "ideas.sqlite3").write_text("PRIVATE IDEAS", encoding="utf-8")
@@ -218,7 +218,12 @@ class StaticBuildChecks(unittest.TestCase):
         first = builder.build_static(self.project, self.output)
         for name in builder.SHARED_PHONE_ASSETS:
             self.assertTrue((self.output / name).is_file())
-        (self.project / "incubator-panel.js").write_text("// changed shared component\n", encoding="utf-8")
+        for name in ("incubator-panel.js", "incubator-panel.css"):
+            (self.project / name).write_text("retired", encoding="utf-8")
+            self.assertNotIn(name, (PROJECT / "phone/sw.js").read_text(encoding="utf-8"))
+        self.assertEqual(builder.build_static(self.project, self.output)["buildId"], first["buildId"])
+        self.assertFalse(list(self.output.glob("incubator-panel.*")))
+        (self.project / "mobile-dialogue.js").write_text("// changed shared component\n", encoding="utf-8")
         second = builder.build_static(self.project, self.output)
         self.assertNotEqual(first["buildId"], second["buildId"])
         self.assertEqual(first["version"], second["version"])

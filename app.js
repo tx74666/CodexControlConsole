@@ -50,9 +50,10 @@ function enforceDesktopConsoleControls(root = document) {
   const legacy = "#consoleDeveloperModeTop, #consoleDeveloperSettingsTop, #consoleUpdateTop";
   const managed = "[data-console-management], #consoleDeveloperTools, #consoleUpdateAuto, #consoleUpdateRefresh, #consoleUpdateInstall, #consoleUninstall, #updateProductConsole, #updateProductWorld";
   const selector = `${legacy}, ${managed}`;
-  const consolePanel = document.querySelector('[data-module-panel="workspace"]');
-  const candidates = Array.from(root.querySelectorAll(selector));
+  const candidates = root.childElementCount === 0 ? [] : Array.from(root.querySelectorAll(selector));
   if (root.nodeType === 1 && root.matches(selector)) candidates.unshift(root);
+  if (!candidates.length) return;
+  const consolePanel = document.querySelector('[data-module-panel="workspace"]');
   for (const node of candidates) {
     if (node.matches(legacy) || !consolePanel?.contains(node)) node.remove();
   }
@@ -62,12 +63,20 @@ function startDesktopConsoleControlPolicy() {
   enforceDesktopConsoleControls();
   if (!document.body || typeof MutationObserver !== "function") return;
   const observer = new MutationObserver(records => {
+    const roots = new Set();
     for (const record of records) {
-      if (record.type === "attributes") enforceDesktopConsoleControls(record.target);
+      if (record.type === "attributes") roots.add(record.target);
       else for (const node of record.addedNodes) {
-        if (node.nodeType === 1) enforceDesktopConsoleControls(node);
+        if (node.nodeType === 1) roots.add(node);
       }
     }
+    // A newly inserted subtree can also have child and attribute records in the same batch.
+    for (const root of roots) {
+      let parent = root.parentElement;
+      while (parent && !roots.has(parent)) parent = parent.parentElement;
+      if (parent) roots.delete(root);
+    }
+    for (const root of roots) enforceDesktopConsoleControls(root);
   });
   const observe = () => observer.observe(document.body, {
     childList: true, subtree: true, attributes: true,
@@ -81,7 +90,7 @@ function startDesktopConsoleControlPolicy() {
 startDesktopConsoleControlPolicy();
 
 const consoleWindowHeartbeatMs = 30000;
-const consoleUiVersion = "1.2.38";
+const consoleUiVersion = "1.2.45";
 let consoleWindowHeartbeatTimer = 0;
 let consoleWindowSessionClosed = false;
 let consoleVersionReloadPending = false;
@@ -107,7 +116,7 @@ function refreshForNewConsoleVersion(version) {
   // Provide a fresh Plan entry without discarding drafts or interrupting audio.
   const planUrl = "/workspace.html?consoleView=work&workView=plan&edition=" + encodeURIComponent(consoleEdition);
   desktopPlanInbox?.offerLatest(planUrl);
-  if (desktopCodexWorkPanel?.hasDraft() || desktopCodexWorkPanel && !desktopCodexWorkPanel.canReload() || desktopTransferPanel?.hasDraft() || desktopWorkflowPanel?.hasDraft() || desktopIncubatorPanel?.hasDraft() || desktopConversationsPanel && !desktopConversationsPanel.canReload()
+  if (desktopCodexWorkPanel?.hasDraft() || desktopCodexWorkPanel && !desktopCodexWorkPanel.canReload() || desktopWorkflowPanel?.hasDraft() || desktopIncubatorPanel?.hasDraft() || desktopConversationsPanel && !desktopConversationsPanel.canReload()
       || window.ConsoleAI?.hasDraft()
       || desktopPlanInbox?.hasDraft()
       || window.ConsoleRepositoryPublish?.hasDraft()
@@ -306,8 +315,6 @@ const musicPlayerIcons = {
 
 const i18n = {
   zh: {
-    consolePhoneMessages: "手机传话",
-    consolePhoneMessagesHint: "打开 Transfer，接收手机文字后复制到 Codex 聊天",
     consoleUiVersionLabel: "当前界面版本",
     referenceViewSectionLabel: "Character Designer",
     referenceViewTitle: "\u53c2\u8003\u89c6\u56fe\u96c6",
@@ -397,26 +404,29 @@ const i18n = {
     tutorialModeToggle: "教程模式",
     tutorialModeOn: "教程模式已打开：显示说明和辅助入口",
     tutorialModeOff: "教程模式已关闭：只保留关键入口",
-    consoleTasks: "任务 · Chat / Work / Output",
-    consoleMore: "其它入口",
-    consoleRecent: "Projects / Recents · 会话",
-    consoleRecords: "独立工作记录",
+    consoleIdeas: "想法",
+    consoleTasks: "任务",
+    consoleAgents: "工作代理",
+    consoleMore: "更多",
+    consoleRecent: "项目与最近会话",
+    consoleRecords: "记录",
     consoleDevEntry: "开发者工具",
     consoleSubEntry: "ChatGPT 订阅连接",
     consoleSubHint: "正式授权后，手机可选择账号实际提供的模型，文字与选图的回答保存回原记录。",
-    consoleSubSettings: "打开订阅连接设置",
-    consoleChecklist: "执行清单",
+    consoleChecklist: "清单",
     consoleHistory: "工作记录与电脑执行",
-    consoleWorkTab: "工作区",
-    consolePlan: "计划",
-    consoleTransferTab: "互传",
+    consoleWorkTab: "计划",
+    phoneConnect: "连接手机",
+    consoleManagement: "更新与管理",
+    consolePluginTools: "Blender 与插件",
     consoleDocumentTab: "资料与设备",
-    consoleCommonTab: "工具",
-    consoleCollaborationTab: "\u534f\u4f5c",
     documentTitle: "本地资料库",
     documentDeviceTitle: "设备概况",
     documentResourcesTitle: "资料",
-    documentResourcesEntry: "阅读重点 / AI 记录",
+    documentResourcesEntry: "阅读重点与 AI 记录",
+    resourceLibraryTitle: "素材库",
+    phoneOfflineData: "手机离线资料",
+    phoneExportData: "导出资料",
     documentResourcesClose: "关闭",
     documentResourcesCategories: "资料分类",
     documentGuideTitle: "阅读重点",
@@ -559,21 +569,8 @@ const i18n = {
     blenderDocumentsBody: "选择语言，在独立阅读窗口中打开。",
     blenderDocumentsRefresh: "刷新",
     blenderHelperTitle: "Blender Hub",
-    blenderHelperBadge: "\u5730\u56fe",
-    blenderHubReady: "\u53ef\u7528",
-    blenderHubNext: "\u9884\u7559",
     blenderHubBuilderTitle: "Builder \u5de5\u4f5c\u53f0",
-    blenderHubBuilderBody: "\u8d34\u56fe\u4e0e\u5f53\u524d\u7269\u4f53",
-    blenderHubBuildingTitle: "Building \u9879\u76ee",
-    blenderHubBuildingBody: "\u5efa\u7b51\u5757\u3001\u6a21\u5757\u3001\u6446\u653e\u89c4\u5219",
     blenderHubCharacterTitle: "Character Designer",
-    blenderHubCharacterBody: "\u53c2\u8003\u56fe\u3001\u89c6\u56fe\u96c6\u4e0e Blender \u653e\u7f6e",
-    blenderHubAnimationTitle: "Animation",
-    blenderHubAnimationBody: "\u52a8\u4f5c\u3001\u65f6\u95f4\u8f74\u3001\u5bfc\u51fa\u8282\u594f",
-    blenderHubTextureTitle: "Texture Lab",
-    blenderHubTextureBody: "PBR\u3001\u5c3a\u5bf8\u3001\u66ff\u6362\u5305",
-    blenderHubBridgeTitle: "Unity Bridge",
-    blenderHubBridgeBody: "\u5bfc\u51fa\u3001Temp\u3001\u5bfc\u5165\u68c0\u67e5",
     blenderGithubHubTitle: "GitHub Coop",
     blenderGithubHubBody: "Blender 项目入口",
     blenderGithubTitle: "GitHub Coop",
@@ -1003,6 +1000,7 @@ const i18n = {
     workspaceStatus: "准备中",
     randomRealmSectionLabel: "随机领域",
     randomRealmTitle: "随机领域管理",
+    randomRealmWebsite: "游戏网站",
     randomRealmStatus: "项目中",
     randomRealmProjectLabel: "项目",
     randomRealmUnityLabel: "Unity 工程",
@@ -1018,6 +1016,7 @@ const i18n = {
     randomRealmReleaseBody: "Steamworks、发布包、宣传素材和工程入口。",
     randomRealmOpenReady: "就绪",
     randomRealmSteamworks: "Steamworks 后台",
+    randomRealmBuildTools: "构建目录与 Steamworks",
     randomRealmPublishFolder: "发布文件夹",
     randomRealmWindowsBuild: "Windows 构建目录",
     randomRealmWebBuild: "Web 构建目录",
@@ -1130,7 +1129,7 @@ const i18n = {
     workspaceTodoCategoryLabel: "任务类别",
     addWorkspaceTodo: "加入",
     resetWorkspaceTodo: "恢复本地计划",
-    githubDownloadsTitle: "GitHub 下载",
+    githubDownloadsTitle: "下载与更新",
     storeUpdatesTitle: "Microsoft Store 更新",
     githubDownloadsStatus: "待连接",
     githubDownloadsReady: "已定位",
@@ -1211,8 +1210,6 @@ const i18n = {
     materialImportFailed: message => `导入失败：${message}`
   },
   en: {
-    consolePhoneMessages: "Phone relay",
-    consolePhoneMessagesHint: "Open Transfer, then copy phone messages into the Codex chat",
     consoleUiVersionLabel: "Current UI version",
     referenceViewSectionLabel: "Character Designer",
     referenceViewTitle: "Reference View Set",
@@ -1302,26 +1299,29 @@ const i18n = {
     tutorialModeToggle: "Tutorial Mode",
     tutorialModeOn: "Tutorial mode is on: showing guidance and helper actions",
     tutorialModeOff: "Tutorial mode is off: showing only key actions",
-    consoleTasks: "Tasks · Chat / Work / Output",
+    consoleIdeas: "Ideas",
+    consoleTasks: "Tasks",
+    consoleAgents: "Work Agents",
     consoleMore: "More",
     consoleRecent: "Projects / Recents",
-    consoleRecords: "Work records",
+    consoleRecords: "Records",
     consoleDevEntry: "Developer tools",
     consoleSubEntry: "ChatGPT subscription",
     consoleSubHint: "Connect to choose available models on your phone and save replies to the original record.",
-    consoleSubSettings: "Manage subscription connection",
     consoleChecklist: "Checklist",
     consoleHistory: "Work records and local execution",
-    consoleWorkTab: "Workspace",
-    consolePlan: "Plan",
-    consoleTransferTab: "Transfer",
+    consoleWorkTab: "Plan",
+    phoneConnect: "Connect phone",
+    consoleManagement: "Updates & settings",
+    consolePluginTools: "Blender & plugins",
     consoleDocumentTab: "Documents & Devices",
-    consoleCommonTab: "Tools",
-    consoleCollaborationTab: "Collaboration",
     documentTitle: "Local document library",
     documentDeviceTitle: "Device overview",
     documentResourcesTitle: "Library",
-    documentResourcesEntry: "Reading highlights / AI records",
+    documentResourcesEntry: "Highlights & AI records",
+    resourceLibraryTitle: "Asset library",
+    phoneOfflineData: "Offline phone data",
+    phoneExportData: "Export",
     documentResourcesClose: "Close",
     documentResourcesCategories: "Library sections",
     documentGuideTitle: "Reading highlights",
@@ -1464,21 +1464,8 @@ const i18n = {
     blenderDocumentsBody: "Choose a language to open the separate reading window.",
     blenderDocumentsRefresh: "Refresh",
     blenderHelperTitle: "Blender Hub",
-    blenderHelperBadge: "Map",
-    blenderHubReady: "Ready",
-    blenderHubNext: "Next",
     blenderHubBuilderTitle: "Builder Workbench",
-    blenderHubBuilderBody: "Textures and selected object",
-    blenderHubBuildingTitle: "Building Projects",
-    blenderHubBuildingBody: "Blocks, modules, placement rules",
     blenderHubCharacterTitle: "Character Designer",
-    blenderHubCharacterBody: "Reference images, view sets, and Blender placement",
-    blenderHubAnimationTitle: "Animation",
-    blenderHubAnimationBody: "Actions, timeline, export rhythm",
-    blenderHubTextureTitle: "Texture Lab",
-    blenderHubTextureBody: "PBR, size checks, replacement packs",
-    blenderHubBridgeTitle: "Unity Bridge",
-    blenderHubBridgeBody: "Export, temp folder, import checks",
     blenderGithubHubTitle: "GitHub Coop",
     blenderGithubHubBody: "Blender project access",
     blenderGithubTitle: "GitHub Coop",
@@ -1908,6 +1895,7 @@ const i18n = {
     workspaceStatus: "Preparing",
     randomRealmSectionLabel: "RandomRealm",
     randomRealmTitle: "RandomRealm Manager",
+    randomRealmWebsite: "Game website",
     randomRealmStatus: "Active",
     randomRealmProjectLabel: "Project",
     randomRealmUnityLabel: "Unity Project",
@@ -1923,6 +1911,7 @@ const i18n = {
     randomRealmReleaseBody: "Steamworks, publish builds, promo assets, and project entry points.",
     randomRealmOpenReady: "Ready",
     randomRealmSteamworks: "Steamworks",
+    randomRealmBuildTools: "Build folders & Steamworks",
     randomRealmPublishFolder: "Publish Folder",
     randomRealmWindowsBuild: "Windows Build Folder",
     randomRealmWebBuild: "Web Build Folder",
@@ -2035,7 +2024,7 @@ const i18n = {
     workspaceTodoCategoryLabel: "Todo category",
     addWorkspaceTodo: "Add",
     resetWorkspaceTodo: "Restore local plan",
-    githubDownloadsTitle: "GitHub Downloads",
+    githubDownloadsTitle: "Downloads & updates",
     storeUpdatesTitle: "Microsoft Store Updates",
     githubDownloadsStatus: "Not linked",
     githubDownloadsReady: "Ready",
@@ -2308,7 +2297,6 @@ const els = {
   updateProductWorldBadge: document.getElementById("updateProductWorldBadge"),
   consoleUpdateCurrent: document.getElementById("consoleUpdateCurrent"),
   consoleUiVersionBadge: document.getElementById("consoleUiVersionBadge"),
-  consolePhoneMessages: document.getElementById("consolePhoneMessages"),
   consoleUpdateStatus: document.getElementById("consoleUpdateStatus"),
   consoleUpdateRelease: document.getElementById("consoleUpdateRelease"),
   consoleUpdateAuto: document.getElementById("consoleUpdateAuto"),
@@ -2337,7 +2325,6 @@ const els = {
   openSteamworkGameContent: document.getElementById("openSteamworkGameContent"),
   openSteamworkPublishTool: document.getElementById("openSteamworkPublishTool"),
   openSteamcmdUpload: document.getElementById("openSteamcmdUpload"),
-  openSteamworkPublishToolTip: document.getElementById("openSteamworkPublishToolTip"),
   openSteamworkBuildsTip: document.getElementById("openSteamworkBuildsTip"),
   locateSteamworkPublishTool: document.getElementById("locateSteamworkPublishTool"),
   openSteamworkArtAsset: document.getElementById("openSteamworkArtAsset"),
@@ -2567,13 +2554,12 @@ let tutorialMode = readConsolePreference(storageKeys.tutorialMode) === "true";
 const requestedConsoleView = new URLSearchParams(window.location.search).get("consoleView");
 const requestedResumeModule = new URLSearchParams(window.location.search).get("resumeModule");
 let activeConsoleView = normalizeConsoleWorkspaceView(requestedConsoleView ?? readConsolePreference(storageKeys.consoleView));
-let desktopTransferPanel = null;
 let desktopWorkflowPanel = null;
 let desktopCodexWorkPanel = null;
 let desktopIncubatorPanel = null;
 let desktopPlanInbox = null;
 let desktopConversationsPanel = null;
-let activeWorkView = normalizeConsoleWorkView(new URLSearchParams(window.location.search).get("workView"));
+let activeWorkView = normalizeConsoleWorkView(new URLSearchParams(window.location.search).get("workView") ?? "plan");
 const documentLibrary = {
   loaded: false, busy: false, root: "", exists: false, path: "", file: "",
   entries: [], sample: { status: "idle" }, sampleTimer: 0, sampleErrors: 0,
@@ -2912,7 +2898,9 @@ function initialModuleId() {
   ensureEditionModuleLayout();
   const pageName = currentPageName();
   const unavailable = new Set([...allArchivedModuleIds(), ...deletedModuleIds()]);
-  if (pageName === "index.html" && requestedConsoleView === "work" && ["workflow", "agents", "plan"].includes(activeWorkView) && !unavailable.has("workspace")) return "workspace";
+  if (pageName === "index.html" && !unavailable.has("workspace")
+      && ((requestedConsoleView === "work" && activeWorkView)
+          || ["document", "transfer", "common", "downloads", "collaboration", "management"].includes(requestedConsoleView))) return "workspace";
   if (isModuleId(requestedResumeModule) && !unavailable.has(requestedResumeModule)
       && moduleById(requestedResumeModule).href === pageName) return requestedResumeModule;
   if (pageName === "index.html") {
@@ -3047,14 +3035,17 @@ function ensureModuleDataLoaded(id = activeModuleId) {
 
 function syncRuntimeActivity(options = {}) {
   if (!runtimeActivityReady) return;
-  syncConsoleTransferActivity();
+  syncConsoleWorkActivity();
   if (isModuleForeground("chatgpt")) window.ConsoleAI?.activate();
 
   if (!document.hidden) {
-    ensureModuleDataLoaded(activeModuleId);
-    if (activeModuleId === "workspace") {
+    // A first load already starts the active workspace view. On resume the
+    // selected subview may have changed while another request was pending.
+    if (activeModuleId === "workspace" && (loadedModuleData.has("workspace") || loadingModuleData.has("workspace"))) {
       scheduleWorkspaceDesktopLayoutInitialization();
       void loadActiveConsoleWorkspaceViewData();
+    } else {
+      ensureModuleDataLoaded(activeModuleId);
     }
     if (activeModuleId === "steamwork") scheduleSteamworkImageContext();
   }
@@ -3108,7 +3099,8 @@ function activateModule(id, push = false, options = {}) {
   rememberActiveModule(activeModuleId);
 
   for (const panel of document.querySelectorAll("[data-module-panel]")) {
-    panel.hidden = panel.dataset.modulePanel !== activeModuleId;
+    const hidden = panel.dataset.modulePanel !== activeModuleId;
+    if (panel.hidden !== hidden) panel.hidden = hidden;
   }
 
   if (els.moduleTitle) {
@@ -3132,17 +3124,9 @@ function applyModuleHistory(id) {
   activateModule(id, false, { allowArchived: true, replaceUrl: true });
 }
 
-function openConsolePhoneMessages() {
-  activateModule("workspace", true, { allowArchived: true });
-  setConsoleWorkspaceView("transfer");
-}
-
 function normalizeConsoleWorkspaceView(value) {
-  if (value === "work") return "work";
-  if (value === "document") return "document";
-  if (value === "transfer") return "transfer";
-  if (value === "collaboration" || value === "downloads") return "collaboration";
-  if (value === "common") return "common";
+  if (["document", "transfer", "common"].includes(value)) return "document";
+  if (["management", "downloads", "collaboration"].includes(value)) return "management";
   return "work";
 }
 
@@ -3170,17 +3154,21 @@ function scheduleWorkspaceDesktopLayoutInitialization() {
   }
 }
 
-async function loadActiveConsoleWorkspaceViewData() {
+async function loadActiveConsoleWorkspaceViewData({ toolsOnly = false } = {}) {
   if (!runtimeActivityReady || !isModuleForeground("workspace")) return true;
-  if (["work", "transfer"].includes(activeConsoleView)) { syncConsoleTransferActivity(); return true; }
-  if (activeConsoleView === "document") return loadDocumentLibrary();
   const view = activeConsoleView;
-  if (!["common", "collaboration"].includes(view)) return true;
-  if (loadingConsoleWorkspaceViews.has(view)) return loadingConsoleWorkspaceViews.get(view);
+  if (view === "work") return true;
+  if (view === "document") return toolsOnly || loadDocumentLibrary();
+  if (view !== "management") return true;
+  if (!toolsOnly && document.querySelector("#consoleLocalTools > details[open]")) {
+    void loadActiveConsoleWorkspaceViewData({ toolsOnly: true });
+  }
+  const key = toolsOnly ? "local-tools" : view;
+  if (loadingConsoleWorkspaceViews.has(key)) return loadingConsoleWorkspaceViews.get(key);
   const request = Promise.resolve().then(async () => {
     if (!isModuleForeground("workspace") || activeConsoleView !== view) return false;
     const requests = [];
-    if (view === "common") {
+    if (toolsOnly) {
       cancelWorkspaceDesktopLayoutInitialization();
       if (els.desktopLayoutPlan && !desktopLayoutState) requests.push(loadDesktopLayout({ quiet: true }));
       if (els.builtinMediaMusicSync && !builtinMediaState) requests.push(loadBuiltinMedia({ quiet: true }));
@@ -3192,46 +3180,52 @@ async function loadActiveConsoleWorkspaceViewData() {
       } else if (feedbackInboxPollingAllowed() && !feedbackInboxBusy) {
         requests.push(loadFeedbackInbox({ quiet: true }));
       }
-      if (!downloadMapLoaded && !downloadMapBusy) {
+      if (!document.getElementById("downloadMapBody")?.hidden && !downloadMapLoaded && !downloadMapBusy) {
         requests.push(loadDownloadMap({ quiet: true }));
       }
-      if (hasBlenderGithubShare() && !blenderGithubShareState && !blenderGithubBusy) {
+      if (!els.blenderGithubBody?.hidden && hasBlenderGithubShare() && !blenderGithubShareState && !blenderGithubBusy) {
         requests.push(loadBlenderGithubShare({ detect: true }));
       }
     }
     const results = await Promise.all(requests);
     return results.every(result => result !== false);
   }).finally(() => {
-    if (loadingConsoleWorkspaceViews.get(view) === request) loadingConsoleWorkspaceViews.delete(view);
+    if (loadingConsoleWorkspaceViews.get(key) === request) loadingConsoleWorkspaceViews.delete(key);
   });
-  loadingConsoleWorkspaceViews.set(view, request);
+  loadingConsoleWorkspaceViews.set(key, request);
   return request;
 }
 
 function setConsoleWorkspaceView(value, options = {}) {
   activeConsoleView = normalizeConsoleWorkspaceView(value);
+  const managing = activeConsoleView === "management";
+  const tab = managing ? "document" : activeConsoleView;
   if (options.persist !== false) {
-    localStorage.setItem(storageKeys.consoleView, activeConsoleView);
+    localStorage.setItem(storageKeys.consoleView, tab);
   }
 
   const buttons = Array.from(document.querySelectorAll("[data-console-view-target]"));
-  const activeButtonIndex = Math.max(0, buttons.findIndex(button => button.dataset.consoleViewTarget === activeConsoleView));
+  const activeButtonIndex = Math.max(0, buttons.findIndex(button => button.dataset.consoleViewTarget === tab));
   document.querySelector(".console-subnav")?.style.setProperty("--blender-subtab-index", String(activeButtonIndex));
   for (const button of buttons) {
-    const active = button.dataset.consoleViewTarget === activeConsoleView;
+    const active = button.dataset.consoleViewTarget === tab;
     button.classList.toggle("active", active);
     button.setAttribute("aria-selected", active ? "true" : "false");
     button.tabIndex = active ? 0 : -1;
   }
 
   for (const view of document.querySelectorAll("[data-console-view]")) {
-    const active = view.dataset.consoleView === activeConsoleView;
+    const active = view.dataset.consoleView === tab;
     view.hidden = !active;
     view.classList.toggle("active", active);
   }
-  syncConsoleTransferActivity();
+  const main = document.getElementById("consoleDocumentMain");
+  const management = document.getElementById("consoleCollaborationView");
+  if (main) main.hidden = managing;
+  if (management) management.hidden = !managing;
+  syncConsoleWorkActivity();
 
-  if (runtimeActivityReady && isModuleForeground("workspace") && ["common", "collaboration", "document"].includes(activeConsoleView)) {
+  if (runtimeActivityReady && isModuleForeground("workspace") && tab === "document") {
     void loadActiveConsoleWorkspaceViewData();
   }
   if (feedbackInboxPollingAllowed()) {
@@ -3362,36 +3356,37 @@ function appendDocumentImage(parent, label, target) {
 }
 
 function normalizeConsoleWorkView(value) {
-  return ["ideas", "plan", "conversations", "workflow", "agents"].includes(value) ? value : "ideas";
+  return ["plan", "ideas", "workflow", "checklist", "agents", "conversations"].includes(value) ? value : null;
 }
 
 function setConsoleWorkView(value) {
-  const next = normalizeConsoleWorkView(value);
+  const next = normalizeConsoleWorkView(value) ?? "plan";
   if (next === "workflow" && desktopIncubatorPanel?.closeTask?.() === false) return false;
   activeWorkView = next;
   const ideas = document.getElementById("desktopWorkIdeas"), conversations = document.getElementById("desktopConversationsPanel"), workflow = document.getElementById("desktopWorkflowDetails");
   if (ideas) ideas.hidden = activeWorkView !== "ideas";
   const plan = document.getElementById("desktopPlanInbox");
   if (plan) plan.hidden = next !== "plan";
+  const checklist = document.getElementById("desktopChecklist");
+  if (checklist) checklist.hidden = next !== "checklist";
   if (conversations) conversations.hidden = activeWorkView !== "conversations";
   const agents = document.getElementById("desktopCodexWorkPanel"); if (agents) agents.hidden = activeWorkView !== "agents";
   if (workflow) { workflow.hidden = activeWorkView !== "workflow"; if (activeWorkView === "workflow") workflow.open = true; }
   for (const button of document.querySelectorAll("#consoleWorkView [data-work-view]")) button.setAttribute("aria-pressed", String(button.dataset.workView === activeWorkView));
-  syncConsoleTransferActivity();
+  syncConsoleWorkActivity();
   return true;
 }
 
-function syncConsoleTransferActivity() {
+function syncConsoleWorkActivity() {
   const planSelected = activeModuleId === "workspace" && activeConsoleView === "work" && activeWorkView === "plan";
   desktopPlanInbox?.setActive(runtimeActivityReady && !document.hidden && planSelected, planSelected);
-  desktopTransferPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "transfer");
   desktopIncubatorPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && activeWorkView === "ideas");
   desktopConversationsPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && activeWorkView === "conversations");
   desktopCodexWorkPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && activeWorkView === "agents");
   desktopWorkflowPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && (activeWorkView === "ideas" && Boolean(desktopIncubatorPanel?.hasOpenTask?.()) || activeWorkView === "workflow" && Boolean(document.getElementById("desktopWorkflowDetails")?.open)));
 }
 
-function bindConsoleTransfer() {
+function bindConsoleWorkPanels() {
   desktopWorkflowPanel = window.CodexWorkflowPanel?.create(document.getElementById("desktopWorkflowPanel"), {
     onConnection: () => document.getElementById("phoneCompanionOpen")?.click(),
     onTaskChange: () => void desktopIncubatorPanel?.refresh?.()
@@ -3408,7 +3403,7 @@ function bindConsoleTransfer() {
       if (desktopWorkflowPanel?.clearTask?.() === false) return false;
       const host = document.getElementById("desktopWorkflowDetails"), panel = document.getElementById("desktopWorkflowPanel"); if (host && panel) host.append(panel); return true;
     },
-    onTaskStateChange: syncConsoleTransferActivity
+    onTaskStateChange: syncConsoleWorkActivity
   }) || null;
   desktopPlanInbox = window.ConsolePlan?.create(document.getElementById("desktopPlanInbox"), idea => {
     if (!desktopIncubatorPanel || !setConsoleWorkView("ideas")) return false;
@@ -3420,10 +3415,25 @@ function bindConsoleTransfer() {
     onTarget: async thread => { setConsoleWorkView("ideas"); await desktopIncubatorPanel?.useTarget(thread); }
   }) || null;
   for (const button of document.querySelectorAll("#consoleWorkView [data-work-view]")) button.addEventListener("click", () => setConsoleWorkView(button.dataset.workView));
-  document.getElementById("desktopWorkflowDetails")?.addEventListener("toggle", syncConsoleTransferActivity);
-  desktopTransferPanel = window.CodexTransferPanel?.create(document.getElementById("desktopTransferPanel"), {
-    onConnection: () => document.getElementById("phoneCompanionOpen")?.click()
-  }) || null;
+  const more = document.querySelector("#consoleWorkView .work-view-more");
+  if (more) {
+    more.addEventListener("click", event => {
+      if (event.target.closest("button, a")) more.open = false;
+    });
+    more.addEventListener("keydown", event => {
+      if (event.key === "Escape" && more.open) {
+        more.open = false;
+        more.querySelector("summary").focus();
+      }
+    });
+    document.addEventListener("pointerdown", event => {
+      if (more.open && !more.contains(event.target)) more.open = false;
+    });
+    more.addEventListener("focusout", event => {
+      if (event.relatedTarget && !more.contains(event.relatedTarget)) more.open = false;
+    });
+  }
+  document.getElementById("desktopWorkflowDetails")?.addEventListener("toggle", syncConsoleWorkActivity);
   setConsoleWorkView(activeWorkView);
 }
 
@@ -4303,9 +4313,17 @@ function collaborationPanelCollapsed(panel) {
 function setCollaborationPanelCollapsed(panel, collapsed) {
   if (!panel) return;
   const nextCollapsed = Boolean(collapsed);
+  const justOpened = !nextCollapsed && collaborationPanelCollapsed(panel)
+    && runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "management";
   if (panel.id === "blenderGithubSharePanel") {
     setBlenderGithubExpanded(!nextCollapsed);
+    if (justOpened && hasBlenderGithubShare() && !blenderGithubShareState && !blenderGithubBusy) {
+      void loadBlenderGithubShare({ detect: true });
+    }
     return;
+  }
+  if (justOpened && panel.id === "downloadMapPanel" && !downloadMapLoaded && !downloadMapBusy) {
+    void loadDownloadMap({ quiet: true });
   }
   const toggle = panel.querySelector("[data-collaboration-collapse]");
   const body = toggle?.getAttribute("aria-controls")
@@ -5831,8 +5849,9 @@ function renderModuleNavs() {
       currentLinks.forEach((link, index) => {
         const item = items[index];
         link.classList.toggle("active", item.id === activeModuleId);
-        link.href = item.href;
-        link.textContent = text(item.labelKey);
+        if (link.getAttribute("href") !== item.href) link.href = item.href;
+        const label = text(item.labelKey);
+        if (link.textContent !== label) link.textContent = label;
       });
       continue;
     }
@@ -6206,17 +6225,13 @@ function orderedWallpapers() {
 function syncWallpaperOrder(serverOrder = null) {
   const existingPaths = new Set(wallpapers.map(item => item.path));
   const sourceOrder = Array.isArray(serverOrder) ? serverOrder : wallpaperOrder;
-  const nextOrder = sanitizeMusicTierOrder(sourceOrder).filter(path => existingPaths.has(path));
-  for (const item of wallpapers) {
-    if (!nextOrder.includes(item.path)) {
-      nextOrder.push(item.path);
-    }
-  }
+  const nextOrder = sanitizeMusicTierOrder(sourceOrder).filter(path => existingPaths.delete(path));
+  for (const path of existingPaths) nextOrder.push(path);
   const changed = nextOrder.length !== wallpaperOrder.length || nextOrder.some((path, index) => path !== wallpaperOrder[index]);
   wallpaperOrder = nextOrder;
   if (changed) {
-    saveWallpaperOrderLocal();
-    if (!Array.isArray(serverOrder)) persistWallpaperOrderNow();
+    if (Array.isArray(serverOrder)) saveWallpaperOrderLocal();
+    else persistWallpaperOrderNow();
   }
 }
 
@@ -7147,8 +7162,10 @@ function musicTrackWithPreferredLyrics(item) {
 }
 
 function selectedTrack() {
-  const playable = allMusicTracks();
-  const item = playable.find(candidate => candidate.path === selectedTrackPath) || playable[0] || null;
+  // Only the fallback needs tier order. Local tracks still take precedence over library copies.
+  const item = tracks.find(candidate => candidate.path === selectedTrackPath)
+    || libraryTracks.find(candidate => candidate.path === selectedTrackPath)
+    || orderedLocalTracks()[0] || libraryTracks[0] || null;
   return musicTrackWithPreferredLyrics(item);
 }
 
@@ -9139,17 +9156,10 @@ function renderMusicLibraries() {
   for (const item of libraryTracks) {
     els.musicLibraryDock.appendChild(createTrackCard(item));
   }
-
-  if (!storeManagedInstall) {
-    els.musicLibraryDock.appendChild(createMusicLibraryAddCard());
-  }
 }
 
 function setMusicImportBusy(isBusy) {
   for (const node of document.querySelectorAll(".music-add-card")) {
-    node.classList.toggle("busy", Boolean(isBusy));
-  }
-  for (const node of document.querySelectorAll(".music-library-add-card")) {
     node.classList.toggle("busy", Boolean(isBusy));
   }
   for (const node of document.querySelectorAll("#addMusic, #addMusicByUrl, #addMusicByFile, #addMusicByLibrary, #musicAddCookieButton, #musicAddUrlInput, #musicAddLibraryInput, .music-add-file-button, .music-link-input, .music-link-submit, .music-cookie-file-button")) {
@@ -9307,77 +9317,23 @@ function createMusicAddCard() {
   return card;
 }
 
-function createMusicLibraryAddCard() {
-  const card = document.createElement("div");
-  card.className = "music-add-card music-link-card music-library-add-card";
-  card.title = text("musicLinkPlaceholder");
-
-  const body = document.createElement("div");
-  body.className = "music-add-body";
-
-  const form = document.createElement("form");
-  form.className = "music-link-form";
-
-  const input = document.createElement("input");
-  input.id = "musicLibraryLinkInput";
-  input.className = "music-link-input";
-  input.type = "text";
-  input.inputMode = "url";
-  input.placeholder = text("musicLinkPlaceholder");
-  input.setAttribute("aria-label", text("musicLinkPlaceholder"));
-  form.appendChild(input);
-
-  const submit = document.createElement("button");
-  submit.className = "music-link-submit";
-  submit.type = "submit";
-  submit.textContent = text("musicLinkDownload");
-  form.appendChild(submit);
-
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    importMusicLibrary(input.value);
-  });
-  body.appendChild(form);
-
-  const cookieTools = document.createElement("div");
-  cookieTools.className = "music-cookie-tools";
-
-  const cookieFileButton = document.createElement("button");
-  cookieFileButton.className = "music-cookie-file-button";
-  cookieFileButton.type = "button";
-  cookieFileButton.textContent = musicCookieState.available ? text("musicCookieReady") : text("musicCookieFile");
-  cookieFileButton.addEventListener("click", () => {
-    if (els.musicCookieFileInput) els.musicCookieFileInput.click();
-  });
-  cookieTools.appendChild(cookieFileButton);
-  body.appendChild(cookieTools);
-
-  const hint = document.createElement("span");
-  hint.id = "musicLibraryStatus";
-  hint.className = "music-link-status";
-  hint.textContent = musicLibraryNotice || "";
-  body.appendChild(hint);
-  card.appendChild(body);
-  card.addEventListener("click", event => {
-    if (event.target.closest("button, input")) return;
-    input.focus();
-  });
-
-  for (const eventName of ["dragenter", "dragover"]) {
-    card.addEventListener(eventName, event => {
-      event.preventDefault();
-      event.stopPropagation();
-      card.classList.add("drag-over");
-    });
-  }
-  card.addEventListener("dragleave", event => {
-    if (!card.contains(event.relatedTarget)) {
-      card.classList.remove("drag-over");
+function bindMusicLibraryDrops() {
+  if (storeManagedInstall) return;
+  for (const target of [els.musicLibraryDock, els.musicAddCookieButton]) {
+    if (!target) continue;
+    for (const eventName of ["dragenter", "dragover"]) {
+      target.addEventListener(eventName, event => {
+        if (transferHasLibraryTrack(event.dataTransfer)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!els.addMusic?.disabled) target.classList.add("drag-over");
+      });
     }
-  });
-  card.addEventListener("drop", handleMusicLibraryDrop);
-
-  return card;
+    target.addEventListener("dragleave", event => {
+      if (!target.contains(event.relatedTarget)) target.classList.remove("drag-over");
+    });
+    target.addEventListener("drop", handleMusicLibraryDrop);
+  }
 }
 
 function hasActiveMusicLibraryGrab() {
@@ -9811,12 +9767,14 @@ function sentenceLyricsSource() {
 }
 
 function sentenceLyricMark(index, role) {
+  const saved = manualLyricMarksForLine(index);
+  if (!sessionMusicLyricMarks.size && !saved.some(mark => mark.kind === "sentence")) return null;
   const language = sentenceLyricsLanguage();
   const textLine = lyricsLineText(index);
   const key = musicLyricMarkStorageKey({ kind: "sentence", path: musicLyricsTrackPath, lineIndex: index, role, lyricsLanguage: language });
   const pending = sessionMusicLyricMarks.get(key);
   if (pending) return pending.action === "remove" || pending.lineText !== textLine ? null : pending;
-  const marks = manualLyricMarksForLine(index).filter(mark => mark.kind === "sentence"
+  const marks = saved.filter(mark => mark.kind === "sentence"
     && musicLyricMarkRole(mark) === role
     && normalizeLyricsLanguageCode(mark.lyricsLanguage) === language
     && String(mark.lineText || "") === textLine);
@@ -9833,13 +9791,14 @@ function sentenceLyricsRowIndices() {
 }
 
 function hasSentenceLyricTimeline() {
+  if (!sessionMusicLyricMarks.size && !musicLyricsAnalysis?.manualMarks?.length) return false;
   return sentenceLyricsRowIndices().some(index => Number.isFinite(sentenceLyricPointTime(index, "start"))
     || Number.isFinite(sentenceLyricPointTime(index, "end")));
 }
 
 function activeSentenceLyricsIndexAt(time) {
-  const rows = sentenceLyricsRowIndices();
   if (!hasSentenceLyricTimeline()) return undefined;
+  const rows = sentenceLyricsRowIndices();
   // Local corrections coexist with untouched caption/acoustic rows. They do not monopolize the rest of the song.
   const starts = rows.map(index => ({ index, time: Number.isFinite(sentenceLyricPointTime(index, "start"))
     || Number.isFinite(musicLyricsLines[index]?.time) || lyricsTrustedAlignment(index) || Number.isFinite(manualLyricLineStartTime(index))
@@ -11390,7 +11349,8 @@ function syncLyricsAnimationLoop() {
     musicLyricsAnimationFrame = 0;
     const current = Number.isFinite(els.audioPlayer.currentTime) ? els.audioPlayer.currentTime : 0;
     updateLyricsProgress(current);
-    if (lyricsAnimationShouldRun()) {
+    // A line change can already schedule the next frame through syncLyricsLineVisualStates.
+    if (!musicLyricsAnimationFrame && lyricsAnimationShouldRun()) {
       musicLyricsAnimationFrame = window.requestAnimationFrame(tick);
     }
   };
@@ -14839,7 +14799,7 @@ function renderBuiltinMedia() {
   let tone = builtinMediaNoticeTone;
   if (!notice && builtinMediaBusy) {
     notice = text("builtinMediaSyncing");
-  } else if (!notice && (builtinMediaLoading || !builtinMediaState)) {
+  } else if (!notice && builtinMediaLoading) {
     notice = text("builtinMediaLoading");
   } else if (!notice && Number(music.available) + Number(wallpapers.available) === 0) {
     notice = text("builtinMediaUnavailable");
@@ -15631,7 +15591,7 @@ function feedbackInboxPollingAllowed() {
   return Boolean(
     feedbackConfig?.adminEnabled
       && isModuleForeground("workspace")
-      && activeConsoleView === "collaboration"
+      && activeConsoleView === "management"
       && activeFeedbackView === "received"
       && !collaborationPanelCollapsed(els.feedbackPanel)
   );
@@ -19535,8 +19495,6 @@ async function importMusicLibrary(url, name = "") {
     libraryTracks = flattenLibraryTracks(musicLibraries);
     const libraryName = result.library?.name || provider;
     setMusicLibraryStatus(text("musicLibraryStarted", libraryName));
-    const input = document.getElementById("musicLibraryLinkInput");
-    if (input) input.value = "";
     if (els.musicAddLibraryInput) els.musicAddLibraryInput.value = "";
     renderMusic();
     renderMusicLibraries();
@@ -19571,16 +19529,17 @@ function handleMusicLibraryDrop(event) {
   event.preventDefault();
   event.stopPropagation();
   event.currentTarget?.classList.remove("drag-over");
+  if (storeManagedInstall || els.addMusic?.disabled || transferHasLibraryTrack(event.dataTransfer)) return;
 
   const files = Array.from(event.dataTransfer?.files || []);
-  if (files.length) {
+  // Treat text files as credentials only on the explicit cookie control.
+  if (event.currentTarget === els.musicAddCookieButton) {
     if (files.length === 1 && /\.txt$/i.test(files[0].name || "")) {
       uploadMusicCookieFile(files);
     }
     return;
   }
-
-  importMusicLibrary(extractDroppedUrl(event.dataTransfer));
+  if (!files.length) importMusicLibrary(extractDroppedUrl(event.dataTransfer));
 }
 
 function libraryTrackPathFromTransfer(dataTransfer) {
@@ -20430,7 +20389,6 @@ function randomRealmResourceButtons() {
     els.openSteamworkGameContent,
     els.openSteamworkPublishTool,
     els.openSteamcmdUpload,
-    els.openSteamworkPublishToolTip,
     els.openSteamworkBuildsTip,
     els.locateSteamworkPublishTool,
     els.openSteamworkArtAsset,
@@ -21819,6 +21777,7 @@ if (hasMusic && els.addMusicByFile) els.addMusicByFile.addEventListener("click",
 if (hasMusic && els.addMusicByLibrary) els.addMusicByLibrary.addEventListener("click", showMusicAddLibraryForm);
 if (hasMusic && els.musicAddUrlForm) els.musicAddUrlForm.addEventListener("submit", submitMusicAddUrl);
 if (hasMusic && els.musicAddLibraryForm) els.musicAddLibraryForm.addEventListener("submit", submitMusicAddLibrary);
+if (hasMusic) bindMusicLibraryDrops();
 if (hasMusic && els.musicAddCookieButton) {
   els.musicAddCookieButton.addEventListener("click", () => {
     if (els.musicCookieFileInput) els.musicCookieFileInput.click();
@@ -21835,8 +21794,8 @@ if (els.steamworkImageFrame) {
   window.addEventListener("pointerdown", dismissSteamworkPreviewFromParent, { capture: true });
   window.addEventListener("click", dismissSteamworkPreviewFromParent, { capture: true });
 }
-if (hasSteamwork && els.openSteamworkDashboard) {
-  els.openSteamworkDashboard.addEventListener("click", () => openSteamworksWebLink(steamworksAppUrl, "steamworkDashboard"));
+for (const button of [els.openSteamworkDashboard, els.openSteamworks]) {
+  button?.addEventListener("click", () => openSteamworksWebLink(steamworksAppUrl, button.dataset.i18n));
 }
 if (hasSteamwork && els.openSteamworkPublishFolder) {
   els.openSteamworkPublishFolder.addEventListener("click", () => openRandomRealmResource("publishFolder", "steamworkPublishRoot"));
@@ -21849,9 +21808,6 @@ if (hasSteamwork && els.openSteamworkPublishTool) {
 }
 if (hasSteamwork && els.openSteamcmdUpload) {
   els.openSteamcmdUpload.addEventListener("click", () => openRandomRealmResource("steamcmdUpload", "steamcmdUpload"));
-}
-if (hasSteamwork && els.openSteamworkPublishToolTip) {
-  els.openSteamworkPublishToolTip.addEventListener("click", () => openRandomRealmResource("publishToolFolder", "steamworkPublishTool"));
 }
 if (hasSteamwork && els.openSteamworkBuildsTip) {
   els.openSteamworkBuildsTip.addEventListener("click", () => openSteamworksWebLink(steamworksBuildsUrl, "steamworkBuildsLink"));
@@ -22008,9 +21964,6 @@ if (hasMusic) els.audioPlayer.addEventListener("error", () => {
   musicNotice = text("musicPlayFailed", "unsupported or unavailable audio");
   renderMusic();
 });
-if (els.openSteamworks) {
-  els.openSteamworks.addEventListener("click", () => openSteamworksWebLink(steamworksAppUrl, "randomRealmSteamworks"));
-}
 if (els.openSteamPublishFolder) {
   els.openSteamPublishFolder.addEventListener("click", () => openRandomRealmResource("publishFolder", "randomRealmPublishFolder"));
 }
@@ -22046,6 +21999,21 @@ for (const button of document.querySelectorAll("[data-console-view-target]")) {
     setConsoleWorkspaceView(next?.dataset.consoleViewTarget);
   });
 }
+const managementOpen = document.getElementById("consoleManagementOpen");
+const managementBack = document.getElementById("consoleManagementBack");
+managementOpen?.addEventListener("click", () => {
+  setConsoleWorkspaceView("management");
+  managementBack?.focus();
+});
+managementBack?.addEventListener("click", () => {
+  setConsoleWorkspaceView("document");
+  managementOpen?.focus();
+});
+for (const tools of document.querySelectorAll("#consoleLocalTools > details")) {
+  tools.addEventListener("toggle", () => {
+    if (tools.open && activeConsoleView === "management") void loadActiveConsoleWorkspaceViewData({ toolsOnly: true });
+  });
+}
 bindCollaborationPanelCollapse();
 for (const button of document.querySelectorAll("[data-blender-view-target]")) {
   button.addEventListener("click", () => setBlenderWorkspaceView(button.dataset.blenderViewTarget));
@@ -22076,9 +22044,6 @@ for (const trigger of document.querySelectorAll("[data-blender-helper-jump]")) {
     });
     window.setTimeout(() => els.blenderGithubProject?.focus({ preventScroll: true }), 260);
   });
-}
-if (els.blenderGithubToggle) {
-  setBlenderGithubExpanded(true);
 }
 if (els.blenderGithubAdd) {
   els.blenderGithubAdd.addEventListener("click", addBlenderGithubProject);
@@ -22541,9 +22506,6 @@ if (els.consoleUpdateInstall) {
 if (els.consoleUninstall) {
   els.consoleUninstall.addEventListener("click", () => uninstallSelectedProduct());
 }
-if (els.consolePhoneMessages) {
-  els.consolePhoneMessages.addEventListener("click", openConsolePhoneMessages);
-}
 if (els.updateProductConsole) {
   els.updateProductConsole.addEventListener("click", () => selectUpdateProduct("console"));
 }
@@ -22662,7 +22624,7 @@ if (hasMusic) {
 applyConsoleEdition(consoleEdition, { activate: false, forceRender: true });
 applyInstallModePolicy();
 bindDocumentLibrary();
-bindConsoleTransfer();
+bindConsoleWorkPanels();
 bindBlenderDocuments();
 startConsoleWindowSession();
 applyLanguage();

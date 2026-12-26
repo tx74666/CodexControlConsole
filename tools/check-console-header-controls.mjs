@@ -25,6 +25,7 @@ class Element {
     this.classList = { toggle() {} };
   }
   get id() { return this.attributes.id || ""; }
+  get childElementCount() { return this.children.length; }
   set id(value) { this.attributes.id = String(value); }
   get className() { return this.attributes.class || ""; }
   append(...nodes) { for (const node of nodes) { node.remove(); node.parentElement = this; this.children.push(node); } }
@@ -166,6 +167,25 @@ function checkRuntime(name, source, pages) {
       for (const node of existing) assert.ok(inside.contains(node), `${page}: preserve Console control ${node.id}`);
     }
   });
+  test(`${name}: ordinary list leaves avoid subtree scans and workspace queries`, () => {
+    const h = policyHarness(source, pages.get("index.html"));
+    h.context.startDesktopConsoleControlPolicy();
+    const observer = h.observers[0], query = h.document.querySelector.bind(h.document);
+    let lookups = 0, scans = 0;
+    h.document.querySelector = selector => { lookups++; return query(selector); };
+    const leaves = Array.from({length: 1000}, () => {
+      const item = new Element("option");
+      item.querySelectorAll = () => { scans++; return []; };
+      return item;
+    });
+    observer.deliver([{type: "childList", addedNodes: leaves}]);
+    assert.equal(lookups, 0); assert.equal(scans, 0);
+    const group = new Element(), child = new Element();
+    h.document.body.append(group); group.append(child);
+    const invalid = h.add("consoleUpdateTop", child);
+    observer.deliver([{type: "childList", addedNodes: [group, child]}, {type: "attributes", target: invalid}]);
+    assert.equal(lookups, 1); assert.equal(invalid.parentElement, null);
+  });
   test(`${name}: later DOM mutations and page restoration cannot resurrect header controls`, () => {
     const h = policyHarness(source, pages.get("index.html")); h.context.startDesktopConsoleControlPolicy();
     const observer = h.observers[0], inside = h.document.querySelector('[data-module-panel="workspace"]');
@@ -262,6 +282,36 @@ for (const [label, root] of roots) {
   });
   test(`${label}: removed header styles stay absent`, () => {
     assert.doesNotMatch(readFileSync(join(root, "styles.css"), "utf8"), /\.console-update-top\b/);
+  });
+  test(`${label}: Plan, release and library controls stay single and reachable`, () => {
+    const main = parseDocument(pages.get("index.html"));
+    const menu = main.querySelector(".work-view-more");
+    assert.ok(menu && !("open" in menu.attributes));
+    for (const button of main.querySelectorAll("[data-work-view]")) {
+      const id = button.attributes["aria-controls"];
+      assert.equal(main.querySelectorAll("#" + id).length, 1, id);
+      assert.equal(main.getElementById(id).hidden, button.attributes["aria-pressed"] !== "true", id);
+    }
+    assert.ok(menu.querySelector('[data-work-view="agents"]'));
+    assert.ok(menu.querySelector('[href="./subscription.html"]'));
+    for (const id of ["openRandomRealmProject", "openRandomRealmPromo", "openSteamPublishFolder",
+      "syncRandomRealmMusicOrder", "openSteamworkDashboard", "openSteamworkPublishTool", "openSteamworkArtAsset"]) {
+      assert.equal(main.querySelectorAll("#" + id).length, 1, id);
+      assert.equal(main.getElementById(id).closest("details"), null, id);
+    }
+    const builds = main.querySelector(".randomrealm-build-tools");
+    assert.deepEqual(builds.querySelectorAll("[data-build-folder]").map(item => item.attributes["data-build-folder"]),
+      ["gameContentFolder", "webBuildFolder", "androidBuildFolder"]);
+    assert.ok(builds.querySelector("#openSteamworks"));
+    assert.ok(!("open" in builds.attributes));
+    const tips = main.querySelector(".steamwork-tips");
+    assert.ok(!("open" in tips.attributes));
+    assert.ok(tips.querySelector("#openSteamworkBuildsTip"));
+    assert.equal(main.getElementById("openSteamworkPublishToolTip"), null);
+    for (const page of [main, parseDocument(pages.get("music.html"))]) {
+      for (const id of ["musicAddMenu", "musicAddLibraryForm", "musicAddCookieButton", "musicLibraryStatus"])
+        assert.equal(page.querySelectorAll("#" + id).length, 1, id);
+    }
   });
   checkRuntime(label, readFileSync(join(root, "app.js"), "utf8"), pages);
 }

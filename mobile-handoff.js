@@ -68,7 +68,7 @@
     let url; try { url = new URL(address); } catch { fail("先扫码记住电脑 Console 的地址，再带到电脑。"); }
     const parts = url.hostname.split(".").map(Number), privateAddress = parts.length === 4 && parts.every(value => Number.isInteger(value) && value >= 0 && value <= 255) && (parts[0] === 10 || parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31 || parts[0] === 192 && parts[1] === 168), named = /^codex-[a-z0-9]{8,64}\.local$/.test(url.hostname);
     if (url.protocol !== "http:" || !(privateAddress || named) || url.username || url.password || url.hash || !["/", "/mobile.html"].includes(url.pathname) || url.search && url.search !== "?tab=transfer") fail("请使用已保存的电脑 Console 同 Wi-Fi 地址。");
-    return new URL("/mobile.html?tab=work&workView=dialogue", url.origin);
+    return new URL("/mobile.html?tab=work&workView=plan", url.origin);
   }
   function createSender(options) {
     let busy = false;
