@@ -1,1 +1,3 @@
 public-music/*.mp3 binary
+model-review/demos/*.glb binary
+model-review/three-bundle.js -text -diff linguist-vendored

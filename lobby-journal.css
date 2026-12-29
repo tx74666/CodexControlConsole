@@ -98,7 +98,7 @@
   border-radius: 8px;
 }
 #lobbyJournal .lj-tools button { padding: 0 9px; min-width: 32px; min-height: 32px; }
-#lobbyJournal :is(.lj-delete, .lj-error) { color: var(--status-danger); }
+#lobbyJournal .lj-error { color: var(--status-danger); }
 #lobbyJournal :is(.lj-title, .lj-body) {
   border: none;
   width: 100%;

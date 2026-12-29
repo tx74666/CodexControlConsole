@@ -63,6 +63,7 @@ from dev_room import DevRoomService, DevRoomConflict, MAX_REQUEST_BYTES as MAX_D
 from dev_room_sync import DevRoomSyncService, DevRoomSyncConflict
 from dev_room_http import dev_room_get, dev_room_post
 from lobby_journal import journal as lobby_journal, JournalConflict
+import model_review
 from developer_space import DeveloperSpace
 from resource_library import ResourceLibraryService, ResourceLibraryError, ResourceLibraryConflict
 from resource_preview import ResourcePreviewError
@@ -559,6 +560,9 @@ def find_codex_work_cli():
 
 
 WORKFLOW_DATA_DIR = USER_DATA_DIR / "workflow-private"
+MODEL_REVIEW = model_review.ModelReview(WORKFLOW_DATA_DIR / "model-review")
+PHONE_COMPANION.model_review = MODEL_REVIEW
+MODEL_REVIEW_URL = "/api/randomrealm/model-review"
 WORKFLOW_MODELS = WorkflowModels(WORKFLOW_DATA_DIR)
 WORKFLOW_SERVICE = WorkflowService(
     WORKFLOW_DATA_DIR, models=WORKFLOW_MODELS,
@@ -691,6 +695,7 @@ BLENDER_PROJECT_FILES = [
     for item in os.environ.get("CODEX_CONTROL_BLENDER_PROJECTS", "").split(";")
     if item.strip()
 ]
+# Keep existing local project bindings readable after retiring the Coop endpoints.
 BLENDER_GITHUB_SHARE = BlenderGithubShareService(
     BLENDER_GITHUB_SHARE_CONFIG_FILE,
     project_roots=BLENDER_PROJECT_ROOTS,
@@ -1775,6 +1780,48 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             return False
         return True
 
+    def handle_model_review(self, parsed):
+        if not self.require_local_request() or not self.require_trusted_post_context():
+            return
+        if (self.headers.get("X-Model-Review") != "1" or
+                self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
+            self.send_json({"error": "local_only"}, status=403)
+            return
+        path = parsed.path[len(MODEL_REVIEW_URL):]
+        try:
+            if parsed.query:
+                raise model_review.ReviewError("invalid_fields")
+            if self.command == "GET":
+                if not path:
+                    return self.send_json(MODEL_REVIEW.catalog())
+                if path == "/counts":
+                    return self.send_json(MODEL_REVIEW.counts())
+                if path.startswith("/file/"):
+                    return self.send_file_response(MODEL_REVIEW.file(path[6:]), "application/octet-stream")
+                match = re.fullmatch(r"/voice/([0-9a-f]{64})/([0-9a-f]{64})", path)
+                if match:
+                    return self.send_file_response(*MODEL_REVIEW.voice(*match.groups()))
+            elif self.command == "POST":
+                if path == "/import":
+                    fields, uploads = self.read_multipart_form(model_review.MAX_BYTES + MAX_REFERENCE_VIEW_REQUEST_BYTES)
+                    if len(uploads) == 1:
+                        uploads[0]["data"] = uploaded_data_bytes(uploads[0]["data"], model_review.MAX_BYTES)
+                    return self.send_json(MODEL_REVIEW.add(fields, uploads))
+                if path == "/voice":
+                    return self.send_json(MODEL_REVIEW.add_voice(self.read_json_body(max_bytes=12 * 1024 * 1024)))
+                if path in ("/review", "/receipt"):
+                    return self.send_json(MODEL_REVIEW.review(
+                        self.read_json_body(max_bytes=40 * 1024), receipt=path == "/receipt"))
+            self.send_json({"error": "not_found"}, status=404)
+        except model_review.ReviewError as error:
+            self.send_json({"error": str(error)}, status=error.status)
+        except RequestBodyError as error:
+            self.send_json({"error": "too_large" if error.status == 413 else "invalid_request"}, status=error.status)
+        except (ValueError, RecursionError):
+            self.send_json({"error": "invalid_request"}, status=400)
+        except (OSError, sqlite3.Error):
+            self.send_json({"error": "library_unavailable"}, status=503)
+
     def handle_journal(self, action, query):
         if not self.require_local_request() or not self.require_trusted_post_context():
             return
@@ -1799,6 +1846,17 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         if self._private_phone_path():
             self.send_error(404)
+            return
+        if parsed.path == "/api/console/team":
+            if not self.require_local_request() or not self.require_trusted_post_context():
+                return
+            if (parsed.query or self.headers.get("X-Console-Team") != "1"
+                    or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+                    or APP_INSTALL_MODE == "store"):
+                self.send_json({"error": "unavailable"}, status=403)
+                return
+            from console_team import snapshot
+            self.send_json(snapshot())
             return
         if (parsed.path == "/api/console/repository-publish"
                 or parsed.path.startswith("/api/console/repository-publish/")):
@@ -1841,6 +1899,8 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             except (OSError, RuntimeError):
                 self.send_json({"error": "暂时无法读取仓库操作，请核对原请求。"}, status=503)
             return
+        if parsed.path == MODEL_REVIEW_URL or parsed.path.startswith(MODEL_REVIEW_URL + "/"):
+            return self.handle_model_review(parsed)
         if parsed.path == "/api/randomrealm/journal":
             return self.handle_journal("load", parsed.query)
         if parsed.path == "/api/randomrealm/music-order-sync":
@@ -2074,13 +2134,7 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             })
             return
         if parsed.path == "/api/music":
-            self.send_json({
-                "tracks": list_music(),
-                "directory": str(MUSIC_DIR),
-                "libraries": list_music_libraries(),
-                "cookies": youtube_cookie_state(),
-                "state": read_music_state(),
-            })
+            self.send_json(desktop_music_catalog())
             return
         if parsed.path == "/api/music/libraries":
             self.send_json({
@@ -2175,13 +2229,8 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             except ValueError as error:
                 self.send_json({"error": str(error)}, status=400)
             return
-        if parsed.path == "/api/randomrealm/blender/github-share/status":
-            query = urllib.parse.parse_qs(parsed.query)
-            refresh_remote = query.get("refresh", ["0"])[0].strip().lower() in {"1", "true", "yes"}
-            self.send_json(BLENDER_GITHUB_SHARE.status(
-                query.get("project", [""])[0],
-                refresh_remote=refresh_remote,
-            ))
+        if parsed.path.startswith("/api/randomrealm/blender/github-share/"):
+            self.send_json({"error": "GitHub Coop has been retired."}, status=410)
             return
         if parsed.path == "/api/randomrealm/blender/live-selection":
             query = urllib.parse.parse_qs(parsed.query)
@@ -2429,6 +2478,8 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             except (OSError, RuntimeError):
                 self.send_json({"error": "请求回执暂时不明确，请读取同一次请求，勿重复提交。"}, status=503)
             return
+        if parsed.path.startswith(MODEL_REVIEW_URL + "/"):
+            return self.handle_model_review(parsed)
         if parsed.path in ("/api/randomrealm/journal/save", "/api/randomrealm/journal/publish"):
             return self.handle_journal(parsed.path.rsplit("/", 1)[1], parsed.query)
         if parsed.path == "/api/randomrealm/music-order-sync":
@@ -2887,35 +2938,8 @@ class ConsoleHandler(SimpleHTTPRequestHandler):
             if parsed.path == "/api/randomrealm/blender/objects":
                 self.send_json(load_blender_project_objects(payload.get("project", "")))
                 return
-            if parsed.path == "/api/randomrealm/blender/github-share/config":
-                self.send_json(BLENDER_GITHUB_SHARE.save(payload))
-                return
-            if parsed.path == "/api/randomrealm/blender/github-share/rename":
-                self.send_json(BLENDER_GITHUB_SHARE.rename(payload))
-                return
-            if parsed.path == "/api/randomrealm/blender/github-share/add":
-                self.send_json(BLENDER_GITHUB_SHARE.add_project(payload))
-                return
-            if parsed.path == "/api/randomrealm/blender/github-share/order":
-                self.send_json(BLENDER_GITHUB_SHARE.reorder_projects(payload))
-                return
-            if parsed.path == "/api/randomrealm/blender/github-share/init":
-                self.send_json(BLENDER_GITHUB_SHARE.initialize(payload))
-                return
-            if parsed.path == "/api/randomrealm/blender/github-share/commit":
-                self.send_json(BLENDER_GITHUB_SHARE.commit(payload))
-                return
-            if parsed.path == "/api/randomrealm/blender/github-share/push":
-                self.send_json(BLENDER_GITHUB_SHARE.push(payload))
-                return
-            if parsed.path == "/api/randomrealm/blender/github-share/open":
-                self.send_json(BLENDER_GITHUB_SHARE.open_repository(payload))
-                return
-            if parsed.path == "/api/randomrealm/blender/github-share/desktop":
-                self.send_json(BLENDER_GITHUB_SHARE.open_desktop(payload))
-                return
-            if parsed.path == "/api/randomrealm/blender/github-share/folder":
-                self.send_json(BLENDER_GITHUB_SHARE.open_folder(payload))
+            if parsed.path.startswith("/api/randomrealm/blender/github-share/"):
+                self.send_json({"error": "GitHub Coop has been retired."}, status=410)
                 return
             if parsed.path == "/api/randomrealm/blender/native-drag":
                 self.send_json(start_native_file_drag(payload.get("path", "")))
@@ -10352,28 +10376,28 @@ def sync_builtin_media(kind, music_source=None, wallpaper_source=None, music_tar
     return result
 
 
+def iter_local_music_files():
+    ensure_music_dir()
+    for root, dirs, files in MUSIC_DIR.walk():
+        if root == MUSIC_DIR:
+            # Library records enumerate their own files separately.
+            dirs[:] = [name for name in dirs if root / name != MUSIC_LIBRARY_DIR]
+        for name in files:
+            path = root / name
+            if path.suffix.lower() in MUSIC_EXTENSIONS and path.is_file() and not is_path_inside(path, MUSIC_LIBRARY_DIR):
+                yield path
+
+
 def local_music_name_keys():
-    ensure_music_dir()
-    keys = set()
-    for path in MUSIC_DIR.rglob("*"):
-        if not path.is_file() or path.suffix.lower() not in MUSIC_EXTENSIONS:
-            continue
-        if is_path_inside(path.resolve(), MUSIC_LIBRARY_DIR):
-            continue
-        key = music_path_name_key(path)
-        if key:
-            keys.add(key)
-    return keys
+    return {key for path in iter_local_music_files() if (key := music_path_name_key(path))}
 
 
-def list_music():
-    ensure_music_dir()
+def list_music(*, local_keys=None):
     items = []
-    for path in MUSIC_DIR.rglob("*"):
-        if not path.is_file() or path.suffix.lower() not in MUSIC_EXTENSIONS:
-            continue
-        if is_path_inside(path.resolve(), MUSIC_LIBRARY_DIR):
-            continue
+    for path in iter_local_music_files():
+        # A track with unreadable metadata still suppresses its library duplicate.
+        if local_keys is not None and (key := music_path_name_key(path)):
+            local_keys.add(key)
         try:
             item = music_track_from_path(path)
         except OSError:
@@ -10381,6 +10405,18 @@ def list_music():
         items.append(item)
     items.sort(key=lambda item: item["modified"], reverse=True)
     return items
+
+
+def desktop_music_catalog():
+    local_keys = set()
+    tracks = list_music(local_keys=local_keys)
+    return {
+        "tracks": tracks,
+        "directory": str(MUSIC_DIR),
+        "libraries": list_music_libraries(local_keys=local_keys),
+        "cookies": youtube_cookie_state(),
+        "state": read_music_state(tracks=tracks),
+    }
 
 
 def phone_music_catalog():
@@ -10601,9 +10637,10 @@ def normalize_music_state(raw):
     return state
 
 
-def localize_release_music_state(raw):
+def localize_release_music_state(raw, *, tracks=None):
     state = normalize_music_state(raw)
-    tracks = list_music()
+    if tracks is None:
+        tracks = list_music()
     path_by_name = {
         music_name_key(item.get("name")): item.get("path")
         for item in tracks
@@ -10655,18 +10692,22 @@ def store_music_state(state, previous=None):
         atomic_write_json(MUSIC_STATE_FILE, state)
 
 
-def read_music_state():
+def read_music_state(*, tracks=None):
     with MUSIC_STATE_LOCK:
         try:
             raw = json.loads(MUSIC_STATE_FILE.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             raw = None
+        state = normalize_music_state(raw)
+        if state.get("layoutVersion"):
+            return state  # Only unversioned layouts need the release migration.
         release_music = read_release_defaults().get("music")
-        release_state = localize_release_music_state(release_music if isinstance(release_music, dict) else {})
+        release_music = release_music if isinstance(release_music, dict) else {}
+        release_state = (localize_release_music_state(release_music) if tracks is None
+                         else localize_release_music_state(release_music, tracks=tracks))
         if not isinstance(raw, dict):
             return release_state
 
-        state = normalize_music_state(raw)
         release_layout_version = sanitize_layout_version(release_state.get("layoutVersion"))
         if music_state_matches_broken_release_layout(state, release_state):
             migrated = dict(release_state)
@@ -11333,10 +11374,9 @@ def public_music_library_record(record, *, local_keys_reader=None):
     return public
 
 
-def list_music_libraries():
+def list_music_libraries(*, local_keys=None):
     with MUSIC_LIBRARY_LOCK:
         records = read_music_library_records()
-    local_keys = None
 
     def read_catalog_local_keys():
         # Share one live scan within this response; the next request scans again.

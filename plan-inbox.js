@@ -24,9 +24,7 @@
     imageFailed: ["复制失败，请打开原图后复制。", "Could not copy. Open the original image to copy it."],
     archived: ["已归档", "Archived"], back: ["返回已保存", "Back to saved"],
     emptyArchive: ["暂无已归档的想法", "No archived ideas."],
-    delete: ["删除想法", "Delete idea"], removeIdea: ["删除", "Delete"],
-    confirm: ["从计划中删除这条想法？", "Delete this idea from Plan?"],
-    keepRecord: ["这条想法会在所有已连接的设备上归档。可从「已归档」恢复，任务记录和附件会保留。", "This idea will be archived on all connected devices. You can restore it from Archived. Task history and attachments will be kept."],
+    delete: ["删除想法", "Delete idea"],
     deleted: ["已移到「已归档」", "Moved to Archived"], restore: ["恢复想法", "Restore idea"],
     restored: ["已恢复到已保存列表", "Restored to saved ideas"],
     edit: ["编辑想法", "Edit idea"], ideaTitle: ["标题", "Title"], body: ["正文", "Text"],
@@ -39,7 +37,13 @@
     open: ["在任务中打开", "Open in Tasks"], retry: ["重新加载", "Reload"],
     loading: ["正在读取…", "Loading…"], unavailable: ["暂时无法读取已保存的想法。", "Could not load saved ideas."],
     blocked: ["任务区正忙，请稍后再试。", "Tasks is busy. Try again shortly."],
-    failed: ["未能确认保存，内容已保留。可以重试。", "Could not confirm the save. Your draft is intact. Try again."],
+    retrySave: ["重试保存", "Retry save"],
+    failed: ["没有收到保存回执。草稿已保留，可重试。", "No save receipt. Your draft is intact. You can retry."],
+    denied: ["电脑拒绝了请求。请检查手机连接地址，草稿已保留。", "Check the phone connection address. The computer declined the request. Draft retained."],
+    uploadBusy: ["电脑正忙，请稍后重试。草稿已保留。", "Computer busy. Your draft is intact. Try again shortly."],
+    network: ["连接中断。草稿已保留，重新连上电脑后可重试。", "Connection interrupted. Your draft is intact. Retry when reconnected."],
+    timeout: ["等待保存回执超时。草稿已保留，可重试。", "Timed out waiting for a save receipt. Your draft is intact. You can retry."],
+    rejected: ["电脑未接受这次保存。草稿已保留，请检查文字和图片。", "Save declined. Check the text and images. Your draft is intact."],
     invalid: ["请使用有效的 PNG、JPEG、WebP 或 GIF 图片。", "Use valid PNG, JPEG, WebP or GIF images."],
     tooLong: ["文字最多 20,000 个字符，请分开保存。", "Save up to 20,000 characters at a time."],
     drop: ["松开即可添加", "Drop to add"], view: ["查看原图", "View original"]
@@ -80,6 +84,17 @@
     return el;
   }
   const newRequestId = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+  // Pasted images and converted photos can have a missing or stale suffix.
+  // Preserve the original bytes. The server still checks the actual format.
+  const imageSuffix = new Map([["image/jpeg", "jpg"], ["image/png", "png"], ["image/gif", "gif"], ["image/webp", "webp"]]);
+  function uploadName(file) {
+    const suffix = imageSuffix.get(file.type);
+    const name = file.name.split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g, "").trim();
+    const ext = name.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();
+    if (Array.from(name).length <= 160 && (ext === suffix || (suffix === "jpg" && ext === "jpeg")) && !name.startsWith(".")) return name;
+    const stem = name.replace(/\.[a-z0-9]+$/i, "").trim() || "image";
+    return Array.from(stem).slice(0, 155).join("") + "." + suffix;
+  }
   // Only remove separated hesitation sounds at the start of a dictated idea.
   function cleanLead(text) {
     const trimmed = text.trim();
@@ -92,7 +107,8 @@
     let epoch = 0;
     async function request(path, options) {
       const current = epoch;
-      const response = await fetch(api + path, {...options, mode: "same-origin", cache: "no-store", redirect: "error",
+      const response = await fetch(api + path, {...options, mode: "same-origin", credentials: "same-origin",
+        referrerPolicy: "same-origin", cache: "no-store", redirect: "error",
         headers: {...options?.headers, ...(phone ? {"X-Codex-Phone":"1"} : {})}});
       if (phone && response.status === 401 && current === epoch) onAuth?.();
       if (current !== epoch) throw Error("expired");
@@ -138,12 +154,12 @@
       search.before(toggle);
       dialog.id = "planConfirm";
       dialog.setAttribute("aria-labelledby", "planQuestion");
-      dialog.innerHTML = '<h3 id="planQuestion"></h3><p id="planSubject"></p><p id="planDetails" data-msg="keepRecord"></p>' +
+      dialog.innerHTML = '<h3 id="planQuestion" data-msg="edit"></h3>' +
         '<div id="planEditor"><label><span data-msg="ideaTitle"></span><input id="planEditTitle"></label>' +
         '<label><span data-msg="body"></span><textarea id="planEditBody" rows="7"></textarea></label></div>' +
         '<div id="planChangeError" role="alert"></div><div class="plan-actions">' +
         '<button type="button" class="ghost-button" id="planCancel" data-msg="cancel"></button>' +
-        '<button type="button" class="ghost-button" id="planAccept"></button></div>';
+        '<button type="button" class="ghost-button" id="planAccept" data-msg="apply"></button></div>';
       root.append(dialog);
       $("Cancel").onclick = () => dialog.close();
       dialog.oncancel = event => { if (changing) event.preventDefault(); };
@@ -152,7 +168,8 @@
         if (event.dataTransfer.types.includes("Files")) event.preventDefault();
       };
     }
-    let active = false, saving = false, reading = false, loading = false, loadError = false, generation = 0, nonce = "";
+    let active = false, saving = false, reading = false, loading = false, loadError = false, generation = 0;
+    let pending = null, captureController = null;
     let timer, errorKey = "", items = [], files = [], shown = 20;
     const voice = window.consoleChatVoice({
       root, chinese: zh, render: update, errorText: key => key === "key" ? t(key) : "",
@@ -197,7 +214,6 @@
     }
     const draft = () => Boolean(files.length || field.value.trim());
     if (phone) {
-      compose.append(node("small", "可用键盘听写，或录音后用 API 转写（按量计费）。"));
       if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !window.AudioContext) {
         const clip = Object.assign(node("input"), {type: "file", accept: "audio/*", hidden: true});
         clip.setAttribute("capture", "user");
@@ -220,7 +236,7 @@
     function update() {
       voice.render(saving || reading, files.length, "plan");
       save.disabled = locked() || !draft();
-      save.textContent = t(saving ? "saving" : reading ? "reading" : "save");
+      save.textContent = t(saving ? "saving" : reading ? "reading" : pending ? "retrySave" : "save");
       save.title = t("local") + " · Ctrl+Enter";
       field.readOnly = locked();
       if (!phone) {
@@ -231,7 +247,11 @@
       $("Previews").inert = imagesLocked();
       $("Error").textContent = errorKey ? t(errorKey) : "";
     }
-    function changed() { nonce = ""; errorKey = ""; update(); }
+    function changed() {
+      if (pending && (field.value !== pending.text || files.length !== pending.urls.length ||
+          files.some((item, i) => item.url !== pending.urls[i]))) pending = null;
+      errorKey = ""; update();
+    }
     function error(key) { errorKey = key; update(); }
     function notify(key) {
       clearTimeout(timer);
@@ -255,7 +275,7 @@
     }
     function add(incoming, text = "") {
       if (imagesLocked() || (text && locked())) return;
-      if (incoming.some(file => !file.size || !/^image\/(png|jpeg|gif|webp)$/.test(file.type))) return error("invalid");
+      if (incoming.some(file => !file.size || !imageSuffix.has(file.type))) return error("invalid");
       const total = [...files.map(entry => entry.file), ...incoming];
       if (total.length > 4 || total.some(file => file.size > 8 * 1048576) ||
           total.reduce((sum, file) => sum + file.size, 0) > 24 * 1048576 - 84000) return error("limit");
@@ -322,28 +342,38 @@
     save.onclick = async () => {
       if (locked() || !draft()) return;
       if (Array.from(field.value).length > 20000) return error("tooLong");
-      nonce ||= newRequestId();
+      pending ||= {id: newRequestId(), text: field.value, urls: files.map(item => item.url)};
       const current = epoch;
-      const form = new FormData();
-      form.set("requestId", nonce); form.set("text", field.value);
-      for (const {file} of files) form.append("files", file);
+      const controller = captureController = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 90000);
       saving = true; errorKey = ""; update();
       try {
-        const response = await request("plan/capture", {method: "POST", body: form});
-        if (!response.ok) return error(response.status === 413 ? "limit" : response.status === 415 ? "invalid" : "failed");
+        const form = new FormData();
+        form.set("requestId", pending.id); form.set("text", pending.text);
+        for (const {file} of files) form.append("files", file, uploadName(file));
+        const response = await request("plan/capture", {method: "POST", body: form, signal: controller.signal});
+        if (!response.ok) {
+          const code = {400: "rejected", 403: "denied", 408: "timeout", 413: "limit", 415: "invalid",
+            429: "uploadBusy", 503: "uploadBusy", 504: "timeout"}[response.status];
+          return error(code || "failed");
+        }
         const {idea, requestId} = await response.json();
         if (current !== epoch) return;
-        if (requestId !== nonce || !idea?.id || !idea.workflowRecordId || idea.attachmentIds?.length !== files.length) return error("failed");
+        if (requestId !== pending?.id || !idea?.id || !idea.workflowRecordId || idea.attachmentIds?.length !== files.length) return error("failed");
         generation++; loading = false;
         if (archived) { archived = false; items = []; }
         items = [idea, ...items.filter(item => item.id !== idea.id)];
         files.forEach(item => URL.revokeObjectURL(item.url));
-        files = []; nonce = ""; field.value = search.value = ""; shown = 20;
+        files = []; pending = null; field.value = search.value = ""; shown = 20;
         previews(); render(); notify("saved");
         if (active && !phone) field.focus();
         void refresh();
-      } catch { if (current === epoch) error("failed"); }
-      finally { saving = false; update(); }
+      } catch (e) {
+        if (current === epoch) error(controller.signal.aborted ? "timeout" : e instanceof TypeError ? "network" : "failed");
+      } finally {
+        clearTimeout(timeout);
+        if (captureController === controller) { captureController = null; saving = false; update(); }
+      }
     };
     async function originalPng(id) {
       const response = await request("attachment?id=" + encodeURIComponent(id));
@@ -374,20 +404,14 @@
         notify(text ? "select" : "imageFailed");
       }
     }
-    function ask(idea, edit) {
+    function editIdea(idea) {
       if (changing || dialog.open) return;
-      $("Question").textContent = t(edit ? "edit" : "confirm");
-      $("Subject").textContent = idea.title;
-      $("Subject").hidden = $("Details").hidden = edit;
-      $("Editor").hidden = !edit;
       $("EditTitle").value = idea.title;
       $("EditBody").value = idea.body;
       $("ChangeError").textContent = "";
-      $("Accept").textContent = t(edit ? "apply" : "removeIdea");
-      $("Accept").classList.toggle("plan-danger", !edit);
-      $("Accept").onclick = () => changeIdea(idea, edit);
+      $("Accept").onclick = () => changeIdea(idea, true);
       dialog.showModal();
-      $(edit ? "EditBody" : "Cancel").focus();
+      $("EditBody").focus();
     }
     async function changeIdea(idea, edit) {
       if (changing) return;
@@ -420,7 +444,6 @@
           method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(changes)
         });
         if (response.status === 409) {
-          if (!edit) dialog.close();
           problem("conflict");
           return void refresh();
         }
@@ -429,7 +452,7 @@
         if (result?.id !== idea.id || result.revision !== idea.revision + 1 ||
             (edit ? result.title !== changes.title || result.body !== changes.body : result.archived !== changes.archived))
           throw Error("receipt");
-        dialog.close();
+        if (edit) dialog.close();
         items = items.filter(item => item.id !== idea.id);
         if (result.archived === archived) items.unshift(result);
         render();
@@ -472,11 +495,10 @@
         const image = idea.attachmentIds.length > 1 ? "copyFirst" : "copyImage";
         add("image", () => copyIdea(idea, entry, null, image), image);
       }
-      if (!idea.archived) add("edit", () => ask(idea, true));
+      if (!idea.archived) add("edit", () => editIdea(idea));
       add(entry.open ? "collapse" : "expand", () => { entry.open = !entry.open; });
       add("open", open);
-      if (idea.archived) add("restore", () => changeIdea(idea, false));
-      else add("delete", () => ask(idea, false));
+      add(idea.archived ? "restore" : "delete", () => changeIdea(idea, false));
       menu.replaceChildren(...commands);
       menu.setAttribute("aria-label", idea.title);
       const bounds = summary.getBoundingClientRect();
@@ -548,8 +570,7 @@
         if (idea.archived) {
           tools.append(iconButton("restore", "restore", () => changeIdea(idea, false)));
         } else {
-          tools.append(iconButton("delete", "delete", () => ask(idea, false)));
-          const edit = button("edit", () => ask(idea, true));
+          const edit = button("edit", () => editIdea(idea));
           edit.classList.add("plan-edit");
           actions.append(edit);
         }
@@ -619,7 +640,7 @@
       }
       compose.dataset.drop = t("drop");
       field.title = t("textFile");
-      attach.title = t("limit");
+      attach.title = t("images") + " · " + t("limit");
       attach.setAttribute("aria-label", t("images"));
       $("Latest").title = t("keep");
       previews(); update(); render();
@@ -632,6 +653,7 @@
       refresh,
       clear() {
         epoch++; generation++; active = loading = loadError = false;
+        captureController?.abort(); captureController = pending = null; saving = false;
         archived = false;
         if (dialog.open) dialog.close();
         voice.clear();

@@ -54,6 +54,13 @@ async function run() {
   const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:"block"});
   await page.route("**/*",route=>new URL(route.request().url()).origin===url ? route.continue() : route.abort());
   const errors=[], sent=[];
+  const interrupt = process.env.CONSOLE_TEST_INTERRUPTED_DELIVERY === "1";
+  const loseReceipt = pattern => page.route(pattern, async route => {
+    assert.equal(new URL(route.request().url()).origin, url);
+    const reply = await route.fetch({maxRedirects:0, maxRetries:0});
+    assert.equal(reply.ok(), true);
+    await route.abort("connectionreset");
+  }, {times:1});
   page.setDefaultTimeout(8000);
   page.on("pageerror",e=>errors.push(e.message));
   page.on("request",r=>{if(r.url().endsWith("/assistant/chat-send")) sent.push(r.url());});
@@ -137,15 +144,35 @@ async function run() {
     await page.goto(url+"/mobile.html?workView=plan");
     await selected("plan");
     await page.locator("#planText").waitFor();
-    await page.locator("#planFiles").setInputFiles({name:"ref.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
+    const shots = Array.from({length:2},()=>({name:"image.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")}));
+    await page.locator("#planFiles").setInputFiles(shots);
+    await page.waitForFunction(()=>document.querySelectorAll("#planPreviews img").length===2);
     await page.locator('#phonePlanInbox input[accept="audio/*"]').setInputFiles({name:"memo.wav",mimeType:"audio/wav",buffer:Buffer.concat([Buffer.from("RIFF"),Buffer.alloc(300)])});
     await page.locator("#planVoiceError button").first().click();
     await page.waitForFunction(()=>document.querySelector("#planText").value==="语音计划");
+    if (interrupt) {
+      await page.evaluate(()=>window.dispatchEvent(new Event("offline")));
+      await page.locator("#offlineScreen").waitFor();
+      await page.evaluate(()=>window.dispatchEvent(new Event("online")));
+      await selected("plan");
+      assert.equal(await page.locator("#planText").inputValue(),"语音计划");
+      assert.equal(await page.locator("#planPreviews img").count(),2);
+      await loseReceipt("**/plan/capture");
+      await page.locator("#planSave").click();
+      await page.getByRole("button",{name:"重试保存"}).waitFor();
+      assert.equal(await page.locator("#planText").inputValue(),"语音计划");
+      assert.equal(await page.locator("#planPreviews img").count(),2);
+    }
     await page.locator("#planSave").click();
     await page.locator("#planToast").waitFor();
     await page.waitForFunction(()=>document.querySelector("#planList img")?.naturalWidth>0);
+    assert.equal(await page.locator("#planList details").count(),1);
     await capture("phone-plan");
     await page.locator("#planList details summary").first().click();
+    await page.waitForFunction(()=> {
+      const images = [...document.querySelectorAll("#planList details[open] .plan-gallery img")];
+      return images.length === 2 && images.every(img => img.naturalWidth > 0);
+    });
     assert.deepEqual(await page.locator("#planList details[open] .plan-actions button").allTextContents(),["复制文字"]);
     await page.locator("#phonePlanTools summary").click();
     await page.locator("#tasksPanel").waitFor();
@@ -157,6 +184,7 @@ async function run() {
     await go("api");
     assert.equal(await page.locator("#planToast").isVisible(),false,"Plan toast covered ChatGPT after switching tabs");
     await page.locator("#phoneApiPrompt").fill("问一个问题");
+    if (interrupt) await loseReceipt("**/assistant/chat-send");
     await page.locator("#phoneApiSend").click();
     await page.locator(".phone-api-answer").waitFor();
     assert.equal(await page.locator(".phone-api-answer").innerText(),"来自 API 的回复");
@@ -215,6 +243,7 @@ async function run() {
       assert.equal(await page.locator("body").getAttribute("data-work-view"),tab);
     }
     assert.equal(sent.length,1);
+    if (interrupt) console.log("PASS reconnect with Plan draft, lost Plan receipt + retry, lost ChatGPT receipt without duplicate send");
     assert.deepEqual(errors,[]);
     console.log("PASS paired 390/320px · default ChatGPT and Plan deep link · five tabs · keyboard layout · documents · retired links · Plan voice + image · one API send · drafts");
   } catch(e) { console.error(errors, await page.locator("body").innerText().then(s=>s.slice(0,400)));await capture("phone-error");throw e; }

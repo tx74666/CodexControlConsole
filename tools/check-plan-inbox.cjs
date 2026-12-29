@@ -70,6 +70,69 @@ async function checkPlanNavigation(page, url) {
   }
   console.log("PASS Plan menu focus, tab wraparound, Devices pairing dialog with simulated status, settings and back, return to Plan");
 }
+async function checkPhoneSave(browser, url) {
+  const page = await browser.newPage({viewport: {width: 375, height: 812}});
+  const attempts = [];
+  await page.route("**/*", async route => {
+    const req = route.request(), target = new URL(req.url());
+    if (target.origin !== url) return route.abort();
+    if (target.pathname === "/plan-test") return route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: '<html lang="zh-CN"><meta name="referrer" content="no-referrer"><body><div id="phonePlanInbox"></div>' +
+        '<script src="/console-ai-voice.js"></script><script src="/plan-inbox.js"></script></body></html>'
+    });
+    if (["/console-ai-voice.js", "/plan-inbox.js"].includes(target.pathname)) return route.continue();
+    if (target.pathname === "/api/phone/workflow/mobile/ideas") return route.fulfill({json:{ideas:[]}});
+    if (target.pathname !== "/api/phone/workflow/plan/capture") return route.abort();
+    const headers = await req.allHeaders();
+    attempts.push([headers.origin, headers["x-codex-phone"]]);
+    if (attempts.length === 1) return route.fulfill({status:403, json:{error:"denied"}});
+    if (attempts.length === 2) return route.fulfill({status:429, json:{error:"busy"}});
+    return route.abort();
+  });
+  try {
+    await page.goto(url + "/plan-test");
+    await page.evaluate(() => {
+      const original = window.fetch.bind(window);
+      window.payloads = [];
+      window.fetch = (path, options) => {
+        if (options.body instanceof FormData) window.payloads.push({
+          id:options.body.get("requestId"), text:options.body.get("text"),
+          names:options.body.getAll("files").map(file => file.name)
+        });
+        return original(path, options);
+      };
+      window.inbox = window.ConsolePlan.create(document.getElementById("phonePlanInbox"), null, {phone:true});
+      window.inbox.setActive(true, true);
+    });
+    const save = page.locator("#planSave"), field = page.locator("#planText");
+    await field.fill("手机想法");
+    await page.locator("#planFiles").setInputFiles(["clipboard", "Screenshot.HEIC"].map(
+      name => ({name, mimeType:"image/png", buffer:Buffer.from("test image")})));
+    for (const expected of ["拒绝","正忙","连接中断"]) {
+      await save.click();
+      await page.waitForFunction(message => document.getElementById("planError").textContent.includes(message), expected);
+      assert.equal(await save.textContent(), "重试保存");
+      assert.equal(await field.inputValue(), "手机想法");
+      assert.equal(await page.locator("#planPreviews img").count(), 2);
+      await field.dispatchEvent("input");
+    }
+    const payloads = await page.evaluate(() => window.payloads);
+    assert.equal(attempts.length, 3);
+    assert.ok(attempts.every(([origin, flag]) => origin === url && flag === "1"));
+    assert.ok(payloads[0].id);
+    assert.deepEqual(payloads[0].names, ["clipboard.png", "Screenshot.png"]);
+    assert.deepEqual(payloads, Array(3).fill(payloads[0]));
+    await field.fill("新内容");
+    await save.click();
+    await page.waitForFunction(() => !document.getElementById("planSave").disabled);
+    assert.notEqual(await page.evaluate(() => window.payloads.at(-1).id), payloads[0].id);
+    await page.evaluate(() => window.inbox.clear());
+    assert.equal(await field.inputValue(), "");
+    assert.equal(await page.locator("#planPreviews img").count(), 0);
+    console.log("PASS phone Plan origin, image suffixes, retained drafts, identical retry IDs and privacy reset");
+  } finally { await page.close(); }
+}
 async function run(browser, url) {
   const page = await browser.newPage({viewport: {width: 1210, height: 850}});
   const errors = [], requests = [], changes = [];
@@ -342,12 +405,11 @@ async function run(browser, url) {
     const textRow = rows.filter({hasText:"First line"});
     const imageRow = rows.filter({hasText:"sample-0.png"});
     for (const row of [textRow, imageRow]) {
-      for (const action of [".plan-copy", ".plan-delete"]) {
-        const icon = row.locator("summary " + action);
-        assert.ok(await icon.locator("svg").isVisible());
-        assert.ok(await icon.getAttribute("aria-label"));
-      }
-      await row.locator(".plan-copy").click();
+      const icon = row.locator("summary .plan-copy");
+      assert.ok(await icon.locator("svg").isVisible());
+      assert.ok(await icon.getAttribute("aria-label"));
+      assert.equal(await row.locator(".plan-delete").count(), 0);
+      await icon.click();
       assert.equal(await row.getAttribute("open"), null);
     }
     assert.equal(await page.evaluate(() => window.copiedText), "First line\n<script>never()</script>");
@@ -357,7 +419,13 @@ async function run(browser, url) {
     const menu = page.locator('#planMenu[role="menu"]');
     const command = action => menu.locator(`button[role="menuitem"][data-action="${action}"]`);
     const rightClick = (row, x = 420) => row.locator("summary").click({button:"right", position:{x, y:18}});
-    const nativeMenu = el => el.dispatchEvent(new MouseEvent("contextmenu", {bubbles:true, cancelable:true}));
+    async function checkSharedMenu(target) {
+      const allowedNative = await target.evaluate(el =>
+        el.dispatchEvent(new MouseEvent("contextmenu", {bubbles:true, cancelable:true})));
+      assert.equal(allowedNative, false);
+      assert.ok(await menu.isHidden());
+      await page.keyboard.press("Escape");
+    }
     const mixedRow = rows.filter({hasText:"three references"});
     await rightClick(textRow, 20);
     await command("edit").waitFor();
@@ -402,7 +470,7 @@ async function run(browser, url) {
     assert.ok(await menu.isHidden());
     await rightClick(mixedRow);
     await command("expand").click();
-    assert.ok(await mixedRow.locator(".plan-gallery img").first().evaluate(nativeMenu));
+    await checkSharedMenu(mixedRow.locator(".plan-gallery img").first());
     await rightClick(mixedRow);
     await command("collapse").click();
     await rightClick(textRow);
@@ -417,7 +485,7 @@ async function run(browser, url) {
     });
     await textRow.locator(".plan-copy").press("Enter");
     assert.equal(await page.evaluate(() => getSelection().toString()), "First line\n<script>never()</script>");
-    assert.ok(await textRow.locator("p").evaluate(nativeMenu));
+    await checkSharedMenu(textRow.locator("p"));
     await textRow.locator("summary").click();
     assert.equal(await textRow.getAttribute("open"), null);
 
@@ -429,14 +497,15 @@ async function run(browser, url) {
     await original.dispose();
     await receive("drop", "Unsaved draft", 1);
     const target = await rows.getAttribute("data-id");
-    await rows.locator(".plan-delete").click();
-    await dialog.waitFor();
+    await rightClick(rows);
+    await command("delete").waitFor();
     await capture("plan-delete");
-    await page.locator("#planCancel").click();
+    await page.keyboard.press("Escape");
     assert.equal(await rows.getAttribute("open"), null);
     assert.equal(changes.length, 0);
-    await rows.locator(".plan-delete").click();
-    await accept.click();
+    await rightClick(rows);
+    await command("delete").click();
+    assert.ok(await dialog.isHidden());
     await rows.waitFor({state:"detached"});
     assert.equal(changes.length, 1);
     assert.equal(changes[0].id, target);
@@ -462,23 +531,23 @@ async function run(browser, url) {
     const restored = rows.filter({hasText:"three references"});
     assert.equal(await restored.getAttribute("data-id"), target);
     assert.equal(await restored.locator(".plan-gallery img").count(), 3);
-    console.log("PASS collapsed copy, image clipboard, delete confirmation, draft and search preservation, persisted removal and recovery");
+    console.log("PASS collapsed copy, image clipboard, instant menu delete, draft and search preservation, persisted removal and recovery");
 
     // A busy task and a competing writer must both leave the saved item intact.
-    await restored.locator(".plan-delete").click();
+    await rightClick(restored);
     await page.route(url + "/api/workflow/incubator", route => route.fulfill({
       json:{refinements:[{ideaId:target, state:"active"}]}
     }), {times:1});
-    await accept.click();
-    await page.locator("#planChangeError").waitFor();
+    await command("delete").click();
+    await page.locator("#planToast").filter({hasText:/正在完善|being refined/}).waitFor();
+    assert.ok(await dialog.isHidden());
     assert.equal(changes.length, 2);
-    await page.locator("#planCancel").click();
-    await restored.locator(".plan-delete").click();
+    await rightClick(restored);
     await page.route(url + "/api/workflow/mobile/idea/archive", route =>
       route.fulfill({status:409, json:{code:"revision_conflict"}}), {times:1});
-    await accept.click();
-    await dialog.waitFor({state:"hidden"});
-    await page.locator("#planToast").waitFor();
+    await command("delete").click();
+    await page.locator("#planToast").filter({hasText:/已有更新|has changed/}).waitFor();
+    assert.ok(await dialog.isHidden());
     assert.equal(await restored.getAttribute("data-id"), target);
 
     const textId = await textRow.getAttribute("data-id");
@@ -499,8 +568,8 @@ async function run(browser, url) {
     assert.equal(await restored.getAttribute("data-id"), target);
     await rightClick(edited);
     await command("delete").click();
-    await accept.click();
     await edited.waitFor({state:"detached"});
+    assert.ok(await dialog.isHidden());
     await archive.click();
     await rightClick(edited);
     assert.ok(await command("delete").isHidden() && await command("edit").isHidden());
@@ -508,7 +577,7 @@ async function run(browser, url) {
     await edited.waitFor({state:"detached"});
     assert.deepEqual(changes.slice(3).map(c => [c.id, c.archived]), [[textId, true], [textId, false]]);
     assert.equal(requests.length, 7);
-    console.log("PASS Plan context menu retarget, clipboard, keyboard, native selection, expand, edit, delete and restore");
+    console.log("PASS Plan context menu retarget, clipboard, keyboard, shared menus, expand, edit, delete and restore");
     console.log("PASS active-task guard, revision conflict and in-place edit after reload");
     console.log("PASS blocked update keeps recording, idle update returns to Plan with mic and saved ideas");
     console.log("PASS synthetic microphone, missing API key, permission, cancel, minimize, language, audio-only request, mixed save, edit, retry, navigation, voice-only save");
@@ -521,5 +590,5 @@ async function run(browser, url) {
 (async () => {
   const url = await origin;
   const browser = await chromium.launch({channel:"msedge",headless:true});
-  try { await run(browser, url); } finally { await browser.close(); }
+  try { await checkPhoneSave(browser, url); await run(browser, url); } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode=1; }).finally(() => server.stdin.end());

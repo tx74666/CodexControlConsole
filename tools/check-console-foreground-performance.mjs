@@ -33,7 +33,7 @@ function workspace() {
     els: { desktopLayoutPlan: {}, builtinMediaMusicSync: {}, feedbackForm: {}, githubDownloadsMeta: {} },
     desktopLayoutState: null, desktopLayoutBusy: false, builtinMediaState: null, feedbackConfigLoaded: false,
     feedbackConfigBusy: false, feedbackInboxBusy: false, downloadMapLoaded: false, downloadMapBusy: false,
-    blenderGithubShareState: null, blenderGithubBusy: false, hasMaterialWorkspace: true, downloadIntakeEnabled: true,
+    hasMaterialWorkspace: true, downloadIntakeEnabled: true,
     loadingConsoleWorkspaceViews: new Map(), workspaceDesktopLayoutIdleCallback: 0, workspaceDesktopLayoutScheduleTimer: 0,
     githubDownloadsInfo: null, githubDownloadsLoaded: false, githubDownloadsLoading: null,
     window: { requestIdleCallback: idle.set, cancelIdleCallback: idle.clear, setTimeout: clock.set, clearTimeout: clock.clear },
@@ -44,13 +44,13 @@ function workspace() {
     syncLyricsAnimationLoop() {}, stopRandomRealmMusicOrderPoll() {}, stopMusicLibraryPoll() {},
     stopRandomRealmTextureApplyPolling() {}, clearRandomRealmTextureDragFileCache() {},
     syncRandomRealmLiveSelectionActivity() {}, stopFeedbackInboxPolling() {},
-    hasBlenderGithubShare: () => true, feedbackInboxPollingAllowed: () => false,
+    feedbackInboxPollingAllowed: () => false,
     text: key => key, renderGithubDownloads() { calls.push("github-render"); }
   };
   for (const [name, label, loaded] of [
     ["loadDesktopLayout", "layout", "desktopLayoutState"], ["loadBuiltinMedia", "media", "builtinMediaState"],
     ["loadFeedbackConfig", "feedback", "feedbackConfigLoaded"], ["loadDownloadMap", "map", "downloadMapLoaded"],
-    ["loadBlenderGithubShare", "share", "blenderGithubShareState"], ["loadMaterialCandidates", "materials"],
+    ["loadMaterialCandidates", "materials"],
     ["loadDocumentLibrary", "documents"], ["loadFeedbackInbox", "inbox"]
   ]) runtime[name] = async () => {
     calls.push(label);
@@ -140,25 +140,25 @@ await test("Opening local tools does not duplicate layout work already started i
   h.runtime.activeConsoleView = "management"; await h.api.loadActiveConsoleWorkspaceViewData({ toolsOnly: true });
   assert.equal(h.calls.filter(call => call === "layout").length, 1); gate.resolve(); await flush();
 });
-await test("Collapsed collaboration panels do not request Blender data until opened", async () => {
+await test("Collapsed tools skip Plugin Map and Feedback requests until opened", async () => {
   const h = workspace();
   h.runtime.activeConsoleView = "management";
-  const map = { hidden: true }, share = { hidden: true };
-  h.runtime.document.getElementById = id => id === "downloadMapBody" ? map : null;
-  h.runtime.els.blenderGithubBody = share;
+  const map = { hidden: true }, feedback = { hidden: true };
+  h.runtime.document.getElementById = id => id === "downloadMapBody" ? map : id === "feedbackPanelBody" ? feedback : null;
   await h.api.loadActiveConsoleWorkspaceViewData();
-  assert.deepEqual(h.calls, ["feedback", "github", "github-render"]);
+  assert.deepEqual(h.calls, ["github", "github-render"]);
   h.clear(); map.hidden = false;
   await h.api.loadActiveConsoleWorkspaceViewData();
   assert.deepEqual(h.calls, ["map"]);
-  h.clear(); share.hidden = false;
+  h.clear(); feedback.hidden = false;
   await h.api.loadActiveConsoleWorkspaceViewData();
-  assert.deepEqual(h.calls, ["share"]);
+  assert.deepEqual(h.calls, ["feedback"]);
+  h.clear(); await h.api.loadActiveConsoleWorkspaceViewData(); assert.deepEqual(h.calls, []);
 });
 await test("Management loads its controls once and shares pending GitHub discovery", async () => {
   const h = workspace(), gate = h.hold("github"); h.runtime.activeConsoleView = "management";
   const first = h.api.loadActiveConsoleWorkspaceViewData(), second = h.api.loadActiveConsoleWorkspaceViewData();
-  await flush(); assert.deepEqual(h.calls, ["feedback", "map", "share", "github"]);
+  await flush(); assert.deepEqual(h.calls, ["github"]);
   const direct = h.api.loadGithubDownloadsInfo(); await flush(); assert.equal(h.calls.filter(call => call === "github").length, 1);
   gate.resolve(); assert.equal(await first, true); assert.equal(await second, true); assert.equal(await direct, true);
   h.clear(); await h.api.loadActiveConsoleWorkspaceViewData(); assert.deepEqual(h.calls, []);

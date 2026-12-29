@@ -164,6 +164,14 @@ class DesktopWorkflowChecks(unittest.TestCase):
             time.sleep(0.01)
         self.fail("Window close callback did not run")
 
+    def test_retired_coop_returns_gone_without_opening_a_repository(self):
+        prefix = "/api/randomrealm/blender/github-share/"
+        with patch.object(self.desktop, "BLENDER_GITHUB_SHARE", None):
+            self.assertEqual(self.request(prefix + "status?refresh=1")[0], 410)
+            for action in ("config", "rename", "add", "order", "init", "commit", "push", "open", "desktop", "folder"):
+                with self.subTest(action=action):
+                    self.assertEqual(self.request(prefix + action, "POST", {})[0], 410)
+
     def test_desktop_config_projects_and_background_are_real_http(self):
         status, config, _ = self.request("/api/workflow/config")
         self.assertEqual(status, 200, config)

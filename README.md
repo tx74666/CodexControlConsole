@@ -2,7 +2,7 @@
 
 The phone opens on a conversation with an input, Send, Only save, a response tier selector, and Ideas. Save unfinished thoughts without a task form, open them in a separate detail page, and prepare an execution draft when ready. Clearing a discussion gives it a new identity while preserving saved ideas and attachments. Saving, editing, classifying, or archiving never sends a message or executes work.
 
-The paired phone page uses the existing computer database. The public home-screen app keeps drafts, ideas, and images in that phone's existing offline store; its local saves are labelled accordingly. Public phone content is not automatically transferred to the computer. Music, Transfer, documents, and the original work tools remain available from More.
+The paired phone page uses the existing computer database. The public home-screen app keeps drafts, ideas, and images in that phone's existing offline store; its local saves are labelled accordingly. Public phone content is not automatically transferred to the computer. Phone pairing and private offline exports are available under **Documents & Devices** on the desktop.
 
 Ordinary Chat uses the signed-in ChatGPT account rather than a model API key. The current release retains an explicit-send outbox and exact answer attribution, but the permanent event relay is not connected. The old scheduled dispatch heartbeat has been removed. The tiers 极速 / 高 / Pro preserve the selected request (initially 高); actual tier switching remains unverified and is displayed as such. Queued is not delivered, and uncertain delivery is never silently resent. Handing an execution draft to Codex opens the existing Work review with the exact draft, workspace, and scope; it does not send automatically.
 
@@ -132,7 +132,9 @@ No personal desktop layout or local media is included in the source repository o
 
 ## Device Documents / 電腦與工作環境資料庫
 
-The desktop/Start menu launcher opens **Common** with the current task board, even if the previous session used another module. Console tabs are ordered **Common → Document → Work → Transfer → Collaboration**; explicit Work/Document links and `--document-root` still select their intended view. Document provides a compact device overview and reading list. A small **Library** entry opens a separate dialog with **Reading highlights** for concise, curated human summaries and **AI records** for the full technical archive. The file browser and document body stay closed on startup; opening the library starts with highlights, and the original file tree loads only when requested. Closing the dialog returns to the uncluttered overview.
+The desktop Console has two tabs. Use **Plan** for ideas and checklists. Open **Documents & Devices** for reading, device details and **Connect phone**. Select **Tools & Updates** there for downloads, desktop layouts, built-in resources, Plugin Map, Blender Hub and Feedback. Expand only the tools you need. The language button shows the current language. On first use an English browser opens in English. Your saved language takes precedence.
+
+桌面 Console 保留两个分区。**计划**用于想法和清单。**资料与设备**提供阅读、设备概况和连接手机。进入 **工具与更新** 后，可按需展开下载与更新、桌面布局、内置资源、插件地图、Blender Hub 和反馈。语言按钮显示当前语言，点击可切换中英文。首次使用时英文浏览器默认显示英文，已有选择优先。
 
 The overview reads current Windows physical memory once when opened or refreshed; it does not start background monitoring. Saved hardware details and sample metrics retain their own collection time. Folder selection and sampling tools are inside the library dialog. Choose **Open folder** or paste a local folder path to browse UTF-8 Markdown, JSON and text. The selected folder persists in per-device settings; a missing folder prompts reselection without deleting its files. Document reads relative links inside the selected folder and never executes document content.
 
@@ -204,7 +206,7 @@ Deployment files are under `services/feedback-relay`. The public installer reads
 
 ### iPhone offline app
 
-The phone app is **offline first**. After its first HTTPS installation, plans, imported documents, reading states and saved songs live on the phone. The desktop top bar has no iPhone button. **Common → Built-in Resources → 手机离线资料 → 导出资料** downloads a private JSON package for importing from the phone's Files picker; it is not added to GitHub or the public app build. Offline device information is labelled with its export and sample times.
+The phone app is **offline first**. After its first HTTPS installation, plans, imported documents, reading states and saved songs live on the phone. The desktop top bar has no iPhone button. **Documents & Devices → Tools & Updates → Built-in Resources → Offline phone data → Export** downloads a private JSON package for importing from the phone's Files picker; it is not added to GitHub or the public app build. Offline device information is labelled with its export and sample times.
 
 Build the public app with `python tools/build-phone-static.py --output-dir dist-phone/site --zip`. Only phone application assets and the 16 existing public music tracks and their lyrics enter this package. **Download all** saves the entire catalog sequentially and resumes missing tracks after an interruption. Songs are not all downloaded on first opening. Private music can also be imported from Files. App updates preserve local data and saved music.
 
@@ -238,29 +240,19 @@ Safari 当前未普遍启用让 HTTPS 网页直接访问 HTTP 局域网电脑的
 
 先在 **想法与任务** 选准备好的任务稿，再到会话点 **使用这个会话**，正文保留，不必重打；关联只保存目标。点 **反复完善任务稿** 并确认有限轮数（默认三轮）后，才通过已登录 App 分析与改稿，同一完善会话持续复用，可暂停后续轮次。正文发生其它编辑、回复不完整或归属不明时停止自动改稿，保留原稿。完善结束回到待发布，正式派工仍需独立确认 **发布到目标聊天**。电脑须运行 Console，手机须保持已有配对；公开离线页只保存本机草稿。
 
-### 文字与图片互传（电脑与手机统一 1.0.28）
+### 连接手机与旧版互传
 
-电脑 **Transfer** 支持直接粘贴图片：复制图片后，在发送框按 **Ctrl+V**，或点击 **粘贴图片**。图片先加入待发送预览，保留已有文字和所选图片；确认后点击 **上传并发送**。剪贴板读取不可用时，按钮会提示在输入框使用 Ctrl+V。数量和大小限制沿用文件选择。
-
-每条互传记录可点击 **☆** 标星、再次点击 **★** 取消，也可单条删除。**清空记录** 默认清空所有未标星消息，包括较早记录；星标保留。另可明确选择 **全部清空**，确认后删除包括星标的全部消息及附件。手机与电脑共享同一份持久星标和历史。清理记录不会清空未发送草稿。
-
-连接电脑的手机音乐页同样显示 **全部 / 1st / 2nd / 3rd**，沿用金色、银色、薄荷色及电脑保存的组内排序。原离线 App 的曲库、下载与阅读资料继续保留。升级保留旧窗口，未发送的互传内容阻止新版客户端自动刷新；旧客户端由用户手动刷新进入新版。
-
-电脑打开 **互传 → 连接手机**，首次开启同 Wi-Fi 入口。手机 Console 打开 **互传 → 扫码连接电脑**，扫描电脑二维码，即可完成配对并记住手机；之后点击已保存电脑的 **打开互传**。扫码只在手机本地识别，也可选择二维码图片。手填地址与六位配对码收在备用入口。
+在电脑打开 **资料与设备 → 连接手机**。两台设备连接同一可信网络后，开启手机入口，用手机扫描二维码。也可以手动输入页面上的地址和一次性配对码。桌面已撤下互传和手机传话入口，历史资料与附件保留在原位置。
 
 电脑通过 Bonjour/mDNS 提供固定的 `codex-….local` 名称。开启入口后，Console 重启会在已设置的物理网络恢复连接；同一网络的 IP 变化会在下一次网络检查时重新绑定，通常一分钟内。记住设备的凭据有效 90 天，电脑 **已记住的手机** 可移除设备，手机退出连接也会撤销该设备。电脑关闭入口会停止访问并取消自动开启；再次手动开启同一网络后，未撤销的设备仍可使用。切换资料库、网络或浏览器清除凭据后需要重新扫码。
 
 网络匹配使用物理网卡、Windows 网络名称及网关；缺少这些信息时，只允许手动开启。路由器隔离设备或阻断 mDNS 时，电脑可切换 **改用 IP 入口** 二维码；这种备用地址在电脑 IP 变化后需要重新扫码。直接使用系统相机扫码可以连接；要在原手机 Console 保存电脑快捷入口，使用 App 内的扫码按钮。
 
-两端可以输入文字、选择最多四张图片并发送，查看同一份收发记录。电脑可直接打开收到的原图，手机可查看及保存附件。发送成功后才清空输入；失败时保留文字和所选图片。原图按原始字节保存，HEIC 可以收发与下载，不保证电脑浏览器能预览。每张图片最多 12 MiB，每次请求最多 24 MiB，文字最多 20,000 字。
-
-原图保存在当前电脑资料库的 `互传`，历史索引与预览在 `互传/.console-transfer`；未选资料库时使用应用本地数据目录。这些内容不会进入公开 GitHub、手机发布包或反馈服务。任务同步仍保持关闭。原 HTTPS 离线 App 通过打开电脑的局域网页面使用互传；两者储存区独立，手机原有文档、音乐和阅读进度继续保留。电脑须保持开机并运行 Console，首次连接仅在可信 Wi-Fi 使用。后台与锁屏期间停止收发列表轮询，回到前台再刷新。
+旧版互传原图保存在电脑资料库的 `互传`，历史索引与预览保存在 `互传/.console-transfer`。未选资料库时使用应用本地数据目录。
 
 ### Optional local companion (same Wi-Fi)
 
-The earlier limited Wi-Fi companion remains available through the local `/api/phone-companion/*` interfaces for compatibility, with a one-time pairing code and a physical LAN address. It is not the offline app and has no desktop top-bar entry. Its local HTTP page requires the computer to remain awake.
-
-The mobile companion has **Work / Transfer / Tasks / Music / Device / Documents** tabs: linked work results, feedback and dispatch; bidirectional text/image transfer; saved task groups and actual desktop progress; direct phone playback of the computer's local music library; a compact computer overview; and document highlights, registered references and a focused reader. **Read / Later / Archive** uses the existing desktop document registry. Task snapshots are read-only on the phone and refresh every five seconds in the foreground; other tabs are not sampled by the task poll.
+Open **Documents & Devices → Connect phone** on the computer and enable access on your trusted local network. Scan the QR code or enter the displayed address and one-time pairing code. The desktop Transfer and Phone relay controls have been retired. Existing messages and attachments stay in their original locations.
 
 Music loads on demand and plays through the phone's own audio output after tapping a track or Play. Search, previous/next, seeking, repeat modes, and existing local lyrics with available language variants are supported. It uses authenticated byte-range streaming from registered tracks, without downloading new songs, modifying the desktop playlist, or controlling computer speakers. Playback stops and private media is cleared on logout or a detected lost connection. Safari format support and background playback must be checked on the user's actual iPhone; no offline download is provided.
 
@@ -314,10 +306,10 @@ The same lightweight, non-building check entry point is used by pull requests, p
 
 It covers Python syntax and core services, desktop layouts, external application launching, Blender collaboration, feedback Worker tests, and static Node syntax checks for the UI. For the full local browser regression, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\check-console-ui-local.ps1` separately. That runner isolates all desktop-layout paths under a temporary directory and uses a non-destructive capture helper, so it never reads, restores, or overwrites the user's real desktop layout.
 
-Blender > Helper > GitHub Coop lists repositories from `github-coop.json`. GitHub Desktop handles authentication, clone, commits, pull, and push.
+GitHub Coop has been retired. Existing local project bindings remain available to repository management. App downloads and updates still work independently.
 
 Blender > Builder > Reference View Set accepts Front, Back, Left, Right, Top, and Bottom images for any kind of object. Temporary uploads are decoded and copied into the selected project's `References/CDesigner/<set-name>--<set-id>/images` folder. Create/Update submits configuration, replacements, and removals as one transaction; all images are validated before the versioned `reference-views.json` manifest is atomically replaced, so a failed request leaves the previous set usable. The manifest stores only POSIX paths relative to itself so the C designer Blender add-on can rebuild the set after either application restarts.
 
-Codex Console checks the selected repository against GitHub when Blender Helper opens and whenever Refresh is pressed. A cloud card guides first-time users into Clone; a local card reports remote updates, uncommitted work, pending pushes, or a synchronized state. Before editing a `.blend`, pull the latest version and make sure nobody else is editing that same binary file. When finished, save and close Blender, then commit and push through GitHub Desktop. External textures and references must be packed into the `.blend` or intentionally included in the repository.
+Before editing a `.blend`, pull the latest version and make sure nobody else is editing that same binary file. When finished, save and close Blender, then commit and push through GitHub Desktop. External textures and references must be packed into the `.blend` or intentionally included in the repository.
 
 The release workflow requires Microsoft Artifact Signing and cannot publish an unsigned Setup. `NativeFileDrag.exe` is compiled from `NativeFileDrag.cs` during every clean application build instead of packaging the repository's precompiled helper. Self-signing is intentionally not used because it does not establish public Windows trust.

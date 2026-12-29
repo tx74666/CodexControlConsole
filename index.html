@@ -51,15 +51,20 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=console-1.2.45-simple">
-  <link rel="stylesheet" href="lobby-journal.css?v=1">
+  <link rel="stylesheet" href="styles.css?v=console-1.2.50">
+  <link rel="stylesheet" href="lobby-journal.css?v=2">
+  <link rel="stylesheet" href="model-review/review.css?v=2">
+  <link rel="stylesheet" href="model-review/voice.css?v=1">
   <link rel="stylesheet" href="workflow-panel.css?v=1.2.2">
   <link rel="stylesheet" href="codex-work-panel.css?v=console-mobile-refresh-1.0.93-20261011">
   <link rel="stylesheet" href="conversations-panel.css?v=console-images-1.1.51-20261101">
+  <link rel="stylesheet" href="console-team.css?v=2">
   <link rel="stylesheet" href="incubator-panel.css?v=console-mobile-refresh-1.0.93-20261011">
   <link rel="stylesheet" href="console-developer-update.css?v=console-developer-update-1.0.93-20261011">
   <link rel="stylesheet" href="console-repository-publish.css?v=console-repository-publish-1.1.32">
 
+  <link rel="stylesheet" href="console-context.css?v=1">
+  <script src="console-context.js?v=1" defer></script>
 </head>
 <body>
   <main class="app-shell">
@@ -159,6 +164,7 @@
           <nav class="work-view-nav" aria-labelledby="consoleWorkTab">
             <button type="button" data-work-view="plan" aria-controls="desktopPlanInbox" aria-pressed="true" data-i18n="consoleIdeas">想法</button>
             <button type="button" data-work-view="checklist" aria-controls="desktopChecklist" aria-pressed="false" data-i18n="consoleChecklist">清单</button>
+            <button type="button" data-work-view="team" aria-controls="desktopTeamPanel" aria-pressed="false" data-i18n="consoleTeam">协作</button>
             <details class="work-view-more">
               <summary data-i18n="consoleMore">其它入口</summary>
               <div class="work-more-actions">
@@ -172,6 +178,7 @@
             </details>
           </nav>
           <section id="desktopPlanInbox"></section>
+          <section id="desktopTeamPanel" data-console-management hidden></section>
           <div id="desktopWorkIdeas" hidden><div id="desktopIncubatorPanel"></div></div>
           <div id="desktopConversationsPanel" hidden></div>
       <section id="desktopChecklist" class="candidate-strip workspace-todos" aria-labelledby="workspaceTodoTitle" hidden>
@@ -213,8 +220,8 @@
               <span data-i18n="phoneConnect">连接手机</span>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5.5" y="2" width="13" height="20" rx="2.5"/><path d="M10 18.5h4"/></svg>
             </button>
-            <button id="consoleManagementOpen" type="button" class="panel device-shortcut" data-console-management aria-controls="consoleCollaborationView">
-              <span data-i18n="consoleManagement">更新与管理</span>
+            <button id="consoleManagementOpen" type="button" class="panel device-shortcut" data-console-management aria-controls="consoleCollaborationView" data-i18n-title="consoleToolsHint">
+              <span data-i18n="consoleManagement">工具与更新</span>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
             </button>
           </div>
@@ -303,7 +310,7 @@
           <section id="consoleCollaborationView" class="collaboration-shell" aria-labelledby="consoleManagementTitle" hidden>
           <div class="console-management-header">
             <button id="consoleManagementBack" type="button" class="ghost-button"><span aria-hidden="true">←</span> <span data-i18n="consoleDocumentTab">资料与设备</span></button>
-            <h2 id="consoleManagementTitle" data-i18n="consoleManagement">更新与管理</h2>
+            <h2 id="consoleManagementTitle" data-i18n="consoleManagement">工具与更新</h2>
           </div>
           <div id="consoleRepositoryPublishHost" data-console-management></div>
           <div class="collaboration-view-stage">
@@ -324,7 +331,7 @@
         <div class="github-download-actions" aria-label="Product downloads">
           <a id="updateProductConsole" class="ghost-button primary-action github-download-link" href="https://github.com/tx74666/CodexControlConsole/releases/latest" target="_blank" rel="noreferrer" aria-current="true" data-update-product="console">
             <span>Codex Console</span>
-            <small id="updateProductConsoleBadge" class="update-product-badge">v1.0.12</small>
+            <small id="updateProductConsoleBadge" class="update-product-badge">—</small>
           </a>
           <a id="updateProductWorld" class="ghost-button github-download-link" href="https://github.com/tx74666/CodexWorldConsole/releases/latest" target="_blank" rel="noreferrer" aria-current="false" data-update-product="world">
             <span>Codex World</span>
@@ -334,7 +341,7 @@
 
         <div class="console-update-bar" data-console-management>
           <div class="console-update-copy">
-            <span id="consoleUpdateCurrent" class="workspace-pill">v1.0.12</span>
+            <span id="consoleUpdateCurrent" class="workspace-pill">—</span>
             <strong id="consoleUpdateStatus" data-i18n="consoleUpdateChecking">正在检查</strong>
             <a id="consoleUpdateRelease" href="https://github.com/tx74666/CodexControlConsole/releases/latest" target="_blank" rel="noreferrer" hidden data-i18n="consoleUpdateRelease">Release</a>
           </div>
@@ -405,9 +412,6 @@
               </div>
             </details>
           </div>
-          <details id="consolePluginTools" class="panel common-collapsible">
-            <summary class="panel-head"><h2 data-i18n="consolePluginTools">Blender 与插件</h2></summary>
-            <div class="collaboration-view-stage">
       <article id="downloadMapPanel" class="panel download-map-panel collaboration-collapsible collaboration-panel-collapsed" aria-labelledby="downloadMapTitle">
         <div class="panel-head">
           <div>
@@ -456,38 +460,6 @@
         </div>
       </article>
 
-      <article id="blenderGithubSharePanel" class="panel blender-github-panel collaboration-collapsible collaboration-panel-collapsed">
-        <div class="panel-head blender-github-head">
-          <h2>
-            <span data-i18n="blenderGithubTitle">GitHub Coop</span>
-            <span id="blenderGithubState" class="blender-github-state-dot" data-state="loading" title="Loading"></span>
-          </h2>
-          <div class="blender-github-head-tools">
-            <button id="blenderGithubToggle" class="icon-button collaboration-collapse-button" type="button" data-collaboration-collapse aria-expanded="false" aria-controls="blenderGithubBody" aria-label="折叠或展开此面板" data-i18n-aria="collaborationPanelToggleTitle"></button>
-            <button id="blenderGithubAdd" class="icon-button blender-github-add" type="button" title="Add Blender project" aria-label="Add Blender project" data-i18n-aria="blenderGithubAddTitle">+</button>
-            <select id="blenderGithubProject" class="blender-github-project-picker" aria-label="Blender project" data-i18n-aria="blenderGithubProjectLabel"></select>
-            <button id="blenderGithubRename" class="ghost-button primary-action" type="button" data-i18n="blenderGithubRename" data-i18n-title="blenderGithubRename" title="Rename selected project">Rename</button>
-            <button id="blenderGithubRefresh" class="icon-button blender-github-refresh" type="button" title="Refresh Git status" aria-label="Refresh Git status" data-i18n-aria="blenderGithubRefreshTitle">&#x21bb;</button>
-          </div>
-        </div>
-
-        <div id="blenderGithubBody" class="blender-github-body collaboration-panel-body" hidden>
-          <div id="blenderGithubBlendCards" class="blender-github-blend-cards" role="listbox" aria-label="Blend files" data-i18n-aria="blenderGithubBlendFilesLabel"></div>
-
-          <div class="blender-github-dock">
-            <p id="blenderGithubWorkflow" class="blender-github-workflow" data-state="loading" aria-live="polite"></p>
-            <p class="blender-github-guide tutorial-only" data-i18n="blenderGithubGuide">Not downloaded: double-click the card to Clone, then use + to select the .blend file. Fetch/Pull before editing; Commit + Push when finished.</p>
-            <nav class="blender-github-links" aria-label="Project links" data-i18n-aria="blenderGithubLinksLabel">
-              <button id="blenderGithubDesktop" class="blender-github-link" type="button" data-i18n="blenderGithubDesktop">GitHub Desktop</button>
-              <button id="blenderGithubFolder" class="blender-github-link" type="button" data-i18n="blenderGithubFolder">Files</button>
-              <button id="blenderGithubOpen" class="blender-github-link" type="button" data-i18n="blenderGithubOpenShort">GitHub</button>
-            </nav>
-          </div>
-          <p id="blenderGithubStatus" class="blender-github-notice" role="status" aria-live="polite" hidden></p>
-        </div>
-      </article>
-            </div>
-          </details>
         </section>
 
         <section id="collaborationFeedbackView" class="workspace-grid console-minimal-grid collaboration-section" aria-labelledby="feedbackPanelTitle">
@@ -559,6 +531,7 @@
 
     <section class="randomrealm-workspace" data-module-panel="randomrealm" aria-label="RandomRealm" hidden>
       <article id="lobbyJournal" class="panel" hidden></article>
+      <article id="modelReview" class="panel" hidden></article>
       <article id="devRoomPanel" class="panel dev-room-panel" aria-labelledby="devRoomHeading">
         <div class="panel-head">
           <div>
@@ -567,10 +540,17 @@
             <span id="spaceStatus" class="dev-room-meta" role="status"></span>
           </div>
           <div class="space-toolbar">
-            <div id="spaceView" class="space-switch" role="group" aria-label="展板浏览方式">
-              <button id="spaceImages" type="button" aria-pressed="true">图文</button>
-              <button id="spaceText" type="button" aria-pressed="false">无图片</button>
-            </div>
+            <button id="spaceImages" type="button" class="ghost-button" aria-pressed="true" aria-controls="spaceBoards spaceReader" title="隐藏图片">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <g class="space-image-on">
+                  <rect x="3" y="3" width="18" height="18" rx="3"/>
+                  <circle cx="8.5" cy="8.5" r="1.5"/>
+                  <path d="m4 19 5-5 3 3 5-6 4 4"/>
+                </g>
+                <path class="space-image-off" d="M2 2l20 20M8 3h10a3 3 0 0 1 3 3v10M3 8v10a3 3 0 0 0 3 3h10M4 19l5-5 3 3 1-1M16 11l1-1 4 4"/>
+              </svg>
+              <span id="spaceImagesLabel">图片</span>
+            </button>
             <button type="button" id="spaceRefresh" class="ghost-button">刷新</button>
             <a id="randomRealmWebsite" class="ghost-button" href="https://myweb111.pixelrebelz.workers.dev/random-realm/" target="_blank" rel="noopener noreferrer">
               <span data-i18n="randomRealmWebsite">游戏网站</span>
@@ -1106,7 +1086,6 @@
         <div class="randomrealm-release-actions steamwork-actions">
           <button id="openSteamworkDashboard" class="ghost-button primary-action" type="button" data-i18n="steamworkDashboard">Steamworks</button>
           <button id="openSteamworkGameContent" class="ghost-button" type="button" data-i18n="steamworkGameContent">Ship</button>
-          <button id="openSteamworkPublishTool" class="ghost-button" type="button" data-i18n="steamworkPublishTool">SteamPipe GUI</button>
           <button id="openSteamcmdUpload" class="ghost-button" type="button" data-i18n="steamcmdUpload">SteamCMD 上传</button>
           <button id="openSteamworkArtAsset" class="ghost-button" type="button" data-i18n="steamworkArtAssets">Promo Art</button>
         </div>
@@ -1138,7 +1117,7 @@
                   <td>
                     <span class="steamwork-tip-action">
                       <span data-i18n="steamworkTipOpenPrefix">Use </span>
-                      <strong data-i18n="steamworkPublishTool">SteamPipe GUI</strong>
+                      <button id="openSteamworkPublishTool" class="steamwork-inline-link" type="button" data-i18n="steamworkPublishTool">SteamPipe GUI</button>
                       <span data-i18n="steamworkTipPipe">to fill fields and upload.</span>
                       <button id="locateSteamworkPublishTool" class="steamwork-inline-link secondary tutorial-only" type="button" data-i18n="steamworkPublishToolLocate">Locate .exe</button>
                     </span>
@@ -1370,31 +1349,35 @@
   </main>
 
   <dialog id="phoneCompanionDialog" class="phone-pair-dialog" aria-labelledby="phoneCompanionTitle">
-    <div class="phone-pair-head"><h2 id="phoneCompanionTitle" data-i18n="phoneConnect">连接手机</h2><button id="phoneCompanionClose" class="status-button" type="button" aria-label="关闭">关闭</button></div>
-    <p>手机和电脑连上同一 Wi‑Fi，配对后可在手机上继续电脑的 API 对话。使用时请保持电脑和 Console 开启。</p>
-    <label for="phoneCompanionInterface">电脑的 Wi‑Fi / 网线地址</label>
+    <div class="phone-pair-head"><h2 id="phoneCompanionTitle" data-i18n="phoneConnect">连接手机</h2><button id="phoneCompanionClose" class="status-button" type="button" data-i18n="pairClose">关闭</button></div>
+    <p data-i18n="pairIntro">手机和电脑连接同一可信 Wi-Fi，即可在手机上继续电脑的 API 对话。请保持电脑和 Console 开启。</p>
+    <label for="phoneCompanionInterface" data-i18n="pairInterface">电脑的 Wi-Fi 或网线地址</label>
     <select id="phoneCompanionInterface"></select>
     <p id="phoneCompanionStatus" role="status" aria-live="polite">正在读取连接信息…</p>
     <div id="phoneCompanionDetails" hidden>
-      <p>用手机相机扫码连接电脑，也可以在手机 Console 里扫码。</p>
-      <img id="phoneCompanionQr" class="phone-pair-qr" alt="手机配对二维码" width="180" height="180" hidden>
+      <p data-i18n="pairScan">用手机相机或手机 Console 扫码连接。</p>
+      <img id="phoneCompanionQr" class="phone-pair-qr" data-i18n-alt="pairCodeImage" alt="手机配对二维码" width="180" height="180" hidden>
       <button id="phoneCompanionQrIp" class="status-button" type="button" hidden>二维码打不开？改用 IP 入口</button>
-      <p>也可以在手机浏览器打开这个地址。</p>
+      <p data-i18n="pairAddress">也可以在手机浏览器中打开此地址。</p>
       <a id="phoneCompanionUrl" target="_blank" rel="noopener noreferrer"></a>
-      <p>仅限自己的手机，配对有效期最长 90 天。</p>
-      <details><summary>备用：配对码</summary><strong id="phoneCompanionCode" class="phone-pair-code"></strong>
+      <p data-i18n="pairPrivate">只配对自己的手机。选择记住设备后，有效期最长为 90 天。</p>
+      <details><summary data-i18n="pairAlternate">备用配对码</summary><strong id="phoneCompanionCode" class="phone-pair-code"></strong>
       <p id="phoneCompanionExpiry"></p>
       </details>
-      <p>已保存的资料和音乐仍保存在原主屏幕 App。电脑退出后重新打开，会恢复手机入口；手动关闭入口则保持关闭。</p>
+      <p data-i18n="pairRestore">重新打开 Console 时，已启用的手机入口会尝试在原网络上恢复。手动关闭后不会自动开启。</p>
       <p id="phoneCompanionPeers"></p>
     </div>
-    <details class="phone-remembered-settings"><summary>已记住的手机</summary><div id="phoneCompanionDevices"></div></details>
+    <details class="phone-remembered-settings"><summary data-i18n="pairDevices">已记住的手机</summary><div id="phoneCompanionDevices"></div></details>
     <div class="phone-pair-actions">
-      <button id="phoneCompanionStart" class="status-button" type="button" disabled>开启手机入口</button>
-      <button id="phoneCompanionRenew" class="status-button" type="button" hidden>刷新连接二维码</button>
-      <button id="phoneCompanionStop" class="status-button" type="button" hidden>关闭手机入口</button>
+      <button id="phoneCompanionStart" class="status-button" type="button" disabled data-i18n="pairEnable">开启手机入口</button>
+      <button id="phoneCompanionRenew" class="status-button" type="button" hidden data-i18n="pairRefresh">刷新连接二维码</button>
+      <button id="phoneCompanionStop" class="status-button" type="button" hidden data-i18n="pairDisable">关闭手机入口</button>
     </div>
-    <details><summary>连接不上？</summary><p>确认手机没有使用移动数据或访客 Wi‑Fi。Windows 若弹出防火墙提示，只允许你信任的家庭网络。这里使用局域网 HTTP，请只在可信 Wi‑Fi 使用，不要做路由器端口转发。电脑休眠、Console 退出或入口关闭后，手机会断开。重启 Console 后需要重新开启并配对。</p><p>手机查看电脑保存的计划，单向同步；手机页面在后台时暂停更新，回到前台会重新读取。断线时明确显示上次保存的计划。Read / Later 与电脑共用同一文档归档状态。</p></details>
+    <details>
+      <summary data-i18n="pairHelp">连接不上？</summary>
+      <p data-i18n="pairTroubleshoot">请检查两台设备是否在同一网络，避开移动数据和访客 Wi-Fi。二维码无法打开时可尝试 IP 入口。电脑休眠、退出 Console 或关闭入口后，手机会断开。</p>
+      <p data-i18n="pairSafety">局域网连接使用 HTTP。请只在可信网络上允许防火墙访问，不要设置端口转发。原主屏幕应用中保存的资料和音乐会保留。</p>
+    </details>
   </dialog>
 
   <input id="wallpaperFileInput" type="file" accept=".jpg,.jpeg,.png,.bmp,.webp,image/jpeg,image/png,image/bmp,image/webp" multiple hidden>
@@ -1412,16 +1395,19 @@
 <script src="workflow-panel.js?v=1.2.2-perf1"></script>
 <script src="codex-work-panel.js?v=console-mobile-refresh-1.0.93-20261011"></script>
 <script src="conversations-panel.js?v=console-images-1.1.51-20261101"></script>
-<script src="incubator-panel.js?v=1.2.45"></script>
-  <script src="plan-inbox.js?v=1.2.45"></script>
+<script src="console-team.js?v=2"></script>
+<script src="incubator-panel.js?v=1.2.46-team2"></script>
+  <script src="plan-inbox.js?v=1.2.50-context"></script>
 
   <script src="lyrics-sentence-timeline.js?v=1.1.14"></script>
   <script src="console-ai-voice.js?v=1.2.45"></script>
-  <script src="console-ai.js?v=1.2.45"></script>
-  <script src="app.js?v=console-1.2.45-simple"></script>
-  <script src="lobby-journal.js?v=1"></script>
-<script src="phone-pairing.js?v=console-1.2.45-simple"></script>
-<script src="phone-offline-export.js?v=console-connect-1.0.27"></script>
+  <script src="console-ai.js?v=1.2.47-caps"></script>
+  <script src="app.js?v=console-1.2.50"></script>
+  <script src="lobby-journal.js?v=2"></script>
+  <script src="model-review/voice.js?v=1"></script>
+  <script src="model-review/review.js?v=2"></script>
+<script src="phone-pairing.js?v=console-1.2.46"></script>
+<script src="phone-offline-export.js?v=console-1.2.46"></script>
 <script src="console-developer-update.js?v=console-developer-update-1.0.93-20261011"></script>
 <script src="console-repository-publish.js?v=console-repository-publish-1.1.32"></script>
 </body>

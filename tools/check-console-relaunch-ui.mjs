@@ -20,7 +20,7 @@ const context = {
   els: { workspaceTodoInput: { value: '' }, workspaceTodoCategory: { value: 'work' } },
   workspaceTodoGroups: [{ id: 'work' }, { id: 'home' }],
   workspaceTodoPersonalMode: false, activeWorkspacePlan: null,
-  desktopCodexWorkPanel: null,
+  desktopCodexWorkPanel: null, feedbackBusy: false, feedbackImages: [],
   consoleEdition: "public", activeModuleId: "workspace", activeConsoleView: "work", activeWorkView: "ideas",
   desktopPlanInbox: { hasDraft() { return false; }, offerLatest(href) { this.href = href; } },
   desktopWorkflowPanel: { hasDraft() { return false; } },
@@ -34,6 +34,7 @@ runInNewContext(`const consoleUiVersion = ${JSON.stringify(buildVersion)}; let c
 ${extract('saveWorkspaceTodoDraft')}
 ${extract('restoreWorkspaceTodoDraft')}
 ${extract('steamworkImageHasDraft')}
+${extract('feedbackHasDraft')}
 ${extract('refreshForNewConsoleVersion')}`, context);
 runInNewContext(extract('hasReachedUpdateVersion'), context);
 assert(context.hasReachedUpdateVersion('1.0.8', '1.0.8'));
@@ -58,6 +59,23 @@ context.refreshForNewConsoleVersion("99.0.0");
 assert.equal(reloads, 0, 'Plan dictation and drafts must block automatic reload');
 assert.equal(context.desktopPlanInbox.href, "/workspace.html?consoleView=work&workView=plan&edition=public");
 context.desktopPlanInbox.hasDraft = () => false;
+for (const [id, field] of [
+  ["feedbackDescription", {value: "unsent"}], ["feedbackAdminToken", {value: "unsaved"}],
+  ["feedbackAdminEndpoint", {dataset: {edited: "true"}}]
+]) {
+  context.els[id] = field;
+  context.refreshForNewConsoleVersion("99.0.0");
+  assert.equal(reloads, 0, id + " must survive an update");
+  delete context.els[id];
+}
+context.feedbackImages.push({});
+context.refreshForNewConsoleVersion("99.0.0");
+assert.equal(reloads, 0, "unsent screenshots must survive an update");
+context.feedbackImages.length = 0;
+context.feedbackBusy = true;
+context.refreshForNewConsoleVersion("99.0.0");
+assert.equal(reloads, 0, "submitting feedback must block automatic reload");
+context.feedbackBusy = false;
 context.els.workspaceTodoInput.value = 'new draft';
 context.desktopWorkflowPanel.hasDraft = () => true;
 context.refreshForNewConsoleVersion('99.0.0');

@@ -190,6 +190,31 @@ class PhoneDeviceChecks(unittest.TestCase):
         plan_token = self.service.pair(code, "127.0.0.1", scope="plan-sync")
         self.assertFalse(self.service.is_paired(plan_token, "127.0.0.1"))
 
+    def test_inventory_failure_rechecks_once_without_trusting_cached_identity(self):
+        self.remember()
+        def view():
+            status, result, headers = self.request("/api/phone/status")
+            self.assertTrue(status == 200 and result["paired"])
+            return dict(headers)["X-Console-Pairing"]
+        before = view()
+        self.assertTrue(before and before not in self.cookies.values())
+        self.assertEqual(dict(self.request("/api/phone/dashboard")[2])["X-Console-Pairing"], before)
+        with patch.object(self.service, "_interface_getter", side_effect=[phone.InterfaceReadError(), self.interfaces]) as probe:
+            self.service.check_network()
+            self.assertEqual(probe.call_count, 2)
+            self.assertEqual(view(), before)
+        with patch.object(self.service, "_interface_getter", side_effect=phone.InterfaceReadError()) as probe:
+            self.service.check_network()
+            self.assertEqual(probe.call_count, 2)
+            self.assertFalse(self.service.enabled)
+            self.assertEqual(self.service.state(False)["autoRestore"]["status"], "unavailable")
+        self.service.check_network()
+        self.assertEqual(view(), before)
+        with patch.object(self.service, "_interface_getter", return_value=[]) as probe:
+            self.service.check_network()
+            self.assertEqual(probe.call_count, 1)
+            self.assertFalse(self.service.enabled)
+
     def test_network_change_stops_listener_same_network_ip_rebind_preserves_trust(self):
         self.remember()
         credential = self.cookies[phone.REMEMBER_COOKIE_NAME]

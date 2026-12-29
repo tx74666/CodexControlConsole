@@ -66,6 +66,16 @@ function Assert-UiBuildVersion {
   $CacheVersions = @()
   foreach ($EntryName in $EntrySources.Keys) {
     $EntrySource = [string]$EntrySources[$EntryName]
+    if ($EntryName -eq "mobile.html") {
+      $Assets = [regex]::Matches($EntrySource, '(?:href|src)="(/[^"?]+\.(?:js|css))(?:\?v=([^"]*))?"')
+      if (-not $Assets.Count) { throw "mobile.html has no versioned phone assets." }
+      foreach ($Asset in $Assets) {
+        if ($Asset.Groups[2].Value -ne "console-mobile-$ExpectedVersion") {
+          throw "mobile.html asset $($Asset.Groups[1].Value) must match app-manifest.json version $ExpectedVersion."
+        }
+      }
+      continue
+    }
     $AppCacheVersion = [regex]::Match($EntrySource, 'app\.js\?v=([^"'']+)').Groups[1].Value
     $CssCacheVersion = [regex]::Match($EntrySource, 'styles\.css\?v=([^"'']+)').Groups[1].Value
     if (-not $AppCacheVersion -or -not $CssCacheVersion -or $AppCacheVersion -ne $CssCacheVersion) {
@@ -127,7 +137,7 @@ if ($LASTEXITCODE -ne 0) {
 if ($BuildApplication) {
   $UiSource = Get-Content -LiteralPath (Join-Path $ProjectRoot "app.js") -Raw -Encoding UTF8
   $UiEntrySources = @{}
-  foreach ($EntryName in @("index.html", "music.html", "workspace.html")) {
+  foreach ($EntryName in @("index.html", "music.html", "workspace.html", "mobile.html")) {
     $UiEntrySources[$EntryName] = Get-Content -LiteralPath (Join-Path $ProjectRoot $EntryName) -Raw -Encoding UTF8
   }
   Assert-UiBuildVersion -Source $UiSource -ExpectedVersion $Version -EntrySources $UiEntrySources
@@ -276,6 +286,8 @@ if ($BuildApplication) {
   @{ Source = "index.html"; Destination = "." },
   @{ Source = "music.html"; Destination = "." },
   @{ Source = "workspace.html"; Destination = "." },
+  @{ Source = "console-context.js"; Destination = "." },
+  @{ Source = "console-context.css"; Destination = "." },
   @{ Source = "reader.html"; Destination = "." },
   @{ Source = "resources.html"; Destination = "." },
   @{ Source = "resources.js"; Destination = "." },
@@ -305,6 +317,8 @@ if ($BuildApplication) {
   @{ Source = "incubator-panel.js"; Destination = "." },
   @{ Source = "incubator-panel.css"; Destination = "." },
   @{ Source = "conversations-panel.js"; Destination = "." },
+  @{ Source = "console-team.js"; Destination = "." },
+  @{ Source = "console-team.css"; Destination = "." },
   @{ Source = "conversations-panel.css"; Destination = "." },
   @{ Source = "console-developer-update.js"; Destination = "." },
   @{ Source = "console-developer-update.css"; Destination = "." },
@@ -325,6 +339,7 @@ if ($BuildApplication) {
     @{ Source = "dev-room-editor.js"; Destination = "." },
     @{ Source = "lobby-journal.js"; Destination = "." },
     @{ Source = "lobby-journal.css"; Destination = "." },
+    @{ Source = "model-review"; Destination = "model-review" },
     @{ Source = "dev-room-translations.json"; Destination = "." },
     @{ Source = "unity\Editor\DevRoomConsoleBridge.cs"; Destination = "unity\Editor" },
     @{ Source = "unity\Editor\DevRoomConsoleBridge.contract.json"; Destination = "unity\Editor" },
@@ -418,6 +433,13 @@ if (-not (Test-Path -LiteralPath $BundledManifestPath -PathType Leaf)) {
 }
 $BundledManifest = Get-Content -LiteralPath $BundledManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
 Assert-BundledBuildVersion -Manifest $BundledManifest -ExpectedVersion $Version
+foreach ($asset in @('review.css','review.js','voice.css','voice.js','viewer.js','three-bundle.js','THIRD-PARTY.txt',
+                      'demos\tide.glb','demos\astral.glb','demos\foundry.glb')) {
+  $modelAsset = Join-Path $AppDir "_internal\model-review\$asset"
+  if (-not (Test-Path -LiteralPath $modelAsset -PathType Leaf)) {
+    throw "Model review runtime asset missing: $asset"
+  }
+}
 & $DesktopPolicyNode (Join-Path $PSScriptRoot "check-console-header-controls.mjs") --app-dir $AppDir
 if ($LASTEXITCODE -ne 0) {
   throw "Packaged desktop Console management-entry policy failed. Rebuild the Application stage."

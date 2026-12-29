@@ -5,6 +5,9 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 const source = readFileSync(new URL("../app.js", import.meta.url), "utf8").replace(/\r\n?/g, "\n");
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const nav = html.match(/<nav class="work-view-nav".*?>([\s\S]*?)<\/nav>/)[1];
+const [primary, moreMarkup] = nav.split('<details class="work-view-more">');
+const views = markup => [...markup.matchAll(/data-work-view="([^"]+)"/g)].map(match => match[1]);
 function extract(name) {
   const start = source.indexOf(`function ${name}(`); assert.ok(start >= 0, `Missing actual function ${name}`); const next = source.slice(start + 1).search(/\n(?:async )?function /); return source.slice(start, next < 0 ? undefined : start + 1 + next);
 }
@@ -17,15 +20,24 @@ function harness(search = "", { remembered = "music", archived = [] } = {}) {
   ];
   const get = id => { if (!nodes.has(id)) nodes.set(id, { id, hidden: false, open: false, children: [], attributes: {}, listeners: new Map(), append(child) { if (child.parentElement) child.parentElement.children = child.parentElement.children.filter(value => value !== child); this.children.push(child); child.parentElement = this; }, setAttribute(key, value) { this.attributes[key] = String(value); }, addEventListener(name, action) { this.listeners.set(name, action); } }); return nodes.get(id); };
   get("desktopWorkflowDetails").append(get("desktopWorkflowPanel"));
-  const tabs = ["plan", "ideas", "workflow", "checklist", "agents", "conversations"].map(value => ({ dataset: { workView: value }, attributes: {}, listeners: new Map(), setAttribute(key, value) { this.attributes[key] = String(value); }, addEventListener(name, action) { this.listeners.set(name, action); } }));
+  const tabs = views(nav).map(value => ({ dataset: { workView: value }, attributes: {}, listeners: new Map(), setAttribute(key, value) { this.attributes[key] = String(value); }, addEventListener(name, action) { this.listeners.set(name, action); } }));
   const context = { URLSearchParams, modules, moduleMap: new Map(modules.map(module => [module.id, module])), consoleEdition: "developer", editionModules: { developer: modules.map(module => module.id) }, runtimeActivityReady: true, activeConsoleView: "work", activeModuleId: "workspace", document: { hidden: false, getElementById: get, querySelector: () => null, querySelectorAll: selector => selector === "#consoleWorkView [data-work-view]" ? tabs : [] }, localStorage: { getItem: key => stores.get(key) || null, setItem: (key, value) => stores.set(key, value) }, window: { location: { search } }, desktopWorkflowPanel: null, desktopIncubatorPanel: null, desktopConversationsPanel: null, desktopCodexWorkPanel: null, ensureEditionModuleLayout() {}, currentPageName: () => "index.html", allArchivedModuleIds: () => archived, deletedModuleIds: () => [], lastModuleId: () => remembered, visibleModuleOrder: () => ["music", "workspace"] };
   const more = get("more"), summary = get("summary");
   more.querySelector = selector => selector === "summary" ? summary : null;
-  more.contains = target => target === more || target === summary || tabs.some(tab => tab === target && !["plan", "checklist"].includes(tab.dataset.workView));
+  more.contains = target => target === more || target === summary || tabs.some(tab => tab === target && views(moreMarkup).includes(tab.dataset.workView));
   summary.focus = () => { summary.focused = true; };
-  context.document.querySelector = selector => selector === "#consoleWorkView .work-view-more" ? more : null;
+  const editor = get("draftBody");
+  editor.focus = () => { editor.focused = true; };
+  context.document.querySelector = selector => selector === "#consoleWorkView .work-view-more" ? more
+    : selector === "#desktopIncubatorPanel .incubator-editor textarea" ? editor : null;
   context.document.addEventListener = (name, action) => get("document").listeners.set(name, action);
   context.desktopPlanInbox = null;
+  context.desktopTeamPanel = null;
+  context.language = "zh";
+  context.window.ConsoleTeam = { create(root, options) {
+    panels.team = { root, options, setActive(active, language) { this.active = active; this.language = language; } };
+    return panels.team;
+  } };
   context.isModuleForeground = name => !context.document.hidden && context.activeModuleId === name;
   context.window.ConsolePlan = { create(root, openTask) {
     panels.plan = { root, openTask, setActive(active, selected) { this.active = active; this.selected = selected; } };
@@ -43,12 +55,9 @@ function harness(search = "", { remembered = "music", archived = [] } = {}) {
 let passed = 0;
 async function test(name, action) { await action(); passed++; console.log(`PASS ${name}`); }
 await test("Plan opens on ideas and the compact actions reuse one workflow panel", () => {
-  const nav = html.match(/<nav class="work-view-nav".*?>([\s\S]*?)<\/nav>/)[1];
-  const [primary, more] = nav.split('<details class="work-view-more">');
-  const views = markup => [...markup.matchAll(/data-work-view="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(views(primary), ["plan", "checklist"]);
-  assert.deepEqual(views(more), ["ideas", "workflow", "agents", "conversations"]);
-  assert.match(more, /href="\.\/subscription.html"/);
+  assert.deepEqual(views(primary), ["plan", "checklist", "team"]);
+  assert.deepEqual(views(moreMarkup), ["ideas", "workflow", "agents", "conversations"]);
+  assert.match(moreMarkup, /href="\.\/subscription.html"/);
   assert.match(html, /data-i18n="consoleWorkTab">计划/);
   assert.match(html, /id="desktopWorkflowDetails"[^>]*hidden/);
   assert.equal([...html.matchAll(/id="desktopWorkflowPanel"/g)].length, 1);
@@ -64,6 +73,41 @@ await test("Plan opens on ideas and the compact actions reuse one workflow panel
   assert.equal(h.get("desktopChecklist").hidden, false);
   h.click("plan");
   assert.equal(h.get("desktopChecklist").hidden, true);
+});
+await test("Team opens a prepared handoff in the existing editor once without binding a recipient", () => {
+  const h = harness(), { team, incubator } = h.panels;
+  assert.equal(team.root.id, "desktopTeamPanel");
+  assert.equal(team.root.hidden, true);
+  assert.equal(team.active, false);
+  h.context.language = "en";
+  h.click("team");
+  assert.equal(team.root.hidden, false);
+  assert.equal(team.active, true);
+  assert.equal(team.language, "en");
+  const draft = { title: "Review", body: "Status snapshot" }, received = [];
+  incubator.prepareHandoff = item => { received.push(item); return true; };
+  assert.equal(team.options.onHandoff(draft), true);
+  assert.equal(team.active, false);
+  assert.equal(team.root.hidden, true);
+  assert.equal(incubator.active, true);
+  assert.equal(h.get("desktopWorkIdeas").hidden, false);
+  assert.equal(h.get("draftBody").focused, true);
+  assert.equal(h.panels.workflow.active, false);
+  assert.deepEqual(incubator.targets, []);
+  assert.equal(team.options.onHandoff(draft), false);
+  assert.deepEqual(received, [draft]);
+});
+await test("a blocked handoff leaves the Team deep link active and the task editor untouched", () => {
+  const h = harness("?consoleView=work&workView=team"), { team, incubator } = h.panels;
+  incubator.prepareHandoff = () => false;
+  assert.equal(team.options.onHandoff({ title: "Review", body: "Update" }), false);
+  assert.equal(team.active, true);
+  assert.equal(team.root.hidden, false);
+  assert.equal(h.tabs.find(t => t.dataset.workView === "team").attributes["aria-pressed"], "true");
+  assert.equal(incubator.active, false);
+  assert.equal(h.get("desktopWorkIdeas").hidden, true);
+  assert.ok(!h.get("draftBody").focused);
+  assert.equal(h.stores.size, 0);
 });
 await test("opening a saved idea goes to its own task or falls back to the same Plan", async () => {
   const h = harness(), idea = { id: "one", title: "same object" };
@@ -91,12 +135,12 @@ await test("each explicit Plan view wins over an earlier music selection", () =>
   }
 });
 await test("More closes after a selection, outside click or Escape and keeps internal keyboard navigation", () => {
-  const h = harness(), more = h.get("more");
+  const h = harness(), more = h.get("more"), agents = h.tabs.find(t => t.dataset.workView === "agents");
   more.open = true;
-  more.listeners.get("focusout")({ relatedTarget: h.tabs[4] });
+  more.listeners.get("focusout")({ relatedTarget: agents });
   assert.equal(more.open, true);
   h.click("agents");
-  more.listeners.get("click")({ target: { closest: () => h.tabs[4] } });
+  more.listeners.get("click")({ target: { closest: () => agents } });
   assert.equal(more.open, false);
   assert.equal(h.panels.agents.active, true);
   more.open = true;

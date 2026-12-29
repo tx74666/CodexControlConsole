@@ -9,6 +9,7 @@
 按任務先讀對應章節。
 
 - [應用交付、桌面 UI、Chat／Work、手機、歌詞](docs/ConsoleWorkflows.md)
+- [圖片與 3D 候選投遞、手機評審、按作品 ID 讀回評分和語音](docs/ModelReview.md)
 - [Git、活動、版本、同步、倉庫 UI](docs/RepositoryPush.md)。測試勿真上傳。
 
 ## 僅保留必要的上傳阻擋

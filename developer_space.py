@@ -5,6 +5,7 @@ import json
 import os
 import re
 import threading
+from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs
 
@@ -85,6 +86,104 @@ def _page(item, image):
             "image": image((item.get("m_Image") or {}).get("guid"))}
 
 
+def _reviewed_members(root, source, paths, saved_date):
+    """A reviewed roster can precede its Unity import. Never overlay a different private revision."""
+    try:
+        data = json.loads(_read(root, "Tools/DeveloperSpace/MemberArea.json", 512 * 1024)[0])
+    except FileNotFoundError:
+        return None
+    if data.get("schema") != 1 or data.get("sourceId") != source:
+        return None
+    day = date.fromisoformat(data["sourceEditedUtc"].split("T")[0]).isoformat()
+    if day <= saved_date or day > date.fromisoformat(data["reviewedOn"]).isoformat():
+        return None
+    for path, field in zip(paths, ("baseContentSha256", "baseEditionSha256")):
+        if _read(root, path, 2 * 1024 * 1024)[1] != data[field].lower():
+            return None
+    pages, groups, seen = [], [], set()
+
+    def page(key, title, body, title_zh=""):
+        if (not re.fullmatch(GUID, key) or key in seen or not isinstance(body, str)
+                or not isinstance(title, str) or not title.strip() or not body.strip()):
+            raise ValueError("Invalid Member Area page")
+        seen.add(key)
+        pages.append({"title": title, "titleZh": title_zh, "body": body, "bodyZh": "", "image": ""})
+        return len(pages) - 1
+
+    for group in data["groups"]:
+        rows = []
+        if not group["name"].strip() or not group["nameZh"].strip():
+            raise ValueError("Missing status label")
+        for person in group["members"]:
+            body = "\n\n".join(filter(None, [group["name"] + "  ·  " + person["role"],
+                                             person["info"], " · ".join(person["codes"])]))
+            offset = page(person["id"], person["name"], body)
+            children = [page(item["id"], item["title"], item["body"],
+                             {"History": "历史记录", "Quests": "任务"}[item["title"]])
+                        for item in person["children"]]
+            rows.append({"id": person["id"], "page": offset, "children": children})
+        if rows:
+            groups.append({"title": group["name"], "titleZh": group["nameZh"], "members": rows})
+    if not 1 <= len(groups) <= 6:
+        raise ValueError("Invalid Member Area status groups")
+    return {"date": day, "groups": groups, "pending": True}, pages
+
+
+def _member_directory(root, edition, texts, paths):
+    """Resolve the authored directory, never infer current roles from flat page titles."""
+    source = edition.get("m_SourceReference", "").split("?", 1)[0].rstrip("/").split("/")[-1]
+    source = source.replace("-", "")
+    if source != "3f787b84539f810c8e55cac66f0d7d4b":
+        return None
+    menus = [h for h in edition["m_HomePages"] if h.get("m_IsDirectory") == "1"]
+    if len(menus) != 1:
+        raise ValueError("Missing Member Area directory")
+    menu = menus[0]
+    dated = re.search(r"\b(\d{4}-\d{2}-\d{2})$", menu.get("m_Title", ""))
+    saved = date.fromisoformat(dated[1]).isoformat() if dated else ""
+    try:
+        reviewed = _reviewed_members(root, source, paths, saved)
+    except (AttributeError, OSError, ValueError, TypeError, KeyError, RecursionError):
+        reviewed = None
+    if reviewed:
+        directory, proposed = reviewed
+        texts[:] = proposed
+        return directory
+    if not dated:
+        texts.clear()
+        return {"date": "", "groups": []}  # Pre-status roster is historical only.
+    chapters, children, seen, groups = {}, {}, set(), []
+    for row in edition["m_Chapters"]:
+        key = row["m_Id"]
+        if not key or key in chapters:
+            raise ValueError("Ambiguous Member Area chapter")
+        chapters[key] = row
+        children.setdefault(row.get("m_ParentId", ""), []).append(row)
+
+    def read(chapter):
+        offset = int(chapter["m_TextStart"])
+        if chapter.get("m_TextCount") != "1" or not 0 <= offset < len(texts):
+            raise ValueError("Unexpected member page range")
+        return offset
+
+    for column in menu["m_Columns"]:
+        group_id = column["m_ChapterId"]
+        label = chapters[group_id]
+        items = []
+        for key in column["m_ChildIds"]:
+            member = chapters[key]
+            if key in seen or member.get("m_ParentId") != group_id:
+                raise ValueError("Duplicate or misplaced member")
+            seen.add(key)
+            items.append({"id": key, "page": read(member),
+                          "children": [read(child) for child in children.get(key, [])]})
+        if items:
+            groups.append({"title": label["m_Title"], "titleZh": label.get("m_ChineseTitle", ""), "members": items})
+    if not groups:
+        raise ValueError("No Member Area profiles")
+    return {"date": saved, "groups": groups, "pending": False}
+
+
 def _board(root, paths, guid, name, key, image):
     objects = _objects(root, paths[guid])
     content = objects["11400000"]
@@ -105,8 +204,12 @@ def _board(root, paths, guid, name, key, image):
                 extras.append(page)
     if not pictures and not texts:
         raise ValueError("Empty display")
-    return {"key": key, "name": name or content["m_Title"], "pictures": pictures,
-            "texts": texts, "art": extras}
+    result = {"key": key, "name": name or content["m_Title"], "pictures": pictures,
+              "texts": texts, "art": extras}
+    directory = _member_directory(root, edition, texts, (paths[guid], paths[presentation])) if presentation else None
+    if directory is not None:
+        result["directory"] = directory
+    return result
 
 
 class DeveloperSpace:

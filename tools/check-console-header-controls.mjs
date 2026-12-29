@@ -295,7 +295,7 @@ for (const [label, root] of roots) {
     assert.ok(menu.querySelector('[data-work-view="agents"]'));
     assert.ok(menu.querySelector('[href="./subscription.html"]'));
     for (const id of ["openRandomRealmProject", "openRandomRealmPromo", "openSteamPublishFolder",
-      "syncRandomRealmMusicOrder", "openSteamworkDashboard", "openSteamworkPublishTool", "openSteamworkArtAsset"]) {
+      "syncRandomRealmMusicOrder", "openSteamworkDashboard", "openSteamworkArtAsset"]) {
       assert.equal(main.querySelectorAll("#" + id).length, 1, id);
       assert.equal(main.getElementById(id).closest("details"), null, id);
     }
@@ -306,6 +306,12 @@ for (const [label, root] of roots) {
     assert.ok(!("open" in builds.attributes));
     const tips = main.querySelector(".steamwork-tips");
     assert.ok(!("open" in tips.attributes));
+    assert.deepEqual(main.querySelector(".steamwork-actions").querySelectorAll("button").map(button => button.id),
+      ["openSteamworkDashboard", "openSteamworkGameContent", "openSteamcmdUpload", "openSteamworkArtAsset"]);
+    assert.equal(main.querySelectorAll("#openSteamworkPublishTool").length, 1);
+    const tool = tips.querySelector("#openSteamworkPublishTool");
+    assert.equal(tool.tagName, "BUTTON");
+    assert.ok(tool.closest("tr").querySelector('[data-i18n="steamworkStepUpload"]'));
     assert.ok(tips.querySelector("#openSteamworkBuildsTip"));
     assert.equal(main.getElementById("openSteamworkPublishToolTip"), null);
     for (const page of [main, parseDocument(pages.get("music.html"))]) {

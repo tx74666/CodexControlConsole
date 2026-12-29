@@ -4,48 +4,92 @@
 .pair-remember{display:flex;align-items:center;gap:10px;font-size:13px;line-height:1.5;letter-spacing:0}.pair-remember input{width:20px;height:20px;min-height:20px;margin:0;padding:0;flex:0 0 20px;accent-color:var(--accent)}
 .music-tier-tabs [data-music-tier=first][aria-pressed=true]{color:#ebcd88}.music-tier-tabs [data-music-tier=second][aria-pressed=true]{color:#d4e0eb}.music-tier-tabs [data-music-tier=third][aria-pressed=true]{color:#91dcc9}
 .music-tier-tabs{gap:6px;padding:0;margin:10px 0 18px;background:transparent}.music-tier-tabs button{font-size:14px;border:1px solid var(--line);border-radius:10px;color:var(--muted);background:transparent}.music-tier-tabs button[aria-pressed=true]{border-color:var(--text);background:rgba(238,242,250,.07);color:var(--text)}.music-tier-tabs sup,.music-group-heading sup{font-size:.65em;line-height:0;vertical-align:super;margin-left:1px}.music-tier-tabs [data-music-tier=first]{color:#ebcd88}.music-tier-tabs [data-music-tier=second]{color:#d4e0eb}.music-tier-tabs [data-music-tier=third]{color:#91dcc9}.music-tier-tabs [data-music-tier=first][aria-pressed=true]{border-color:#ebcd88;background:rgba(226,190,111,.1)}.music-tier-tabs [data-music-tier=second][aria-pressed=true]{border-color:#d4e0eb;background:rgba(192,210,222,.1)}.music-tier-tabs [data-music-tier=third][aria-pressed=true]{border-color:#91dcc9;background:rgba(117,203,180,.1)}.music-track-list{gap:14px}.music-tier-section{min-width:0;padding:12px 10px;border:1px solid var(--tier-line);border-radius:14px;background:var(--tier-bg)}.music-tier-first{--tier-accent:#ebcd88;--tier-line:rgba(226,190,111,.22);--tier-bg:rgba(226,190,111,.04)}.music-tier-second{--tier-accent:#d4e0eb;--tier-line:rgba(192,210,222,.18);--tier-bg:rgba(192,210,222,.04)}.music-tier-third{--tier-accent:#91dcc9;--tier-line:rgba(117,203,180,.18);--tier-bg:rgba(117,203,180,.04)}.music-group-heading{font-size:15px;color:var(--tier-accent);margin:0 10px 8px}.music-group-tracks{display:grid;gap:4px}.music-tier-section .music-track{min-height:50px;padding:10px 12px;background:transparent}.music-tier-section .music-track[aria-pressed=true]{border-color:var(--tier-accent);background:var(--tier-bg);color:var(--text)}.music-tier-section .music-track[aria-pressed=true] .music-track-number{color:var(--tier-accent)}
-body[data-phone-tab=work] .app-header{padding:calc(10px + env(safe-area-inset-top)) 18px 10px}body[data-phone-tab=work] .app-header .eyebrow,body[data-phone-tab=work] #appScreen>.toolbar{display:none}body[data-phone-tab=work] main{padding-top:12px}
-
-body:is([data-phone-tab=work],[data-phone-tab=music],[data-phone-tab=transfer]) > .app-header,
-body:is([data-phone-tab=music],[data-phone-tab=transfer]) #appScreen>.toolbar {display:none}
-body:is([data-phone-tab=work],[data-phone-tab=music],[data-phone-tab=transfer]) > #main {padding-top:calc(10px + env(safe-area-inset-top))}
+/* mobile-dialogue.css also serves the offline app. Keep these adjustments on the paired page. */
+html:root {
+  --phone-nav:calc(58px + env(safe-area-inset-bottom, 0px));
+  --phone-gutter:clamp(12px,4vw,18px);
+  --phone-height:var(--phone-view-height,100dvh);
+}
+body > #bottomNav:not([hidden]) {
+  bottom:0; padding-block:3px env(safe-area-inset-bottom, 0px);
+  align-items:stretch;
+}
+html[data-phone-keyboard] {--phone-nav:0px}
+html[data-phone-keyboard] #bottomNav:not([hidden]) {display:none}
+body::before {background:var(--bg)}
+body > #main,.app-header {
+  padding-left:max(var(--phone-gutter), env(safe-area-inset-left));
+  padding-right:max(var(--phone-gutter), env(safe-area-inset-right));
+}
+body:is([data-phone-tab=work],[data-phone-tab=music],[data-phone-tab=transfer]) :is(.app-header,#appScreen>.toolbar) {display:none}
+body:is([data-phone-tab=work],[data-phone-tab=music],[data-phone-tab=transfer]) > #main {padding-top:calc(12px + env(safe-area-inset-top))}
+#main .phone-update-notice {
+  margin:0 0 8px; padding:6px 10px; border-radius:10px; background:var(--panel);
+  font-size:12px; line-height:1.45; overflow:auto; max-height:5.5em;
+}
+#main .phone-update-notice button,#phoneApiPanel #phoneApiInfo button {
+  background:transparent; color:var(--accent); border:0; min-height:36px;
+  font-size:14px; font-weight:600; margin-left:4px; padding:4px 8px;
+}
+#appHeader {background:var(--bg); gap:12px}
+#appHeader > div {min-width:0}
+#appHeader .connection-label {flex:none}
+#versionLabel {margin:3px 0 0; font-size:12px; line-height:1.45}
 body[data-phone-tab=more] #appHeader {padding-block:calc(12px + env(safe-area-inset-top)) 6px}
 body[data-phone-tab=more] #appHeader .eyebrow,body[data-phone-tab=more] #appHeader h1 {display:none}
 body[data-phone-tab=more] #appScreen>.toolbar {float:right;padding:0;margin-top:-8px}
 body[data-phone-tab=more] #updatedLabel {display:none}
 
 /* Paired Plan and API conversation */
-#phonePlanInbox,#phoneApiPanel {max-width:750px;margin:auto;min-width:0;padding-bottom:env(safe-area-inset-bottom)}
+#phonePlanInbox,#phoneApiPanel {max-width:750px;margin:auto;min-width:0}
 #phonePlanInbox .plan-heading,#phonePlanInbox .plan-actions,#phonePlanInbox #planVoicePanel:not([hidden]),#phoneApiPanel .phone-api-row {display:flex;align-items:center;gap:7px;justify-content:space-between}
-#phonePlanInbox .plan-heading {margin:14px 0;flex-wrap:wrap}
+#phonePlanInbox .plan-heading {margin:12px 0;flex-wrap:wrap}
+#phonePlanInbox .plan-heading:first-child {margin:0 0 8px}
 #phonePlanInbox :is(h2,h3),#phoneApiPanel h2 {margin:0;font-size:18px}
 #phonePlanInbox small,#phoneApiPanel :is(small,p) {color:var(--muted);font-size:12px}
 #phonePlanInbox .plan-compose {background:var(--panel);border:1px solid var(--line);padding:12px;border-radius:18px}
 #phonePlanInbox #planText,#phoneApiPanel textarea,#phoneApiPanel select,#phonePlanInbox #planSearch {font:inherit;font-size:16px;background:var(--bg);border:1px solid var(--line);border-radius:12px;color:var(--text);padding:10px;min-width:0;max-width:100%}
 #phonePlanInbox #planText,#phoneApiPanel textarea {width:100%;field-sizing:content;min-height:78px;max-height:36dvh;resize:vertical}
-#phonePlanInbox #planText {border:none;background:transparent;padding:4px}
-#phonePlanInbox #planSearch {width:48%}
+#phonePlanInbox #planText {
+  display:block; border:none; background:transparent; padding:4px; line-height:1.5;
+  min-height:64px; max-height:max(64px,calc(var(--phone-height) * .32));
+  resize:none; scroll-margin-bottom:76px;
+}
+#phonePlanInbox .plan-compose:focus-within {border-color:var(--accent)}
+#phonePlanInbox #planText:focus {outline:none}
+#phonePlanInbox #planSearch,#phoneApiPanel #phoneApiSearch {letter-spacing:normal}
+#phonePlanInbox #planSearch {width:48%;min-height:44px}
 #phonePlanInbox .plan-actions {margin:8px 0;flex-wrap:wrap}
+#phonePlanInbox #planWriteBox {margin:10px 0 0}
 #phonePlanInbox button,#phoneApiPanel button {font-size:14px;padding:7px 10px;flex:none}
+#phonePlanInbox #planAttach {display:grid;place-items:center;width:44px;height:44px;font-size:22px;padding:0}
+#phonePlanInbox #planAttach [data-msg=images] {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
 #phonePlanInbox #planDictate {margin-left:auto;display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:44px}
+#phonePlanInbox #planSave {min-width:84px;font-weight:600}
 #phonePlanInbox #planVoicePanel button {width:44px;border-radius:50%;display:grid;place-items:center}
 #phonePlanInbox #planVoiceState {font-size:11px;color:var(--muted);max-width:36%}
 #phonePlanInbox #planWave {height:24px;flex:1;width:0;color:var(--accent)}
 #phonePlanInbox #planVoicePanel:not([data-state=recording]) :is(canvas,small) {display:none}
 #phonePlanInbox :is(#planSave,#planVoiceSend),#phoneApiSend {background:var(--accent-bg);color:white;border-color:transparent}
-#phonePlanInbox :is(#planVoiceError,#planError):not(:empty) {color:#ffb1a8;padding:10px 0;white-space:pre-line}
-#phonePlanInbox :is(#planPreviews,.plan-gallery) {display:flex;flex-wrap:wrap;gap:8px}
+#phonePlanInbox :is(#planVoiceError,#planError):not(:empty) {color:#ffb1a8;padding-top:8px;font-size:14px;line-height:1.5;white-space:pre-line}
+#phonePlanInbox .plan-gallery {display:flex;flex-wrap:wrap;gap:8px}
 #phonePlanInbox img {display:block;object-fit:cover;height:72px;width:72px;border-radius:10px}
-#phonePlanInbox #planPreviews > div {position:relative}
-#phonePlanInbox #planPreviews button {position:absolute;top:-5px;right:-4px;border-radius:50%;min-height:32px;padding:2px;width:32px}
+#phonePlanInbox #planPreviews:not(:empty) {display:grid;grid-template-columns:repeat(4,minmax(0,72px));gap:8px;margin-top:10px}
+#phonePlanInbox #planPreviews > div {position:relative;min-width:0}
+#phonePlanInbox #planPreviews img {width:100%;height:auto;aspect-ratio:1}
+#phonePlanInbox #planPreviews button {
+  position:absolute;top:-4px;right:-4px;border-radius:50%;min-height:30px;padding:0;width:30px;
+  display:grid;place-items:center;background:#111724e8;color:white;border:1px solid #ffffff60;font-size:18px;
+}
+#phonePlanInbox #planPreviews button::before {content:"";position:absolute;inset:-7px}
 #phonePlanInbox details {border-top:1px solid var(--line);padding:6px 0}
 #phonePlanInbox summary {display:flex;align-items:center;gap:8px;min-height:46px}
-#phonePlanInbox summary img {width:38px;height:38px}
+#phonePlanInbox summary img {width:38px;height:38px;flex:none}
+#phonePlanInbox #planList summary small {white-space:nowrap;font-weight:400}
 #phonePlanInbox summary strong {flex:1;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #phonePlanInbox details p,#phoneApiLog article {white-space:pre-wrap;overflow-wrap:anywhere}
 #planToast {position:fixed;z-index:150;top:calc(env(safe-area-inset-top) + 14px);left:50%;transform:translateX(-50%);border-radius:24px;background:var(--accent-bg);color:white;padding:11px 20px}
-#phoneApiPanel .phone-api-row {margin:8px 0}
-#phoneApiLog {max-height:46dvh;overflow:auto;overscroll-behavior:contain}
+#phoneApiLog {overflow:auto;overscroll-behavior:contain}
 #phoneApiLog article {margin:9px 0;padding:10px 12px;line-height:1.55;font-size:16px}
 #phoneApiLog .phone-api-user {background:var(--panel);border-radius:15px;max-width:90%;width:fit-content;margin-left:auto}
 #phoneApiLog img {display:block;max-width:100%;border-radius:12px}
@@ -59,33 +103,46 @@ body[data-phone-tab=more] #updatedLabel {display:none}
 #phoneApiLog .phone-api-repo pre {margin:8px 0 0;padding:10px;background:var(--bg);border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.5;user-select:text;-webkit-user-select:text}
 @media(max-width:420px){#phonePlanInbox #planDictate span{display:none}#phonePlanInbox .plan-actions{gap:4px}#phonePlanInbox button{padding:6px 8px}}
 
-body[data-phone-tab=work][data-work-view=api] > #main {padding-bottom:var(--phone-bottom)}
-#phoneApiPanel:not([hidden]) {
-  display:flex; flex-direction:column; gap:8px; padding:0;
-  height:max(270px,calc(100dvh - var(--phone-bottom) - env(safe-area-inset-top) - 10px));
+/* Include connection/update messages in the same height budget as the chat. */
+body[data-phone-tab=work][data-work-view=api] > #main {
+  display:flex; flex-direction:column; height:var(--phone-height);
+  padding-bottom:var(--phone-nav);
 }
-#phoneApiPanel .phone-api-row {margin:0}
+body[data-phone-tab=work][data-work-view=api] :is(#appScreen,#workPanel) {
+  display:flex; flex-direction:column; min-height:0; flex:1;
+}
+body[data-phone-tab=work][data-work-view=api] #appNotice:not(:empty) {
+  margin:0 0 6px; font-size:13px; max-height:4em; overflow:auto;
+}
+#phoneApiPanel:not([hidden]) {
+  display:flex; flex-direction:column; gap:6px; padding:0;
+  width:100%; flex:1; min-height:0;
+}
+#phoneApiPanel .phone-api-row {margin:0;flex:none}
 #phoneApiPanel .phone-api-row h2 {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #phoneApiPanel .phone-api-row button {display:grid;place-items:center;border:none;background:none;color:var(--text);width:44px;height:44px;padding:0}
 #phoneApiPanel .phone-api-row button:active {background:var(--line)}
 #phoneApiPanel .phone-api-row svg {width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-#phoneApiDrawer[open] {display:flex;flex-direction:column;gap:12px}
+#phoneApiDrawer[open] {display:flex;flex-direction:column;gap:12px;height:var(--phone-height);padding-left:max(14px,env(safe-area-inset-left))}
 #phoneApiPanel #phoneApiSearch {width:100%;flex:none;min-height:44px;font-size:16px;background:var(--panel);border:1px solid var(--line);border-radius:12px;color:var(--text);padding:9px 12px}
 #phoneApiChats {overflow:auto;flex:1;min-height:84px;overscroll-behavior:contain}
 #phoneApiDrawer #phoneApiChats button {display:block;width:100%;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:0;background:none;color:var(--text);min-height:46px;font-size:15px}
 #phoneApiDrawer #phoneApiChats button[aria-current=true] {background:var(--panel);color:var(--accent)}
 #phoneApiLog .phone-api-older {display:block;margin:auto;min-height:44px;background:none;border:0;color:var(--accent)}
-#phoneApiLog {flex:1;min-height:32px;max-height:none}
+#phoneApiLog {flex:1;min-height:0}
 #phoneApiLog:empty {display:grid;place-items:center}
 #phoneApiLog:empty::before {content:"有什么想聊的？";font-size:21px;color:var(--text);font-weight:600}
-.phone-api-composer {padding-bottom:10px}
-#phoneApiInfo {margin:0 5px 7px;line-height:1.4}
+.phone-api-composer {padding-bottom:8px;flex:none}
+#phoneApiInfo {margin:0 5px 6px;line-height:1.4;max-height:6em;overflow:auto}
+#phoneApiInfo:empty {display:none}
 .phone-api-entry {display:flex;gap:6px;align-items:flex-end;padding:5px;background:var(--panel);border:1px solid var(--line);border-radius:25px}
 .phone-api-entry:focus-within {border-color:var(--accent)}
-#phoneApiPanel #phoneApiPrompt {flex:1;min-width:0;min-height:44px;max-height:24dvh;padding:10px;line-height:24px;background:none;resize:none;border:0;outline:none}
+#phoneApiPanel #phoneApiPrompt {flex:1;min-width:0;min-height:44px;max-height:calc(var(--phone-height) * .24);padding:10px;line-height:24px;background:none;resize:none;border:0;outline:none}
 #phoneApiPanel #phoneApiSend {display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:50%}
 #phoneApiPanel .phone-api-composer small {display:block;margin-top:7px;font-size:11px;text-align:center}
 @media (max-height:520px) {#phoneApiPanel .phone-api-composer small {display:none}}
+html[data-phone-keyboard] #phoneApiPanel .phone-api-composer small {display:none}
+html[data-phone-keyboard] #phoneApiDrawer {padding-bottom:8px}
 
 body:not([data-phone-tab=work][data-work-view=plan]) #planToast {display:none}
 #phoneTransferPanel details.transfer-chat-guide {display:block;border:0;background:none;padding:0}

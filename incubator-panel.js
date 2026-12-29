@@ -214,9 +214,24 @@
         if (!closeTask()) return; value.parentId = null; if (value.stage === "published") value.stage = "ready"; remember(); const id = `local-${uuid()}`; state.drafts[id] = { id, ...value, base: null }; state.selectedId = id; state.conflict = null; importText.value = ""; migration.hidden = true; persist(); loadEditor(); renderList(); say("已导入为新草稿，请点保存。父关系已重置，原已发布状态改为待发布；没有发布到任何聊天。");
       } catch (error) { say(`导入失败：${error.message} 原有想法与草稿保持不变。`, true); }
     }
-    function newIdea() {
-      if (state.private || state.busy || !closeTask()) return;
-      remember(); const id = `local-${uuid()}`; state.drafts[id] = { id, ...content(), base: null }; state.selectedId = id; state.conflict = null; const stored = persist(); loadEditor(); renderList(); title.focus(); if (stored) say(offline ? "新想法草稿先保留在此页，点击“保存到此手机”。不会发布。" : "新想法先保存在本地。点击“保存想法”同步到电脑，不会发布。");
+    function newIdea(handoff) {
+      if (state.private || state.busy || !closeTask()) return false;
+      remember();
+      // Reopening the same snapshot must retain edits and never infer a recipient from a display name.
+      const prior = handoff && Object.values(state.drafts).find(d => d?.handoffSource === handoff.source && localId(d.id));
+      const id = prior?.id || `local-${uuid()}`;
+      if (!prior) {
+        const draft = { id, ...content(), base: null };
+        if (handoff) Object.assign(draft, { title: handoff.title, body: handoff.body, handoffSource: handoff.source });
+        state.drafts[id] = draft;
+      }
+      state.selectedId = id;
+      state.conflict = null;
+      const stored = persist();
+      loadEditor(); renderList();
+      if (!handoff) title.focus();
+      if (stored) say(handoff?.notice || (offline ? "新想法草稿先保留在此页，点击“保存到此手机”。不会发布。" : "新想法先保存在本地。点击“保存想法”同步到电脑，不会发布。"));
+      return true;
     }
     function choose(id, savedIdea) {
       if (state.private || state.busy || state.taskOpening) return false;
@@ -416,6 +431,16 @@
     document.addEventListener("visibilitychange", () => { if (document.hidden) { window.clearTimeout(state.timer); state.timer = 0; } else if (state.active && !state.private) void reload(true); });
     preview.hidden = true; migration.hidden = true; loadEditor(); renderList(); restorePublication(); update();
     return {
+      prepareHandoff(draft) {
+        if (!desktop || state.active || state.conflict || state.publishReview || state.storageFailed ||
+            !draft?.source || !draft.title || !draft.body) return false;
+        // A Team link can be opened in a second window while Tasks is still being edited.
+        try {
+          const latest = JSON.parse(localStorage.getItem(key) || "{}");
+          if (latest.publishReview || JSON.stringify(latest.drafts || {}) !== JSON.stringify(state.drafts)) return false;
+        } catch { return false; }
+        return newIdea(draft);
+      },
       setActive(value) {
         const next = Boolean(value), changedActive = state.active !== next;
         if (desktop && !changedActive) return;

@@ -20,7 +20,7 @@ const inbox = () => ({ entries: [
 const dashboard = () => ({ version: "1.0.14", plan: plan(), device: { currentMemory: { status: "available", usedPercent: 91, availableBytes: 1024 ** 3, totalBytes: 16 * 1024 ** 3, readAt: "2026-10-01T11:00:00+08:00" }, model: "Dell fixture", cpuModel: "CPU", gpuModels: ["GPU"], sampledAt: "2026-09-27T11:00:00+08:00", installedMemoryBytes: 16 * 1024 ** 3 }, documents: { inbox: inbox(), guide: { items: [{ title: "阅读重点", path: "human.md", highlights: ["重点"] }] }, references: { items: [{ id: "nodes", defaultLanguage: "zh-CN", variants: [{ language: "zh-CN", label: "中文", title: "节点参考", path: "nodes.zh.md", available: true }, { language: "en", label: "English", title: "Nodes", path: "nodes.en.md", available: true }] }] } } });
 const playlist = () => ({ playback: "phone", tracks: [{ name: "<script>One</script>", path: "local/one.mp3", type: "mp3", size: 100 }, { name: "Two", path: "album/two.m4a", type: "m4a", size: 200 }, { name: "三首", path: "album/three.mp3", type: "mp3", lyrics: true, lyricsLanguage: "zh", lyricsLanguages: [{ code: "zh", label: "Chinese" }, { code: "en", label: "English" }] }], truncated: false });
 const phoneScripts = ["mobile.js", "mobile-dialogue.js", "mobile-handoff.js", "mobile-api.js", "plan-inbox.js",
-  "console-ai-voice.js", "workflow-panel.js", "codex-work-panel.js", "incubator-panel.js", "conversations-panel.js"];
+  "console-ai-voice.js", "workflow-panel.js", "codex-work-panel.js", "incubator-panel.js", "conversations-panel.js", "model-review/voice.js", "model-review/review.js"];
 const retired = {
   "mobile-dialogue.js": "CodexMobileDialogue", "workflow-panel.js": "CodexWorkflowPanel",
   "codex-work-panel.js": "CodexWorkPanel", "incubator-panel.js": "CodexIncubatorPanel",
@@ -146,7 +146,7 @@ await test("Plan keeps its read-only checklist and the API history has no legacy
   assert.equal(h.panels.plan.openTask, null);
   assert.deepEqual(Object.keys(h.panels).sort(), ["api", "plan", "transfer"]);
 });
-await test("legacy scripts are version markers only and the ten component tags still agree", () => {
+await test("legacy scripts are version markers only and the component tags still agree", () => {
   const scripts = Array.from(html.matchAll(/<script\b[^>]*\bsrc="\/([^"?]+)\?v=([^"]+)"[^>]*>/g));
   const h = harness();
   for (const name of phoneScripts) {
@@ -812,6 +812,30 @@ await test("expired pairing in a remaining panel or idea import clears all priva
     for (const panel of Object.values(h.panels)) {
       assert.equal(panel.active, false); assert.equal(panel.hasDraft(), false); assert.equal(panel.clears, 1);
     }
+  }
+});
+await test("offline drafts survive a verified reconnect without replay, and expire on pairing change", async () => {
+  for (const next of ["same", "changed", "expired"]) {
+    const h = harness(); h.ready(); h.api.selectTab("plan");
+    function paired(id) {
+      h.answers.push({...result({paired: true, version: "1.0.14"}), headers: {get: name => name === "X-Console-Pairing" ? id : null}});
+    }
+    paired("same"); await h.api.api("status");
+    h.panels.plan.draft = h.panels.api.draft = true;
+    h.api.showOffline(new Error("offline")); h.api.showOffline(new Error("still offline"));
+    assert.equal(h.get("appScreen").hidden, true);
+    assert.ok(h.panels.plan.draft && h.panels.api.draft);
+    if (next === "expired") h.respond({paired: false});
+    else paired(next);
+    if (next === "same") {
+      h.answers.push({...result(dashboard()), headers: {get: () => "same"}});
+      h.respond(snapshot());
+    }
+    await h.api.checkConnectedVersion();
+    assert.equal(h.api.state.paired, next === "same");
+    assert.equal(h.panels.plan.draft, next === "same");
+    assert.equal(h.panels.api.draft, next === "same");
+    assert.ok(h.calls.every(call => call.options.method === "GET"));
   }
 });
 console.log(`PASS phone UI ${count} checks`);

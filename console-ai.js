@@ -111,7 +111,6 @@
     interrupted: ["已打断", "Interrupted"],
     voice_repo: ["请说出要查询的本地仓库名称。", "Please name the local repository to look up."],
     limit: ["输出上限（词元）", "Output cap · tokens"], save: ["保存设置", "Save settings"],
-    allLimits: ["全部", "All"], commonLimits: ["常用", "Fewer"],
     unsavedOptions: ["未保存", "Not saved"],
     optionsFailed: ["设置保存失败，请重试或撤销。", "Settings were not saved. Retry or cancel your changes."],
     limitHelp: ["推理和正文共用这个上限。按实际用量计费，回复可能提前结束。", "Reasoning and visible text share this cap. Usage is billed as generated. Replies can finish sooner."],
@@ -284,8 +283,7 @@
       </div>
       <div class="ai-options">
         <div class="ai-limit-field">
-          <div><label for="aiLimit" data-label="limit"></label>
-            <button type="button" id="aiLimitToggle" aria-controls="aiLimit"></button></div>
+          <label for="aiLimit" data-label="limit"></label>
           <select id="aiLimit"></select>
         </div>
       </div>
@@ -686,7 +684,7 @@
   const activeBase = () => pending.get(current?.id)?.base ?? current?.activeBase;
   const atBottom = () => el.Body.scrollHeight - el.Body.scrollTop - el.Body.clientHeight < 16;
   const options = () => current || config;
-  let allLimits = false, modelTask = null, modelFailed = false;
+  let modelTask = null, modelFailed = false;
   const changed = () => Boolean(config && (el.Key.value || options().model !== el.Model.value ||
     options().limit !== Number(el.Limit.value) || options().effort !== el.QuickEffort.value));
   const waiting = (chat = current) => pending.get(chat?.id)?.kind || chat?.busy;
@@ -927,16 +925,15 @@
     if (limits && (family || !el.Limit.options.length)) {
       const maximum = limits.at(-1);
       const selected = limits.filter(value => value <= limit).at(-1) ?? limits[0];
-      // Keep an older chat's exact cap visible, even when it isn't a preset.
-      const presets = new Set([4096, maximum > 16384 ? 16384 : 8192, maximum, selected]);
-      const visible = allLimits ? limits : limits.filter(value => presets.has(value));
-      el.Limit.replaceChildren(...visible.map(value => new Option(
-        value.toLocaleString(chinese() ? "zh-CN" : "en-US") + (known && value === maximum ? " · " + t("max") : ""), String(value))));
+      // Use the model's complete list, including its exact ceiling.
+      el.Limit.replaceChildren(...limits.map((value, index) => {
+        const label = value.toLocaleString(chinese() ? "zh-CN" : "en-US");
+        const option = new Option(known && value === maximum ? label + " · " + t("max") : label, String(value));
+        option.style.setProperty("--tier", index + 1);
+        return option;
+      }));
       el.Limit.value = String(selected);
-      el.LimitToggle.hidden = !allLimits && visible.length === limits.length;
     }
-    el.LimitToggle.textContent = t(allLimits ? "commonLimits" : "allLimits");
-    el.LimitToggle.setAttribute("aria-pressed", String(allLimits));
     el.Limit.title = t("limitHelp");
     for (const level of ["xhigh", "max"]) {
       const option = el.QuickEffort.querySelector('option[value="' + level + '"]');
@@ -977,7 +974,7 @@
     el.KeyMask.hidden = !connected || !!el.Key.value;
     el.Fetch.textContent = t(busy === "catalog" ? "fetching" : "fetch");
     for (const input of [el.Key, el.Search, el.Forget, el.Cancel]) input.disabled = locked || !!sending;
-    for (const input of [el.Limit, el.LimitToggle]) input.disabled = (locked && !applying) || !!sending;
+    el.Limit.disabled = (locked && !applying) || !!sending;
     el.Fetch.disabled = locked || !!sending || (!el.Key.value.trim() && !connected);
     el.Model.disabled = (locked && !applying) || !!sending || !ids.length;
     el.Save.disabled = locked || !!sending || !dirty || !el.Model.value || (pending.size > 0 && !!el.Key.value);
@@ -1082,7 +1079,6 @@
   }
   function resetForm() {
     modelFailed = false;
-    allLimits = false;
     el.Key.value = el.Search.value = "";
     el.Credentials.open = !config?.connected;
     loaded = false;
@@ -2187,7 +2183,6 @@
   };
   el.Filter.oninput = renderChats;
   el.Search.oninput = () => { showModels(el.Model.value); render(); };
-  el.LimitToggle.onclick = () => { allLimits = !allLimits; updateModelOptions(); };
   for (const node of [el.Model, el.Limit]) node.onchange = () => {
     updateModelOptions();
     void applyModel();

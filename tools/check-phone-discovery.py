@@ -97,6 +97,15 @@ class DiscoveryChecks(unittest.TestCase):
         self.assertIn("HardwareInterface", run.call_args.args[0][-1])
         self.assertNotIn("Test-Connection", run.call_args.args[0][-1])
 
+    def test_inventory_error_is_distinct_from_confirmed_empty_network(self):
+        results = [SimpleNamespace(returncode=1, stdout=""), SimpleNamespace(returncode=0, stdout="invalid"),
+                   discovery.subprocess.TimeoutExpired("adapter inventory", 12), SimpleNamespace(returncode=0, stdout="[]")]
+        with patch.object(discovery.os, "name", "nt"), patch.object(discovery.subprocess, "run", side_effect=results):
+            for _ in range(3):
+                with self.assertRaises(discovery.InterfaceReadError):
+                    discovery.discover_lan_interfaces()
+            self.assertEqual(discovery.discover_lan_interfaces(), [])
+
     def test_announcement_uses_exact_interface_and_no_pairing_properties(self):
         state = self.announcer.start(self.hostname, "192.168.10.15", 8899, "1.0.25")
         self.assertTrue(state["available"])

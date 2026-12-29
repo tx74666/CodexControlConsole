@@ -1,5 +1,6 @@
 """The scene, not file recency or the editable library, decides what is shown."""
 import io
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -64,6 +65,47 @@ class SceneTest(unittest.TestCase):
         self.assertEqual(self.reader.snapshot()["missing"], 1)
         with self.assertRaises(ValueError):
             self.reader.image(query + "full")
+
+    def test_member_status_source_and_saved_directory(self):
+        source = "3f787b84539f810c8e55cac66f0d7d4b"
+        pages = ("  m_SourceReference: https://app.notion.com/p/" + source + "\n"
+                 "  m_ImagePages: []\n  m_TextPages:\n"
+                 "  - m_Title: Person\n    m_Body: Others\n"
+                 "  - m_Title: History\n    m_Body: Past work\n"
+                 "  m_Chapters:\n  - m_Id: g\n    m_Title: Others\n"
+                 "  - m_Id: person\n    m_ParentId: g\n    m_TextStart: 0\n    m_TextCount: 1\n"
+                 "  - m_Id: history\n    m_ParentId: person\n    m_TextStart: 1\n    m_TextCount: 1\n"
+                 "  m_HomePages:\n  - m_IsDirectory: 1\n    m_Title: Member Area\n"
+                 "    m_Columns:\n    - m_ChapterId: g\n      m_ChildIds: [person]\n")
+        edition = self.asset("pages", "b"*32, pages)
+        before = self.reader.snapshot()["boards"][0]
+        self.assertEqual(before["directory"]["groups"], [])
+        self.assertFalse(before["texts"])
+        sha = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+        roster = {"schema": 1, "sourceId": source, "sourceEditedUtc": "2026-12-17T05:19:23Z",
+                  "reviewedOn": "2026-12-29", "baseEditionSha256": sha(edition),
+                  "baseContentSha256": sha(edition.with_name("bound.asset")),
+                  "groups": [{"name": "Others", "nameZh": "其他", "members": [
+                      {"id": "f"*32, "name": "Person", "role": "Guest", "info": "", "codes": [],
+                       "children": [{"title": "History", "id": "e"*32, "body": "Past work"}]}]}]}
+        file = self.write("Tools/DeveloperSpace/MemberArea.json", json.dumps(roster))
+        reviewed = self.reader.snapshot()["boards"][0]
+        self.assertEqual(before["key"], reviewed["key"])
+        self.assertTrue(reviewed["directory"]["pending"])
+        self.assertEqual(reviewed["directory"]["groups"][0]["members"][0]["id"], "f"*32)
+        self.assertIn("Guest", reviewed["texts"][0]["body"])
+        roster["groups"][0]["members"] *= 2
+        file.write_text(json.dumps(roster), encoding="utf-8")
+        self.assertFalse(self.reader.snapshot()["boards"][0]["directory"]["groups"])
+        roster["groups"][0]["members"].pop()
+        file.write_text(json.dumps(roster), encoding="utf-8")
+        self.asset("pages", "b"*32, pages + "\n")
+        self.assertFalse(self.reader.snapshot()["boards"][0]["directory"]["groups"])
+        self.asset("pages", "b"*32, pages.replace("Member Area", "Member Area · 2026-12-17"))
+        saved = self.reader.snapshot()["boards"][0]["directory"]
+        self.assertFalse(saved["pending"])
+        self.assertEqual(saved["date"], "2026-12-17")
+        self.assertEqual(saved["groups"][0]["members"][0]["children"], [1])
 
     def test_no_path_access_or_stale_fallback(self):
         self.reader.snapshot()

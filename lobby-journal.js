@@ -15,6 +15,7 @@
   const $ = selector => root.querySelector(selector);
   let data, selected, section = "news", busy = false, dirty = false, conflict = false;
   let notice = "", error = false, backupTimer;
+  const removed = [];
   const active = () => data?.entries.find(row => row.id === selected);
   const items = () => data?.entries.filter(row => row.section === section) || [];
   const releases = () => sections.flatMap(key => data.entries.filter(row => row.published && row.section === key));
@@ -44,7 +45,6 @@
               <label><input type="checkbox" class="lj-include"><span data-cn="列入发布清单" data-en="Include in release"></span></label>
               <button type="button" class="ghost-button lj-up">↑</button>
               <button type="button" class="ghost-button lj-down">↓</button>
-              <button type="button" class="ghost-button lj-delete" data-cn="删除" data-en="Delete"></button>
             </div>
             <input class="lj-title" type="text" maxlength="80" dir="auto" autocomplete="off">
             <textarea class="lj-body" maxlength="12000" dir="auto" rows="10"></textarea>
@@ -54,6 +54,7 @@
         </div>
         <div class="lj-footer">
           <span class="lj-notice" role="status"></span>
+          <button type="button" class="ghost-button lj-undo" data-cn="撤销删除" data-en="Undo delete" hidden></button>
           <button type="button" class="ghost-button lj-reload" data-cn="重新载入" data-en="Reload"></button>
           <button type="button" class="ghost-button lj-save" data-cn="保存草稿" data-en="Save draft"></button>
           <button type="button" class="ghost-button lj-review" data-cn="预览发布" data-en="Review release"></button>
@@ -93,6 +94,8 @@
     $(".lj-save").disabled = !dirty || conflict;
     $(".lj-review").disabled = !data || data.revision === "initial" || dirty || conflict || !["public", "local"].includes(data.target);
     $(".lj-new").disabled = !data || data.entries.length >= 60;
+    $(".lj-undo").hidden = !removed.length;
+    $(".lj-undo").disabled = $(".lj-new").disabled;
     fields.disabled = busy;
   }
 
@@ -108,6 +111,8 @@
     $(".lj-entries").replaceChildren(...list.map(row => {
       const button = element("button", "");
       button.type = "button";
+      button.dataset.entry = row.id;
+      button.setAttribute("aria-haspopup", "menu");
       button.setAttribute("aria-current", String(row.id === selected));
       button.append(element("strong", row.title.trim() || t("未命名", "Untitled")),
         element("small", row.date + " · " + (row.published ? t("已列入", "In release") : t("草稿", "Draft"))));
@@ -188,6 +193,7 @@
       }
       if (!Array.isArray(result.entries) || typeof result.revision !== "string") throw new Error(t("数据格式不正确。", "Unexpected response."));
       const first = !data;
+      if (load || publish) removed.length = 0;
       data = result;
       dirty = false;
       conflict = false;
@@ -242,23 +248,57 @@
       changed();
     });
   }
-  function move(delta) {
+  function move(delta, row = active()) {
     const list = items(), entries = data.entries;
-    const i = entries.indexOf(active()), j = entries.indexOf(list[list.indexOf(active()) + delta]);
+    const i = entries.indexOf(row), j = entries.indexOf(list[list.indexOf(row) + delta]);
     if (i < 0 || j < 0) return;
     [entries[i], entries[j]] = [entries[j], entries[i]];
     changed();
     drawList();
-    $(".lj-entries [aria-current=true]").scrollIntoView({ block: "nearest" });
+    $(".lj-entries").children[list.indexOf(row) + delta]?.scrollIntoView({ block: "nearest" });
   }
   $(".lj-up").onclick = () => move(-1);
   $(".lj-down").onclick = () => move(1);
-  $(".lj-delete").onclick = () => {
-    if (!window.confirm(t("从草稿中删除这篇文章？", "Delete this entry from the draft?"))) return;
-    data.entries = data.entries.filter(item => item.id !== selected);
+  function removeEntry(row) {
+    const index = data.entries.indexOf(row);
+    if (busy || index < 0) return;
+    const list = items(), position = list.indexOf(row);
+    removed.push({row, index, next: data.entries[index + 1]?.id});
+    data.entries.splice(index, 1);
+    if (selected === row.id) selected = (list[position + 1] || list[position - 1])?.id;
     changed();
+    backup();
+    if (!conflict) notice = t("已从草稿删除", "Removed from draft") + " · " + (row.title.trim() || t("未命名", "Untitled"));
     draw();
+  }
+  $(".lj-undo").onclick = () => {
+    if (busy || !removed.length || data.entries.length >= 60) return;
+    const {row, index, next} = removed.pop();
+    const before = data.entries.findIndex(entry => entry.id === next);
+    data.entries.splice(before < 0 ? index : before, 0, row);
+    section = row.section;
+    selected = row.id;
+    changed();
+    backup();
+    draw();
+    $(".lj-entries [aria-current=true]").scrollIntoView({block:"nearest"});
   };
+  $(".lj-work").addEventListener("contextmenu", event => {
+    if (!data || busy || event.defaultPrevented || !window.ConsoleContext) return;
+    const button = event.target.closest("[data-entry]");
+    const row = button ? data.entries.find(entry => entry.id === button.dataset.entry) :
+      event.target.closest(".lj-editor") && active();
+    if (!row) return;
+    const list = items(), i = list.indexOf(row);
+    const actions = [
+      {id:"copyEntry", icon:"copy", label:t("复制文章", "Copy entry"),
+        run:() => window.ConsoleContext.copy([row.title, row.body].filter(Boolean).join("\n\n"))},
+      {id:"up", label:t("上移", "Move up"), disabled:i <= 0, run:() => move(-1, row)},
+      {id:"down", label:t("下移", "Move down"), disabled:i === list.length - 1, run:() => move(1, row)},
+      {id:"delete", label:t("删除文章", "Delete entry"), danger:true, run:() => removeEntry(row)}
+    ];
+    window.ConsoleContext.open(event, actions, row.title.trim() || t("未命名", "Untitled"));
+  });
   $(".lj-save").onclick = () => request("save");
   $(".lj-review").onclick = () => {
     if (!data || busy || dirty || conflict) return;
@@ -289,6 +329,7 @@
   $(".lj-back").onclick = () => dialog.close();
   $(".lj-confirm").onclick = () => request("publish");
   window.addEventListener("pagehide", backup);
+  window.LobbyJournal = {hasDraft:() => dirty || busy || dialog.open};
   window.addEventListener("beforeunload", event => {
     if (!backup() || busy) { event.preventDefault(); event.returnValue = ""; }
   });

@@ -78,26 +78,28 @@ Missing identity fails closed; callers must not persist an empty fingerprint.
 
 _INTERFACE_SCRIPT = r"""$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+# Query the same Windows network providers once, without loading NetTCPIP
+# for each interface. Operational status 1 = Up, address family 2 = IPv4.
+$ns = 'root/StandardCimv2'
+$adapters = @(Get-CimInstance -Namespace $ns -ClassName MSFT_NetAdapter | Where-Object { $_.InterfaceOperationalStatus -eq 1 -and $_.HardwareInterface })
+$ips = @(Get-CimInstance -Namespace $ns -ClassName MSFT_NetIPAddress | Where-Object { $_.AddressFamily -eq 2 })
+$routes = @(Get-CimInstance -Namespace $ns -ClassName MSFT_NetRoute | Where-Object { $_.AddressFamily -eq 2 -and $_.DestinationPrefix -eq '0.0.0.0/0' -and $_.NextHop -and $_.NextHop -ne '0.0.0.0' })
+$connections = @(Get-CimInstance -Namespace $ns -ClassName MSFT_NetConnectionProfile)
 $rows = @()
-foreach ($adapter in (Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $_.HardwareInterface })) {
-  $config = Get-NetIPConfiguration -InterfaceIndex $adapter.ifIndex
-  $gateways = @($config.IPv4DefaultGateway | Where-Object { $_.NextHop -and $_.NextHop -ne '0.0.0.0' })
-  $profiles = @(Get-NetConnectionProfile -InterfaceIndex $adapter.ifIndex -ErrorAction SilentlyContinue)
+foreach ($adapter in $adapters) {
+  $addresses = @($ips | Where-Object { $_.InterfaceIndex -eq $adapter.InterfaceIndex })
+  $gateways = @($routes | Where-Object { $_.InterfaceIndex -eq $adapter.InterfaceIndex })
+  $profiles = @($connections | Where-Object { $_.InterfaceIndex -eq $adapter.InterfaceIndex })
   $gateway = ''
   $profile = ''
   if ($gateways.Count -eq 1) { $gateway = [string]$gateways[0].NextHop }
   if ($profiles.Count -eq 1) { $profile = [string]$profiles[0].Name }
-  $gatewayMac = ''
-  if ($gateway) {
-    $neighbor = @(Get-NetNeighbor -InterfaceIndex $adapter.ifIndex -IPAddress $gateway -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.State -in @('Reachable','Stale','Delay','Probe','Permanent') })
-    if ($neighbor.Count -eq 1) { $gatewayMac = [string]$neighbor[0].LinkLayerAddress }
-  }
-  foreach ($address in $config.IPv4Address) {
+  foreach ($address in $addresses) {
     $rows += [PSCustomObject]@{
       address = [string]$address.IPAddress; name = [string]$adapter.Name
       adapterGuid = [string]$adapter.InterfaceGuid
       networkProfile = $profile; gateway = $gateway
-      gatewayMac = $gatewayMac; hardwareInterface = $true
+      hardwareInterface = $true
     }
   }
 }
@@ -105,8 +107,12 @@ ConvertTo-Json -InputObject @($rows) -Compress
 """
 
 
+class InterfaceReadError(RuntimeError):
+    """The adapter query failed before returning a trustworthy inventory."""
+
+
 def discover_lan_interfaces():
-    """Read active physical IPv4 adapters and existing neighbor cache once."""
+    """Read only the physical IPv4 adapters, active gateways and profiles."""
     if os.name != "nt":
         return []
     try:
@@ -114,12 +120,12 @@ def discover_lan_interfaces():
                                  _INTERFACE_SCRIPT], capture_output=True, encoding="utf-8",
                                 timeout=12, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if result.returncode:
-            return []
+            raise InterfaceReadError("网络信息读取失败。")
         rows = json.loads(result.stdout.lstrip("\ufeff"))
         if isinstance(rows, dict):
             rows = [rows]
         if not isinstance(rows, list):
-            return []
+            raise InterfaceReadError("网络信息格式错误。")
         interfaces, seen = [], set()
         for row in rows:
             if not isinstance(row, dict) or row.get("hardwareInterface") is not True:
@@ -134,8 +140,8 @@ def discover_lan_interfaces():
                                "networkProfile": row.get("networkProfile", ""), "gateway": row.get("gateway", ""),
                                "gatewayMac": row.get("gatewayMac", ""), "hardwareInterface": True})
         return interfaces
-    except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
-        return []
+    except (OSError, ValueError, TypeError, subprocess.TimeoutExpired) as error:
+        raise InterfaceReadError("暂时无法读取网络信息。") from error
 
 
 class DiscoveryAnnouncer:

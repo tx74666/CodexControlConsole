@@ -14,10 +14,11 @@
   const el = id => document.getElementById(id);
   const MUSIC_TIERS = [{ value: "first", number: "1", suffix: "st" }, { value: "second", number: "2", suffix: "nd" }, { value: "third", number: "3", suffix: "rd" }];
   const state = { paired: false, generation: 0, busy: false, tab: "work", inbox: "inbox", dashboard: null, reader: null, readerSequence: 0, mutationBusy: false, font: 18, headings: new Map(), music: { tracks: [], selected: null, loaded: false, loading: false, sequence: 0, playSequence: 0, lyricsSequence: 0, tier: "", visible: 60, repeat: "all", lyrics: [], synced: false, activeLine: -1 } };
-  const UI_SCRIPTS = ["mobile.js", "mobile-dialogue.js", "mobile-handoff.js", "mobile-api.js", "plan-inbox.js", "console-ai-voice.js", "workflow-panel.js", "codex-work-panel.js", "incubator-panel.js", "conversations-panel.js"];
+  const UI_SCRIPTS = ["mobile.js", "mobile-dialogue.js", "mobile-handoff.js", "mobile-api.js", "plan-inbox.js", "console-ai-voice.js", "workflow-panel.js", "codex-work-panel.js", "incubator-panel.js", "conversations-panel.js", "model-review/voice.js", "model-review/review.js"];
   const UPDATE_KEY = "codexPhone.connectedUiUpdate.v1";
   const uiUpdate = { loaded: loadedUiVersion(), actual: "", checking: false, preparing: false, reloading: false, timer: 0, trusted: false, reason: "" };
-  const versionNotice = document.createElement("p"); versionNotice.className = "notice"; versionNotice.hidden = true; versionNotice.setAttribute("role", "status"); el("main").prepend(versionNotice);
+  const versionNotice = document.createElement("p"); versionNotice.className = "notice phone-update-notice"; versionNotice.hidden = true; versionNotice.setAttribute("role", "status"); el("main").prepend(versionNotice);
+  let pairingView = "", suspended = false;
   const livePlan = { snapshot: null, timer: null, busy: false, controller: null };
   const transferPanel = window.CodexTransferPanel?.create(el("phoneTransferPanel"), {
     phone: true,
@@ -32,11 +33,11 @@
   const mainTabs = ["api", "plan", "music", "transfer", "more"];
   function primaryTab() {
     if (state.tab === "work") return workView;
-    return state.tab === "documents" ? "more" : state.tab;
+    return ["documents", "review"].includes(state.tab) ? "more" : state.tab;
   }
   function renderNavigation() {
     const current = primaryTab();
-    for (const button of document.querySelectorAll("[data-tab]")) button.setAttribute("aria-pressed", String(button.dataset.tab === current));
+    for (const button of document.querySelectorAll("[data-tab]")) if (!button.closest?.("#modelReview")) button.setAttribute("aria-pressed", String(button.dataset.tab === current));
   }
   // Older bookmarks still reach the corresponding list, without loading a legacy workspace.
   function currentWorkView(value) {
@@ -86,12 +87,36 @@
     phonePlan?.setActive(active && workView === "plan", state.paired && state.tab === "work" && workView === "plan");
     phoneApi?.setActive(active && workView === "api");
   }
+  window.addEventListener("review-auth-lost", onAssistantAuth);
+  el("openReview")?.addEventListener("click", () => selectTab("review"));
   el("openDocuments").addEventListener("click", () => selectTab("documents"));
   const initialTab = new URL(window.location.href).searchParams.get("tab") || new URL(window.location.href).searchParams.get("view");
-  if (["work", "transfer", "music", "more", "documents"].includes(initialTab)) state.tab = initialTab;
+  if (["work", "transfer", "music", "more", "documents", "review"].includes(initialTab)) state.tab = initialTab;
   if (initialTab === "api" || initialTab === "plan") workView = initialTab;
   if (initialTab === "tasks") { workView = "plan"; planTools.open = true; }
   selectWorkView(workView);
+  // iOS moves the visual viewport when the keyboard covers the layout viewport.
+  if (window.visualViewport?.addEventListener && window.requestAnimationFrame) {
+    const viewport = window.visualViewport, root = document.documentElement;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const field = document.activeElement;
+      const editing = field?.isContentEditable || field?.matches?.("textarea, input:not([type=range]):not([type=file]):not([type=checkbox])");
+      const covered = Math.round(window.innerHeight - viewport.height - viewport.offsetTop);
+      const keyboard = editing && Math.abs(viewport.scale - 1) < .05 && covered > 110 ? covered : 0;
+      root.toggleAttribute("data-phone-keyboard", Boolean(keyboard));
+      root.style.setProperty("--phone-keyboard", keyboard + "px");
+      if (keyboard) root.style.setProperty("--phone-view-height", Math.round(viewport.height) + "px");
+      else root.style.removeProperty("--phone-view-height");
+    };
+    const schedule = () => { if (!frame) frame = window.requestAnimationFrame(measure); };
+    for (const event of ["resize", "scroll"]) viewport.addEventListener(event, schedule, {passive: true});
+    window.addEventListener("resize", schedule);
+    document.addEventListener("focusin", schedule);
+    document.addEventListener("focusout", schedule);
+    measure();
+  }
   const node = (tag, text = "", className = "") => {
     const result = document.createElement(tag);
     if (text) result.textContent = String(text);
@@ -130,7 +155,7 @@
       !media.some(item => item.paused === false) && !document.querySelectorAll("iframe").length &&
       !document.querySelectorAll("dialog[open]").length &&
       !(editing && (editing.isContentEditable || ["TEXTAREA", "INPUT"].includes(editing.tagName))) &&
-      !phonePlan?.hasDraft() && !phoneApi?.hasDraft() &&
+      !phonePlan?.hasDraft() && !phoneApi?.hasDraft() && !window.ReviewPanel?.busy() &&
       (!transferPanel || typeof transferPanel.hasDraft === "function" && !transferPanel.hasDraft()) &&
       !packInput.disabled && !ideaReceiver?.isBusy();
   }
@@ -161,7 +186,12 @@
     if (!target || target === uiUpdate.loaded || uiUpdate.reloading || uiUpdate.preparing) return;
     if (!uiUpdate.loaded) { versionWarning("加载时的组件版本无法核验，暂缓自动重开以保护草稿。"); return; }
     if (!newerUiVersion(target, uiUpdate.loaded)) { versionWarning("电脑版本较旧或尚未核验，等待电脑更新；不会自动退回旧界面。"); return; }
-    if (!reloadIsIdle()) { versionWarning("等待编辑、录音、上传、操作或音乐播放结束后自动更新。"); return; }
+    if (!reloadIsIdle()) {
+      const reason = phonePlan?.hasDraft() ? "等待计划保存" : phoneApi?.hasDraft() ? "等待对话或草稿处理完毕" :
+        !el("musicAudio").paused ? "等待音乐暂停" : "等待当前操作结束";
+      versionWarning(reason + "后自动更新。");
+      return;
+    }
     uiUpdate.preparing = true;
     try {
       const attempt = JSON.parse(sessionStorage.getItem(UPDATE_KEY) || "null");
@@ -231,7 +261,7 @@
         ...(payload === undefined ? {} : { body: JSON.stringify(payload) })
       });
       if (generation !== state.generation) throw Object.assign(new Error("已取消旧的请求。"), { cancelled: true });
-      if (response.status === 401) {
+      if (response.status === 401 || response.status === 403 && ["status", "dashboard"].includes(endpoint)) {
         showPair(endpoint === "pair" ? "配对码无效或已过期，请输入电脑显示的新配对码。" : "配对已过期或已被电脑断开，请重新输入配对码。");
         throw Object.assign(new Error("需要重新配对。"), { auth: true });
       }
@@ -239,6 +269,14 @@
       try { result = await response.json(); } catch { throw new Error("电脑返回的数据暂时无法读取，请刷新重试。"); }
       if (generation !== state.generation) throw Object.assign(new Error("已取消旧的请求。"), { cancelled: true });
       if (!response.ok) throw new Error(result.error || `请求失败（${response.status}）。`);
+      if (endpoint === "dashboard" || endpoint === "status" && result.paired) {
+        const view = response.headers?.get?.("X-Console-Pairing") || "";
+        if (pairingView && pairingView !== view) {
+          showPair("配对已变更，请重新连接。");
+          throw Object.assign(new Error("配对已变更。"), {auth: true});
+        }
+        pairingView = view;
+      }
       return result;
     } catch (error) {
       if (generation !== state.generation && !error.auth) throw Object.assign(new Error("已取消旧的请求。"), { cancelled: true });
@@ -249,8 +287,19 @@
     } finally { window.clearTimeout(timer); if (livePlan.controller === controller) livePlan.controller = null; }
   }
 
-  function clearPrivate() {
-    phonePlan?.clear(); phoneApi?.clear();
+  function clearPrivate(pause = false) {
+    suspended = pause;
+    if (el("modelReview")) el("modelReview").hidden = true;
+    if (!pause) window.ReviewPanel?.clear();
+    if (pause) {
+      window.ReviewVoice?.stop();
+      phonePlan?.setActive(false, true);
+      phoneApi?.setActive(false);
+    } else {
+      pairingView = "";
+      phonePlan?.clear();
+      phoneApi?.clear();
+    }
     transferPanel?.clear();
     packInput.value = "";
     notice("phoneIdeaImportStatus");
@@ -275,8 +324,11 @@
   }
   function showOffline(error) {
     if (!livePlan.snapshot) { try { livePlan.snapshot = validateLivePlan(JSON.parse(localStorage.getItem("codexPhone.planSnapshot.v1") || "null")); } catch { /* No valid saved task snapshot. */ } }
-    clearPrivate(); el("pairScreen").hidden = true; el("offlineScreen").hidden = false;
-    el("connectionLabel").textContent = "连接中断"; notice("offlineNotice", error.message, true);
+    // Leave pending edits in memory only. Expiration, logout and a different pairing still clear them.
+    clearPrivate(suspended || (state.paired && Boolean(phonePlan?.hasDraft() || phoneApi?.hasDraft() || window.ReviewPanel?.busy())));
+    el("pairScreen").hidden = true; el("offlineScreen").hidden = false;
+    el("connectionLabel").textContent = "连接中断";
+    notice("offlineNotice", error.message + (suspended ? " 草稿保留在此页，请勿刷新。重连不会自动发送。" : ""), true);
     if (livePlan.snapshot) renderPlan({ plan: livePlan.snapshot.plan, label: `上次同步 · ${date(livePlan.snapshot.updatedAt)}。当前无法连接电脑。` }, "offlineTaskGroups", "offlinePlanNotice");
   }
   function failure(error, id = "appNotice") {
@@ -299,7 +351,7 @@
       const status = await api("status");
       if (status.version) renderVersion(status.version);
       if (status.paired && (!launchPairing || status.remembered)) {
-        if (launchPairing) state.tab = initialTab === "transfer" ? "transfer" : "work";
+        if (launchPairing) state.tab = ["transfer", "review"].includes(initialTab) ? initialTab : "work";
         launchPairing = null;
         await refreshDashboard(); void pollLivePlan(); return;
       }
@@ -308,7 +360,7 @@
         if (pairing.invalid) { showPair("二维码无效，请重新扫描电脑 Console 的连接二维码，或使用配对码。"); return; }
         notice("pairNotice", "正在连接并记住这台手机…");
         await api("pair", { ...pairing, remember: Boolean(el("pairRemember").checked), deviceName: phoneDeviceName() });
-        state.tab = initialTab === "transfer" ? "transfer" : "work";
+        state.tab = ["transfer", "review"].includes(initialTab) ? initialTab : "work";
         await refreshDashboard(); void pollLivePlan(); return;
       }
       if (!status.paired) { showPair(); return; }
@@ -325,6 +377,7 @@
     if (generation !== state.generation) return;
     if (!data || typeof data !== "object" || !data.documents || !data.device) throw new Error("电脑返回的页面数据不完整，请重试。");
     closeReader(false);
+    suspended = false;
     state.dashboard = data; state.paired = true; uiUpdate.trusted = true;
     renderVersion(data.version);
     el("pairScreen").hidden = true; el("offlineScreen").hidden = true; el("appScreen").hidden = false; el("bottomNav").hidden = false;
@@ -342,7 +395,11 @@
   function selectTab(value) {
     if (value === "tasks") { value = "plan"; planTools.open = true; }
     if (value === "device") value = "documents";
-    const panels = ["work", "transfer", "music", "documents", "more"];
+    const panels = ["work", "transfer", "music", "documents", "more", "review"];
+    if (state.tab === "review" && value !== "review" && window.ReviewVoice?.busy()) {
+      notice("appNotice", "请先保存或取消当前语音留言。", true);
+      return;
+    }
     const previous = state.tab, previousView = workView;
     if (value === "api" || value === "plan") {
       if (!selectWorkView(value)) return;
@@ -354,6 +411,7 @@
     for (const tab of panels) el(tab + "Panel").hidden = tab !== value;
     el("tasksPanel").hidden = value !== "work" || workView !== "plan";
     el("devicePanel").hidden = value !== "documents";
+    if (el("modelReview")) el("modelReview").hidden = value !== "review" || !state.paired;
     transferPanel?.setActive(value === "transfer" && state.paired);
     syncWorkPanelActivity();
     renderNavigation();
@@ -941,12 +999,16 @@
   el("offlineRetry").addEventListener("click", () => void bootstrap());
   el("logoutButton").addEventListener("click", async () => {
     if (state.busy || state.mutationBusy) return;
+    if (window.ReviewPanel?.busy()) {
+      notice("appNotice", "请先保存作品评审中的修改。", true);
+      return;
+    }
     setBusy(true);
     try { await api("logout", {}); showPair("已断开这台手机。"); }
     catch (error) { failure(error); }
     finally { setBusy(false); }
   });
-  for (const button of document.querySelectorAll("[data-tab]")) button.addEventListener("click", () => selectTab(button.dataset.tab));
+  for (const button of document.querySelectorAll("[data-tab]")) if (!button.closest?.("#modelReview")) button.addEventListener("click", () => selectTab(button.dataset.tab));
   for (const button of document.querySelectorAll("[data-inbox]")) button.addEventListener("click", () => { state.inbox = button.dataset.inbox; renderInbox(); });
   el("readerBack").addEventListener("click", () => closeReader(true));
   el("readerLater").addEventListener("click", () => void moveReader("later"));
@@ -960,8 +1022,7 @@
     window.clearTimeout(uiUpdate.timer); uiUpdate.timer = 0;
     window.clearTimeout(livePlan.timer); livePlan.timer = null;
     if (document.hidden && livePlan.controller) { state.generation += 1; livePlan.controller.abort(); livePlan.controller = null; livePlan.busy = false; }
-    syncWorkPanelActivity();
-    if (document.hidden || state.busy) return;
+    if (document.hidden || state.busy) { syncWorkPanelActivity(); return; }
     if (!state.paired) { if (uiUpdate.trusted) await checkConnectedVersion(); return; }
     try { const result = await api("status"); if (!result.paired) showPair("配对已过期，请重新连接电脑。"); else renderVersion(result.version); }
     catch (error) { failure(error); }

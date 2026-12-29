@@ -11,21 +11,25 @@
   <link rel="manifest" href="/mobile.webmanifest">
   <link rel="apple-touch-icon" href="/phone/phone-icon-180.png?v=phone-white-72" sizes="180x180">
   <link rel="icon" href="/phone/phone-icon-192.png?v=phone-white-72" type="image/png">
-  <link rel="stylesheet" href="/mobile.css?v=console-mobile-1.2.45">
-  <link rel="stylesheet" href="/transfer-panel.css?v=console-mobile-1.2.45">
-  <script src="/transfer-panel.js?v=console-mobile-1.2.45" defer></script>
+  <link rel="stylesheet" href="/mobile.css?v=console-mobile-1.2.50">
+  <link rel="stylesheet" href="/transfer-panel.css?v=console-mobile-1.2.50">
+  <script src="/transfer-panel.js?v=console-mobile-1.2.50" defer></script>
   <!-- Older paired pages check these URLs before upgrading. Modern phones skip the retired scripts. -->
-  <script src="/workflow-panel.js?v=console-mobile-1.2.45" nomodule defer></script>
-  <script src="/codex-work-panel.js?v=console-mobile-1.2.45" nomodule defer></script>
-  <script src="/incubator-panel.js?v=console-mobile-1.2.45" nomodule defer></script>
-  <script src="/conversations-panel.js?v=console-mobile-1.2.45" nomodule defer></script>
-  <link rel="stylesheet" href="/mobile-dialogue.css?v=console-mobile-1.2.45">
-  <script src="/mobile-dialogue.js?v=console-mobile-1.2.45" nomodule defer></script>
-  <script src="/mobile-handoff.js?v=console-mobile-1.2.45" defer></script>
-  <script src="/console-ai-voice.js?v=console-mobile-1.2.45" defer></script>
-  <script src="/plan-inbox.js?v=console-mobile-1.2.45" defer></script>
-  <script src="/mobile-api.js?v=console-mobile-1.2.45" defer></script>
-  <script src="/mobile.js?v=console-mobile-1.2.45" defer></script>
+  <script src="/workflow-panel.js?v=console-mobile-1.2.50" nomodule defer></script>
+  <script src="/codex-work-panel.js?v=console-mobile-1.2.50" nomodule defer></script>
+  <script src="/incubator-panel.js?v=console-mobile-1.2.50" nomodule defer></script>
+  <script src="/conversations-panel.js?v=console-mobile-1.2.50" nomodule defer></script>
+  <link rel="stylesheet" href="/mobile-dialogue.css?v=console-mobile-1.2.50">
+  <script src="/mobile-dialogue.js?v=console-mobile-1.2.50" nomodule defer></script>
+  <script src="/mobile-handoff.js?v=console-mobile-1.2.50" defer></script>
+  <script src="/console-ai-voice.js?v=console-mobile-1.2.50" defer></script>
+  <script src="/plan-inbox.js?v=console-mobile-1.2.50" defer></script>
+  <script src="/mobile-api.js?v=console-mobile-1.2.50" defer></script>
+  <link rel="stylesheet" href="/model-review/review.css?v=console-mobile-1.2.50">
+  <link rel="stylesheet" href="/model-review/voice.css?v=console-mobile-1.2.50">
+  <script src="/model-review/voice.js?v=console-mobile-1.2.50" defer></script>
+  <script src="/model-review/review.js?v=console-mobile-1.2.50" defer></script>
+  <script src="/mobile.js?v=console-mobile-1.2.50" defer></script>
 </head>
 <body>
   <header class="app-header" id="appHeader">
@@ -137,9 +141,14 @@
         <details class="document-section"><summary>参考资料 <span class="muted small">给人看</span></summary><div id="referenceList" class="card-stack"></div></details>
         <details class="document-section"><summary>AI 原始记录 <span class="muted small">需要时展开</span></summary><div id="recordList" class="card-stack"></div></details>
       </section>
+      <section id="reviewPanel" class="tab-panel" hidden aria-label="作品评审">
+        <article id="modelReview" data-phone data-swipe-ignore hidden></article>
+      </section>
       <section id="morePanel" class="tab-panel" hidden aria-label="更多">
         <h2>更多</h2>
-        <div class="phone-link-list"><button id="openDocuments" type="button">文档、资源库与设备概况</button></div>
+        <div class="phone-link-list">
+          <button id="openReview" type="button">作品评审 · 图片与 3D</button>
+          <button id="openDocuments" type="button">文档、资源库与设备概况</button></div>
         <details class="session-settings"><summary>连接管理</summary><p class="muted small">断开后需重新扫码或输入配对码。</p><button id="logoutButton" type="button" class="secondary">断开并忘记这台手机</button></details>
       </section>
     </div>

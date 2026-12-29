@@ -1,0 +1,11 @@
+{
+  "name": "console-model-review-build",
+  "private": true,
+  "scripts": { "build": "node build.mjs && node demos.mjs" },
+  "dependencies": {
+    "esbuild": "0.25.10",
+    "fflate": "0.8.2",
+    "gltf-validator": "2.0.0-dev.3.10",
+    "three": "0.180.0"
+  }
+}

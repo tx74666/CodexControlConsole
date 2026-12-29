@@ -26,10 +26,11 @@ import threading
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+import model_review
 from workspace_plan import MAX_PLAN_BYTES, normalize_actual_plan
 from transfer_store import TransferError, read_transfer_request, send_transfer_attachment
 from phone_device_store import DeviceStoreError, REMEMBER_TTL, TOKEN_PATTERN
-from phone_discovery import discover_lan_interfaces
+from phone_discovery import InterfaceReadError, discover_lan_interfaces
 from workflow_service import WorkflowError
 from workflow_models import WorkflowModelError
 from workflow_http import workflow_get, workflow_post, workflow_import_idea, workflow_upload_dialogue, send_workflow_events
@@ -53,7 +54,11 @@ REMEMBER_COOKIE_NAME = "codex_phone_device"
 PLAN_SYNC_PREFIX = "/api/phone/plan-sync/"
 PLAN_SYNC_ORIGIN = "https://tx74666.github.io"
 NETWORK_WARNING = "只在你信任的同一 Wi-Fi 内使用。当前连接未加密；电脑关闭、休眠或关闭手机入口后不能访问。"
+REVIEW_PREFIX = "/api/phone/model-review"
 ASSETS = {
+    **{"/model-review/" + name: "model-review/" + name for name in (
+        "review.js", "review.css", "voice.js", "voice.css", "viewer.js", "three-bundle.js",
+        "demos/tide.glb", "demos/foundry.glb", "demos/astral.glb")},
     "/": "mobile.html", "/mobile.html": "mobile.html",
     "/resources.html": "resources.html", "/resources.js": "resources.js", "/resources.css": "resources.css",
     "/mobile.css": "mobile.css", "/mobile.js": "mobile.js",
@@ -147,7 +152,7 @@ class _PhoneHandler(BaseHTTPRequestHandler):
         # Cross-origin links still receive no Referer with this policy.
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         if cookie:
             for value in cookie if isinstance(cookie, (list, tuple)) else [cookie]:
                 self.send_header("Set-Cookie", value)
@@ -305,9 +310,11 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                     if session.get("remembered"):
                         result.update({"remembered": True,
                                        "connectionUrl": companion.connection_url})
-                    self._send(result)
+                    self._send(result, headers={"X-Console-Pairing": session.get("deviceId") or session["viewId"]})
                 return
             session = companion.session(self._token(), self.client_address[0])
+            if parsed.path == REVIEW_PREFIX or parsed.path.startswith(REVIEW_PREFIX + "/"):
+                return self._review(companion, parsed)
             if parsed.path.startswith("/api/phone/resources/"):
                 if companion.resource_service is None:
                     raise PhoneRequestError("电脑端资源库尚未更新。", 503)
@@ -345,7 +352,8 @@ class _PhoneHandler(BaseHTTPRequestHandler):
                 else:
                     raise PhoneRequestError("手机入口没有此功能。", 404)
             elif parsed.path == "/api/phone/dashboard":
-                self._send(companion.dashboard(session))
+                self._send(companion.dashboard(session), headers={
+                    "X-Console-Pairing": session.get("deviceId") or session["viewId"]})
             elif parsed.path == "/api/phone/plan":
                 if parsed.query:
                     raise PhoneRequestError("请求地址无效。")
@@ -385,8 +393,61 @@ class _PhoneHandler(BaseHTTPRequestHandler):
         # same authentication and path checks, suppressing the response body.
         self.do_GET()
 
+    def _review(self, companion, parsed):
+        token, peer = self._token(), self.client_address[0]
+        def authorize():
+            companion.session(token, peer)
+
+        def public_row(row):
+            # Do not expose desktop paths, provenance or integration receipts over the LAN.
+            keys = ("id", "bytes", "format", "name", "status", "rating", "revision", "notes",
+                    "group", "filename", "voices", "created", "updated")
+            return {key: row[key] for key in keys if key in row}
+
+        authorize()
+        if parsed.query or self.headers.get_all("X-Codex-Phone", []) != ["1"]:
+            raise PhoneRequestError("请从作品评审页面访问。", 403)
+        library = companion.model_review
+        if library is None:
+            raise PhoneRequestError("电脑端评审库尚未更新。", 503)
+        path = parsed.path[len(REVIEW_PREFIX):]
+        try:
+            if self.command == "POST":
+                if path not in ("/review", "/voice"):
+                    raise PhoneRequestError("手机入口没有此功能。", 404)
+                payload = self._body(maximum=12 * 1024 * 1024 if path == "/voice" else 40 * 1024)
+                authorize()
+                if path == "/voice":
+                    result = library.add_voice(payload)
+                else:
+                    changes = payload.get("changes")
+                    if not isinstance(changes, dict) or set(changes) - {"notes", "rating", "status"}:
+                        raise PhoneRequestError("手机只支持评星、备注和评审状态。", 400)
+                    result = {"model": public_row(library.review(payload)["model"])}
+            elif not path:
+                result = library.catalog()
+                result["models"] = [public_row(row) for row in result["models"]]
+            elif path == "/counts":
+                result = library.counts()
+            elif path.startswith("/file/"):
+                target = library.file(path[6:], verify=True)
+                return self._send_private_file(companion, target, "application/octet-stream")
+            elif match := re.fullmatch(r"/voice/([0-9a-f]{64})/([0-9a-f]{64})", path):
+                return self._send_private_file(companion, *library.voice(*match.groups()))
+            else:
+                raise PhoneRequestError("手机入口没有此功能。", 404)
+            authorize()
+            self._send(result)
+        except model_review.ReviewError as error:
+            self._send({"error": str(error)}, error.status)
+        except (OSError, sqlite3.Error):
+            self._send({"error": "library_unavailable"}, 503)
+
     def _send_audio(self, companion, session, path):
         target = companion.music_file(session, path)
+        return self._send_private_file(companion, target, AUDIO_TYPES[target.suffix.lower()])
+
+    def _send_private_file(self, companion, target, content_type):
         with target.open("rb") as source:
             info = os.fstat(source.fileno())
             if not stat.S_ISREG(info.st_mode):
@@ -398,7 +459,7 @@ class _PhoneHandler(BaseHTTPRequestHandler):
             # Recheck after the local file was opened, before sending headers.
             companion.session(token, peer)
             self.send_response(status)
-            self.send_header("Content-Type", AUDIO_TYPES[target.suffix.lower()])
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(max(0, end - start + 1)))
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Cache-Control", "private, no-store")
@@ -452,6 +513,8 @@ class _PhoneHandler(BaseHTTPRequestHandler):
             companion = self._context(post=True)
             if parsed.query:
                 raise PhoneRequestError("请求地址无效。")
+            if parsed.path == REVIEW_PREFIX or parsed.path.startswith(REVIEW_PREFIX + "/"):
+                return self._review(companion, parsed)
             if parsed.path.startswith("/api/phone/resources/"):
                 token, peer = self._token(), self.client_address[0]
                 authorize = lambda: companion.session(token, peer)
@@ -610,6 +673,7 @@ class PhoneCompanionService:
         self.transfer_store = transfer_store
         self.workflow_service = workflow_service
         self.resource_service = resource_service
+        self.model_review = None
         self.device_store = device_store
         self.announcer = announcer
         self._network_fingerprint = ""
@@ -696,12 +760,20 @@ class PhoneCompanionService:
             result["availableInterfaces"] = self._available_interfaces()
         return result
 
-    def _available_interfaces(self, force=False):
+    def _available_interfaces(self, force=False, *, monitor=False):
         # The Windows adapter inventory is relatively slow. Status polling must
         # not repeatedly scan it; an explicit start always revalidates the bind.
         with self._interface_lock:
             if force or self._interface_cache is None or self._clock() - self._interface_checked_at >= 60:
-                self._interface_cache = self._interface_getter()
+                try:
+                    self._interface_cache = self._interface_getter()
+                except InterfaceReadError:
+                    self._interface_cache = None
+                    if not monitor:
+                        return []
+                    # Recheck only a failed inventory, never a different network
+                    # or a successful empty result. Do not reuse cached trust.
+                    self._interface_cache = self._interface_getter()
                 self._interface_checked_at = self._clock()
             return [dict(item) for item in self._interface_cache if isinstance(item, dict)]
 
@@ -835,11 +907,16 @@ class PhoneCompanionService:
         return self.state(False)
 
     def check_network(self):
-        """One slow physical-interface read per minute, never a subnet scan."""
+        """Verify the physical network directly, with one retry on query failure."""
         with self._lifecycle_lock:
             if self._shutdown_requested or not self._auto_settings.get("enabled") or self._monitor_stop.is_set():
                 return
-            interfaces = self._available_interfaces(force=True)
+            try:
+                interfaces = self._available_interfaces(force=True, monitor=True)
+            except InterfaceReadError:
+                self._close_listener()
+                self._restore_status = "unavailable"
+                return
             selected = next((item for item in interfaces if item.get("fingerprint") == self._auto_settings.get("fingerprint")
                              and is_lan_address(item.get("address", ""))), None)
             if selected is None:
@@ -897,7 +974,7 @@ class PhoneCompanionService:
                 remembered.update({"token": credential, "device": device})
             token = secrets.token_urlsafe(32)
             self._sessions[token] = {"expires": self._clock() + SESSION_TTL, "peer": peer,
-                                     "root": root, "scope": scope}
+                                     "root": root, "scope": scope, "viewId": secrets.token_hex(12)}
             if remembered is not None:
                 self._sessions[token].update({"deviceId": device["id"], "remembered": True})
             self._code = ""  # One successful pairing consumes the code.
@@ -980,6 +1057,8 @@ class PhoneCompanionService:
         if len(content) > MAX_ASSET:
             raise PhoneRequestError("手机入口文件过大。", 413)
         content_type = "application/manifest+json" if name.endswith(".webmanifest") else mimetypes.guess_type(name)[0] or "application/octet-stream"
+        if name.endswith(".js"):
+            content_type = "application/javascript"
         if content_type.startswith("text/") or name.endswith(".js"):
             content_type += "; charset=utf-8"
         return content, content_type

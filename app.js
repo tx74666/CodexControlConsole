@@ -4,6 +4,7 @@ const storageKeys = {
   selectedWallpaper: "codexControl.selectedWallpaper.v1",
   wallpaperOrder: "codexControl.wallpaperOrder.v1",
   selectedTrack: "codexControl.selectedTrack.v1",
+  musicCatalog: "codexControl.musicCatalog.v1",
   musicTiers: "codexControl.musicTiers.v1",
   musicOrder: "codexControl.musicOrder.v1",
   musicTierVisibility: "codexControl.musicTierVisibility.v1",
@@ -90,7 +91,7 @@ function startDesktopConsoleControlPolicy() {
 startDesktopConsoleControlPolicy();
 
 const consoleWindowHeartbeatMs = 30000;
-const consoleUiVersion = "1.2.45";
+const consoleUiVersion = "1.2.50";
 let consoleWindowHeartbeatTimer = 0;
 let consoleWindowSessionClosed = false;
 let consoleVersionReloadPending = false;
@@ -106,6 +107,11 @@ function steamworkImageHasDraft() {
   } catch { return true; }
 }
 
+function feedbackHasDraft() {
+  return Boolean(feedbackBusy || feedbackImages.length || els.feedbackDescription?.value
+    || els.feedbackAdminToken?.value || els.feedbackAdminEndpoint?.dataset.edited);
+}
+
 function refreshForNewConsoleVersion(version) {
   if (consoleVersionReloadPending || typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) return;
   const current = consoleUiVersion.split(".").map(Number);
@@ -118,12 +124,14 @@ function refreshForNewConsoleVersion(version) {
   desktopPlanInbox?.offerLatest(planUrl);
   if (desktopCodexWorkPanel?.hasDraft() || desktopCodexWorkPanel && !desktopCodexWorkPanel.canReload() || desktopWorkflowPanel?.hasDraft() || desktopIncubatorPanel?.hasDraft() || desktopConversationsPanel && !desktopConversationsPanel.canReload()
       || window.ConsoleAI?.hasDraft()
+      || window.ModelReview?.hasDraft()
+      || window.LobbyJournal?.hasDraft()
       || desktopPlanInbox?.hasDraft()
       || window.ConsoleRepositoryPublish?.hasDraft()
       || window.ConsoleRepositoryPublish && !window.ConsoleRepositoryPublish.canReload()
       || window.ConsoleLyricsTimeline?.hasDraft()
       || window.ConsoleLyricsTimeline && !window.ConsoleLyricsTimeline.canReload()
-      || steamworkImageHasDraft()) return;
+      || feedbackHasDraft() || steamworkImageHasDraft()) return;
   if (!saveWorkspaceTodoDraft()) return;
   consoleVersionReloadPending = true;
   if (activeModuleId === "workspace" && activeConsoleView === "work" && activeWorkView === "plan") {
@@ -407,6 +415,7 @@ const i18n = {
     consoleIdeas: "想法",
     consoleTasks: "任务",
     consoleAgents: "工作代理",
+    consoleTeam: "协作",
     consoleMore: "更多",
     consoleRecent: "项目与最近会话",
     consoleRecords: "记录",
@@ -417,8 +426,26 @@ const i18n = {
     consoleHistory: "工作记录与电脑执行",
     consoleWorkTab: "计划",
     phoneConnect: "连接手机",
-    consoleManagement: "更新与管理",
-    consolePluginTools: "Blender 与插件",
+    switchLanguage: "切换到英文",
+    pairClose: "关闭",
+    pairIntro: "手机和电脑连接同一可信 Wi-Fi，即可在手机上继续电脑的 API 对话。请保持电脑和 Console 开启。",
+    pairInterface: "电脑的 Wi-Fi 或网线地址",
+    pairScan: "用手机相机或手机 Console 扫码连接。",
+    pairCodeImage: "手机配对二维码",
+    pairAddress: "也可以在手机浏览器中打开此地址。",
+    pairPrivate: "只配对自己的手机。选择记住设备后，有效期最长为 90 天。",
+    pairAlternate: "备用配对码",
+    pairRestore: "重新打开 Console 时，已启用的手机入口会尝试在原网络上恢复。手动关闭后不会自动开启。",
+    pairDevices: "已记住的手机",
+    pairEnable: "开启手机入口",
+    pairRefresh: "刷新连接二维码",
+    pairDisable: "关闭手机入口",
+    pairHelp: "连接不上？",
+    pairTroubleshoot: "请检查两台设备是否在同一网络，避开移动数据和访客 Wi-Fi。二维码无法打开时可尝试 IP 入口。电脑休眠、退出 Console 或关闭入口后，手机会断开。",
+    pairSafety: "局域网连接使用 HTTP。请只在可信网络上允许防火墙访问，不要设置端口转发。原主屏幕应用中保存的资料和音乐会保留。",
+    feedbackVerificationFailed: "暂时无法验证，请重新展开反馈后重试。",
+    consoleManagement: "工具与更新",
+    consoleToolsHint: "桌面布局、内置资源、插件地图、反馈与更新",
     consoleDocumentTab: "资料与设备",
     documentTitle: "本地资料库",
     documentDeviceTitle: "设备概况",
@@ -464,7 +491,6 @@ const i18n = {
     documentUp: "上一级",
     documentSelectFile: "选择资料文件",
     collaborationPanelToggleTitle: "\u6298\u53e0\u6216\u5c55\u5f00\u6b64\u9762\u677f",
-    consoleDownloadsTab: "\u4e0b\u8f7d\u5730\u56fe",
     downloadMapTitle: "\u63d2\u4ef6\u5730\u56fe",
     downloadMapPluginLabel: "Blender \u63d2\u4ef6",
     downloadMapRefresh: "\u5237\u65b0\u4e0b\u8f7d\u5730\u56fe",
@@ -571,101 +597,6 @@ const i18n = {
     blenderHelperTitle: "Blender Hub",
     blenderHubBuilderTitle: "Builder \u5de5\u4f5c\u53f0",
     blenderHubCharacterTitle: "Character Designer",
-    blenderGithubHubTitle: "GitHub Coop",
-    blenderGithubHubBody: "Blender 项目入口",
-    blenderGithubTitle: "GitHub Coop",
-    blenderGithubToggleTitle: "双击收起或展开 GitHub Coop",
-    blenderGithubAddTitle: "添加已发布的 Blender GitHub 项目",
-    blenderGithubBlendFilesLabel: "GitHub 仓库",
-    blenderGithubLinksLabel: "项目入口",
-    blenderGithubDesktop: "GitHub Desktop",
-    blenderGithubCloud: "\u4e91\u7aef",
-    blenderGithubCardLocalTitle: name => `\u5355\u51fb\u9009\u62e9\uff0c\u53cc\u51fb\u5728 GitHub Desktop \u6253\u5f00\uff1a${name}`,
-    blenderGithubCardCloudTitle: name => `\u5355\u51fb\u9009\u62e9\uff0c\u53cc\u51fb\u7528 GitHub Desktop \u514b\u9686\uff1a${name}`,
-    blenderGithubDesktopOpenTitle: "\u5728 GitHub Desktop \u6253\u5f00\u672c\u5730\u4ed3\u5e93",
-    blenderGithubDesktopCloneTitle: "\u7528 GitHub Desktop \u514b\u9686\u8fd9\u4e2a\u4ed3\u5e93",
-    blenderGithubGuide: "\u672a\u4e0b\u8f7d\uff1a\u53cc\u51fb\u5361\u7247\u5b8c\u6210 Clone\uff0c\u7136\u540e\u70b9 + \u9009\u62e9 .blend\u3002\u4fee\u6539\u524d\u5148 Fetch/Pull\uff0c\u5b8c\u6210\u540e Commit + Push\u3002",
-    blenderGithubDownload: "\u4e0b\u8f7d",
-    blenderGithubUpdate: "\u66f4\u65b0",
-    blenderGithubWorkflowCloud: "\u672a\u4e0b\u8f7d \u00b7 \u53cc\u51fb\u5361\u7247\u540e\u5728 GitHub Desktop \u5b8c\u6210 Clone",
-    blenderGithubWorkflowBehindDirty: count => `\u4e91\u7aef\u6709 ${count} \u4e2a\u66f4\u65b0\uff0c\u672c\u5730\u4e5f\u6709\u6539\u52a8 \u00b7 \u5148\u5728 GitHub Desktop \u63d0\u4ea4\u6216\u6682\u5b58\uff0c\u518d Pull`,
-    blenderGithubWorkflowDiverged: "\u4e91\u7aef\u548c\u672c\u5730\u90fd\u6709\u65b0\u63d0\u4ea4 \u00b7 \u5728 GitHub Desktop \u5408\u5e76\u540e\u518d\u7ee7\u7eed",
-    blenderGithubWorkflowBehind: count => `\u4e91\u7aef\u6709 ${count} \u4e2a\u66f4\u65b0 \u00b7 \u53cc\u51fb\u5361\u7247\u540e Pull origin`,
-    blenderGithubWorkflowDirty: count => `\u672c\u5730\u6709 ${count} \u9879\u6539\u52a8 \u00b7 \u5b8c\u6210\u540e\u5728 GitHub Desktop \u63d0\u4ea4\u5e76 Push`,
-    blenderGithubWorkflowAhead: count => `\u6709 ${count} \u4e2a\u63d0\u4ea4\u5f85\u63a8\u9001 \u00b7 \u5728 GitHub Desktop \u70b9 Push origin`,
-    blenderGithubWorkflowSynced: "\u5df2\u4e0e GitHub \u540c\u6b65",
-    blenderGithubWorkflowOffline: "\u6682\u65f6\u65e0\u6cd5\u68c0\u67e5\u4e91\u7aef \u00b7 \u5f53\u524d\u663e\u793a\u672c\u673a\u72b6\u6001",
-    blenderGithubStateCloud: "\u4e91\u7aef\uff0c\u5c1a\u672a\u4e0b\u8f7d",
-    blenderGithubFolder: "文件",
-    blenderGithubOpenShort: "GitHub",
-    blenderGithubNoBlendFiles: "还没有加入已发布的 GitHub 仓库",
-    blenderGithubCardTitle: name => `单击选择，双击打开 GitHub：${name}`,
-    blenderGithubRename: "重命名",
-    blenderGithubRenamePrompt: name => `重命名显示名（当前：${name}）`,
-    blenderGithubRenaming: "正在更新显示名",
-    blenderGithubRenameDone: "显示名已更新",
-    blenderGithubLoading: "读取中",
-    blenderGithubReady: "就绪",
-    blenderGithubProjectLabel: "GitHub 仓库",
-    blenderGithubRefreshTitle: "刷新 Git 状态",
-    blenderGithubBlendFileLabel: "Blend 文件",
-    blenderGithubBranchLabel: "分支",
-    blenderGithubRemoteLabel: "Remote",
-    blenderGithubLastVersionLabel: "最近版本",
-    blenderGithubRepositoryLabel: "GitHub 仓库",
-    blenderGithubRepositoryPlaceholder: "https://github.com/owner/repository.git",
-    blenderGithubVisibilityLabel: "可见性",
-    blenderGithubPrivate: "Private",
-    blenderGithubPublic: "Public",
-    blenderGithubVersionLabel: "版本号",
-    blenderGithubMessageLabel: "本次版本说明",
-    blenderGithubMessagePlaceholder: "这个版本改了什么",
-    blenderGithubScopeLabel: "共享范围",
-    blenderGithubScopeCurrent: "仅当前 .blend",
-    blenderGithubScopeProject: "整个项目目录",
-    blenderGithubScopeCustom: "自定义",
-    blenderGithubIncludeLabel: "包含文件",
-    blenderGithubExcludeLabel: "排除文件",
-    blenderGithubChangesLabel: "Git 变更",
-    blenderGithubInitialize: "初始化仓库",
-    blenderGithubCommit: "提交版本",
-    blenderGithubPush: "推送",
-    blenderGithubOpen: "打开 GitHub",
-    blenderGithubStateUninitialized: "未初始化",
-    blenderGithubStateInitialized: "已初始化",
-    blenderGithubStateDirty: "存在未提交修改",
-    blenderGithubStateCommitted: "已提交",
-    blenderGithubStatePendingPush: "待推送",
-    blenderGithubStateBehind: "远端有更新",
-    blenderGithubStateSynced: "已同步",
-    blenderGithubStateGitUnavailable: "Git 不可用",
-    blenderGithubToolsReady: "Git \u00b7 LFS 已就绪",
-    blenderGithubLfsMissing: "需要安装 Git LFS",
-    blenderGithubGhReady: "GitHub CLI 已登录",
-    blenderGithubGhFallback: "GitHub CLI 未安装或未登录；可填写空仓库 URL",
-    blenderGithubWorkingTreeClean: "工作区干净",
-    blenderGithubMoreChanges: count => `还有 ${count} 项变更`,
-    blenderGithubLastCommit: (hash, subject) => `${hash} \u00b7 ${subject}`,
-    blenderGithubNoCommit: "还没有提交",
-    blenderGithubSaving: "正在保存项目配置",
-    blenderGithubSaved: "项目配置已保存",
-    blenderGithubInitializedReady: "仓库和 Git LFS 已就绪",
-    blenderGithubInitializedNoRemote: "本地仓库已就绪；填写空 GitHub 仓库 URL 后即可推送",
-    blenderGithubCommitComplete: version => `版本 ${version} 已提交`,
-    blenderGithubPushComplete: "已推送到 GitHub",
-    blenderGithubOpenComplete: "已打开 GitHub 仓库",
-    blenderGithubInitializing: "正在初始化 Git 和 Git LFS",
-    blenderGithubCommitting: "正在提交版本",
-    blenderGithubPushing: "正在推送到 GitHub",
-    blenderGithubOpening: "正在打开 GitHub 仓库",
-    blenderGithubFailed: message => `处理失败：${message}`,
-    blenderGithubPublicConfirm: "Public 仓库所有人都可以访问。确认切换为 Public？",
-    blenderGithubCreateConfirm: name => `没有填写仓库 URL。要使用 GitHub CLI 创建 ${name} 吗？`,
-    blenderGithubReplaceRemoteConfirm: "当前 origin 指向另一个仓库。确认替换它？",
-    blenderGithubSelectProject: "选择 Blender 项目",
-    blenderGithubAddingProject: "正在选择 GitHub 项目",
-    blenderGithubProjectAdded: "GitHub 仓库已加入",
-    blenderGithubOrderFailed: message => `排序保存失败：${message}`,
     unitySectionLabel: "Unity",
     unityControlTitle: "Unity Control",
     unityControlBody: "RandomRealm2 工程入口、素材入口和 Unity 侧发布前检查。",
@@ -829,11 +760,7 @@ const i18n = {
     count: count => `${count} 张`,
     noCandidates: "还没有候选",
     addHint: "支持 jpg / png / bmp / webp。",
-    cardTitle: name => `${name}\n单击选择，双击应用`,
-    deleteButtonLabel: name => `删除 ${name}`,
-    deletePrompt: "删除？",
-    confirmDeleteAction: "删除",
-    cancelDeleteAction: "取消",
+    cardTitle: name => `${name}\n单击选择，双击应用，右键打开菜单`,
     added: count => `已加入 ${count} 张桌布。`,
     applied: name => `已应用：${name}`,
     deleted: name => `已删除：${name}`,
@@ -980,8 +907,7 @@ const i18n = {
     musicLibraryStatusReady: "已完成",
     musicLibraryStatusFailed: "失败",
     musicLibraryMeta: (count, expected) => expected ? `${count}/${expected} é¦–` : `${count} é¦–`,
-    trackTitle: name => `${name}\n点击播放，右键唤出删除`,
-    deleteTrackLabel: name => `删除 ${name}`,
+    trackTitle: name => `${name}\n点击播放，右键打开菜单`,
     trackMeta: (type, size) => `${type.toUpperCase()} \u00b7 ${size}`,
     musicAdded: count => `已加入 ${count} 首音乐。`,
     musicLyricsAdded: count => `已加入 ${count} 个歌词文件。`,
@@ -1302,6 +1228,7 @@ const i18n = {
     consoleIdeas: "Ideas",
     consoleTasks: "Tasks",
     consoleAgents: "Work Agents",
+    consoleTeam: "Team",
     consoleMore: "More",
     consoleRecent: "Projects / Recents",
     consoleRecords: "Records",
@@ -1312,8 +1239,26 @@ const i18n = {
     consoleHistory: "Work records and local execution",
     consoleWorkTab: "Plan",
     phoneConnect: "Connect phone",
-    consoleManagement: "Updates & settings",
-    consolePluginTools: "Blender & plugins",
+    switchLanguage: "Switch to Chinese",
+    pairClose: "Close",
+    pairIntro: "Connect your phone and computer to the same trusted Wi-Fi to continue API chats on your phone. Keep the computer and Console running.",
+    pairInterface: "Computer Wi-Fi or Ethernet address",
+    pairScan: "Scan with your phone camera or the Console app.",
+    pairCodeImage: "Phone pairing QR code",
+    pairAddress: "Or open this address in your phone browser.",
+    pairPrivate: "Only pair your own phone. A remembered device can stay paired for up to 90 days.",
+    pairAlternate: "Use a pairing code",
+    pairRestore: "When Console reopens, it tries to restore phone access on the original network. If you turn access off, it stays off.",
+    pairDevices: "Remembered phones",
+    pairEnable: "Enable phone access",
+    pairRefresh: "Refresh QR code",
+    pairDisable: "Disable phone access",
+    pairHelp: "Trouble connecting?",
+    pairTroubleshoot: "Check that both devices are on the same network. Avoid mobile data and guest Wi-Fi. If scanning fails, try the IP address. Your phone disconnects when the computer sleeps, Console exits or you disable access.",
+    pairSafety: "This local connection uses HTTP. Allow firewall access only on trusted networks. Do not forward ports. Documents and music in the original home screen app stay on your phone.",
+    feedbackVerificationFailed: "Verification is unavailable. Reopen Feedback to retry.",
+    consoleManagement: "Tools & Updates",
+    consoleToolsHint: "Desktop layout, built-in resources, Plugin Map, feedback and updates",
     consoleDocumentTab: "Documents & Devices",
     documentTitle: "Local document library",
     documentDeviceTitle: "Device overview",
@@ -1359,7 +1304,6 @@ const i18n = {
     documentUp: "Parent folder",
     documentSelectFile: "Select a document",
     collaborationPanelToggleTitle: "Collapse or expand this panel",
-    consoleDownloadsTab: "Download Map",
     downloadMapTitle: "Plugin Map",
     downloadMapPluginLabel: "Blender plugin",
     downloadMapRefresh: "Refresh download map",
@@ -1466,101 +1410,6 @@ const i18n = {
     blenderHelperTitle: "Blender Hub",
     blenderHubBuilderTitle: "Builder Workbench",
     blenderHubCharacterTitle: "Character Designer",
-    blenderGithubHubTitle: "GitHub Coop",
-    blenderGithubHubBody: "Blender project access",
-    blenderGithubTitle: "GitHub Coop",
-    blenderGithubToggleTitle: "Double-click to collapse or expand GitHub Coop",
-    blenderGithubAddTitle: "Add a published Blender GitHub project",
-    blenderGithubBlendFilesLabel: "GitHub repositories",
-    blenderGithubLinksLabel: "Project links",
-    blenderGithubDesktop: "GitHub Desktop",
-    blenderGithubCloud: "Cloud",
-    blenderGithubCardLocalTitle: name => `Click to select; double-click to open in GitHub Desktop: ${name}`,
-    blenderGithubCardCloudTitle: name => `Click to select; double-click to clone with GitHub Desktop: ${name}`,
-    blenderGithubDesktopOpenTitle: "Open the local repository in GitHub Desktop",
-    blenderGithubDesktopCloneTitle: "Clone this repository with GitHub Desktop",
-    blenderGithubGuide: "Not downloaded: double-click the card to Clone, then use + to select the .blend file. Fetch/Pull before editing; Commit + Push when finished.",
-    blenderGithubDownload: "Download",
-    blenderGithubUpdate: "Update",
-    blenderGithubWorkflowCloud: "Not downloaded \u00b7 Double-click the card to Clone with GitHub Desktop",
-    blenderGithubWorkflowBehindDirty: count => `${count} remote update${count === 1 ? "" : "s"} and local changes \u00b7 Commit or stash in GitHub Desktop, then Pull`,
-    blenderGithubWorkflowDiverged: "GitHub and this device both have new commits \u00b7 Merge them in GitHub Desktop before continuing",
-    blenderGithubWorkflowBehind: count => `${count} remote update${count === 1 ? "" : "s"} \u00b7 Double-click the card, then Pull origin`,
-    blenderGithubWorkflowDirty: count => `${count} local change${count === 1 ? "" : "s"} \u00b7 Commit and Push with GitHub Desktop when finished`,
-    blenderGithubWorkflowAhead: count => `${count} commit${count === 1 ? "" : "s"} waiting to push \u00b7 Choose Push origin in GitHub Desktop`,
-    blenderGithubWorkflowSynced: "Synced with GitHub",
-    blenderGithubWorkflowOffline: "Could not check GitHub \u00b7 Showing local status",
-    blenderGithubStateCloud: "Cloud, not downloaded",
-    blenderGithubFolder: "Files",
-    blenderGithubOpenShort: "GitHub",
-    blenderGithubNoBlendFiles: "No published GitHub repositories added",
-    blenderGithubCardTitle: name => `Click to select; double-click to open GitHub: ${name}`,
-    blenderGithubRename: "Rename",
-    blenderGithubRenamePrompt: name => `Rename display name (current: ${name})`,
-    blenderGithubRenaming: "Updating display name",
-    blenderGithubRenameDone: "Display name updated",
-    blenderGithubLoading: "Loading",
-    blenderGithubReady: "Ready",
-    blenderGithubProjectLabel: "GitHub Repository",
-    blenderGithubRefreshTitle: "Refresh Git status",
-    blenderGithubBlendFileLabel: "Blend File",
-    blenderGithubBranchLabel: "Branch",
-    blenderGithubRemoteLabel: "Remote",
-    blenderGithubLastVersionLabel: "Last Version",
-    blenderGithubRepositoryLabel: "GitHub Repository",
-    blenderGithubRepositoryPlaceholder: "https://github.com/owner/repository.git",
-    blenderGithubVisibilityLabel: "Visibility",
-    blenderGithubPrivate: "Private",
-    blenderGithubPublic: "Public",
-    blenderGithubVersionLabel: "Version",
-    blenderGithubMessageLabel: "Version Note",
-    blenderGithubMessagePlaceholder: "What changed in this version",
-    blenderGithubScopeLabel: "Share Range",
-    blenderGithubScopeCurrent: "Current .blend",
-    blenderGithubScopeProject: "Project Folder",
-    blenderGithubScopeCustom: "Custom",
-    blenderGithubIncludeLabel: "Include Patterns",
-    blenderGithubExcludeLabel: "Exclude Patterns",
-    blenderGithubChangesLabel: "Git Changes",
-    blenderGithubInitialize: "Initialize Repository",
-    blenderGithubCommit: "Commit Version",
-    blenderGithubPush: "Push",
-    blenderGithubOpen: "Open GitHub",
-    blenderGithubStateUninitialized: "Not Initialized",
-    blenderGithubStateInitialized: "Initialized",
-    blenderGithubStateDirty: "Uncommitted Changes",
-    blenderGithubStateCommitted: "Committed",
-    blenderGithubStatePendingPush: "Pending Push",
-    blenderGithubStateBehind: "Remote Updated",
-    blenderGithubStateSynced: "Synced",
-    blenderGithubStateGitUnavailable: "Git Unavailable",
-    blenderGithubToolsReady: "Git \u00b7 LFS ready",
-    blenderGithubLfsMissing: "Git LFS is required",
-    blenderGithubGhReady: "GitHub CLI signed in",
-    blenderGithubGhFallback: "GitHub CLI is unavailable or signed out; paste an empty repository URL",
-    blenderGithubWorkingTreeClean: "Working tree clean",
-    blenderGithubMoreChanges: count => `${count} more change${count === 1 ? "" : "s"}`,
-    blenderGithubLastCommit: (hash, subject) => `${hash} \u00b7 ${subject}`,
-    blenderGithubNoCommit: "No commits yet",
-    blenderGithubSaving: "Saving project settings",
-    blenderGithubSaved: "Project settings saved",
-    blenderGithubInitializedReady: "Repository and Git LFS are ready",
-    blenderGithubInitializedNoRemote: "Local repository is ready; add an empty GitHub repository URL before pushing",
-    blenderGithubCommitComplete: version => `Version ${version} committed`,
-    blenderGithubPushComplete: "Pushed to GitHub",
-    blenderGithubOpenComplete: "GitHub repository opened",
-    blenderGithubInitializing: "Initializing Git and Git LFS",
-    blenderGithubCommitting: "Committing version",
-    blenderGithubPushing: "Pushing to GitHub",
-    blenderGithubOpening: "Opening GitHub repository",
-    blenderGithubFailed: message => `Action failed: ${message}`,
-    blenderGithubPublicConfirm: "A Public repository can be accessed by anyone. Switch to Public?",
-    blenderGithubCreateConfirm: name => `No repository URL is set. Create ${name} with GitHub CLI?`,
-    blenderGithubReplaceRemoteConfirm: "Origin points to another repository. Replace it?",
-    blenderGithubSelectProject: "Select Blender project",
-    blenderGithubAddingProject: "Selecting a GitHub project",
-    blenderGithubProjectAdded: "GitHub repository added",
-    blenderGithubOrderFailed: message => `Could not save order: ${message}`,
     unitySectionLabel: "Unity",
     unityControlTitle: "Unity Control",
     unityControlBody: "RandomRealm2 project entry points, promo assets, and Unity-side pre-release checks.",
@@ -1724,11 +1573,7 @@ const i18n = {
     count: count => `${count} images`,
     noCandidates: "No candidates",
     addHint: "Supports jpg / png / bmp / webp.",
-    cardTitle: name => `${name}\nClick to select, double-click to apply`,
-    deleteButtonLabel: name => `Delete ${name}`,
-    deletePrompt: "Delete?",
-    confirmDeleteAction: "Delete",
-    cancelDeleteAction: "Cancel",
+    cardTitle: name => `${name}\nClick to select, double-click to apply, right-click for actions`,
     added: count => `Added ${count} wallpaper${count === 1 ? "" : "s"}.`,
     applied: name => `Applied: ${name}`,
     deleted: name => `Deleted: ${name}`,
@@ -1875,8 +1720,7 @@ const i18n = {
     musicLibraryStatusReady: "Ready",
     musicLibraryStatusFailed: "Failed",
     musicLibraryMeta: (count, expected) => expected ? `${count}/${expected} tracks` : `${count} tracks`,
-    trackTitle: name => `${name}\nClick to play, right-click for delete`,
-    deleteTrackLabel: name => `Delete ${name}`,
+    trackTitle: name => `${name}\nClick to play, right-click for actions`,
     trackMeta: (type, size) => `${type.toUpperCase()} \u00b7 ${size}`,
     musicAdded: count => `Added ${count} track${count === 1 ? "" : "s"}.`,
     musicLyricsAdded: count => `Added ${count} lyric file${count === 1 ? "" : "s"}.`,
@@ -2344,38 +2188,6 @@ const els = {
   unityBridgeStatus: document.getElementById("unityBridgeStatus"),
   openUnityProjectFolder: document.getElementById("openUnityProjectFolder"),
   openUnityPromoFolder: document.getElementById("openUnityPromoFolder"),
-  blenderGithubSharePanel: document.getElementById("blenderGithubSharePanel"),
-  blenderGithubToggle: document.getElementById("blenderGithubToggle"),
-  blenderGithubBody: document.getElementById("blenderGithubBody"),
-  blenderGithubState: document.getElementById("blenderGithubState"),
-  blenderGithubAdd: document.getElementById("blenderGithubAdd"),
-  blenderGithubProject: document.getElementById("blenderGithubProject"),
-  blenderGithubRename: document.getElementById("blenderGithubRename"),
-  blenderGithubBlendCards: document.getElementById("blenderGithubBlendCards"),
-  blenderGithubProjectPath: document.getElementById("blenderGithubProjectPath"),
-  blenderGithubRefresh: document.getElementById("blenderGithubRefresh"),
-  blenderGithubBlendFile: document.getElementById("blenderGithubBlendFile"),
-  blenderGithubBranch: document.getElementById("blenderGithubBranch"),
-  blenderGithubRemote: document.getElementById("blenderGithubRemote"),
-  blenderGithubLastVersion: document.getElementById("blenderGithubLastVersion"),
-  blenderGithubRepository: document.getElementById("blenderGithubRepository"),
-  blenderGithubToolStatus: document.getElementById("blenderGithubToolStatus"),
-  blenderGithubVersion: document.getElementById("blenderGithubVersion"),
-  blenderGithubMessage: document.getElementById("blenderGithubMessage"),
-  blenderGithubCommitMeta: document.getElementById("blenderGithubCommitMeta"),
-  blenderGithubCustomScope: document.getElementById("blenderGithubCustomScope"),
-  blenderGithubIncludes: document.getElementById("blenderGithubIncludes"),
-  blenderGithubExcludes: document.getElementById("blenderGithubExcludes"),
-  blenderGithubChangesCount: document.getElementById("blenderGithubChangesCount"),
-  blenderGithubChanges: document.getElementById("blenderGithubChanges"),
-  blenderGithubInitialize: document.getElementById("blenderGithubInitialize"),
-  blenderGithubCommit: document.getElementById("blenderGithubCommit"),
-  blenderGithubPush: document.getElementById("blenderGithubPush"),
-  blenderGithubOpen: document.getElementById("blenderGithubOpen"),
-  blenderGithubDesktop: document.getElementById("blenderGithubDesktop"),
-  blenderGithubFolder: document.getElementById("blenderGithubFolder"),
-  blenderGithubWorkflow: document.getElementById("blenderGithubWorkflow"),
-  blenderGithubStatus: document.getElementById("blenderGithubStatus"),
   randomRealmBlenderProject: document.getElementById("randomRealmBlenderProject"),
   randomRealmProjectPath: document.getElementById("randomRealmProjectPath"),
   randomRealmProjectSearch: document.getElementById("randomRealmProjectSearch"),
@@ -2433,19 +2245,20 @@ const els = {
 
 let wallpapers = [];
 let tracks = [];
+let musicCatalogReady = false;
+let musicCatalogRequest = 0;
+let musicCatalogError = "";
 let selectedWallpaperPath = readConsolePreference(storageKeys.selectedWallpaper) || "";
 let wallpaperOrder = loadWallpaperOrder();
 let selectedTrackPath = readConsolePreference(storageKeys.selectedTrack) || "";
 if (els.consoleUiVersionBadge) els.consoleUiVersionBadge.textContent = `v${consoleUiVersion}`;
-let language = normalizeUiLanguage(readConsolePreference(storageKeys.language));
+let language = normalizeUiLanguage(readConsolePreference(storageKeys.language) || globalThis.navigator?.language);
 let theme = normalizeTheme(readConsolePreference(storageKeys.theme));
-let pendingDeletePath = "";
 let draggedWallpaperPath = "";
 let suppressWallpaperClickUntil = 0;
 let lastWallpaperClickPath = "";
 let lastWallpaperClickAt = 0;
 const wallpaperDoubleClickMs = 520;
-let pendingDeleteTrackPath = "";
 let userSeeking = false;
 let pendingSeekRatio = null;
 let activeSeekPointerId = null;
@@ -2556,6 +2369,7 @@ const requestedResumeModule = new URLSearchParams(window.location.search).get("r
 let activeConsoleView = normalizeConsoleWorkspaceView(requestedConsoleView ?? readConsolePreference(storageKeys.consoleView));
 let desktopWorkflowPanel = null;
 let desktopCodexWorkPanel = null;
+let desktopTeamPanel = null;
 let desktopIncubatorPanel = null;
 let desktopPlanInbox = null;
 let desktopConversationsPanel = null;
@@ -2576,14 +2390,6 @@ let blenderViewTransitionTimer = 0;
 let blenderViewTransitionFrame = 0;
 let blenderViewTransitionAnimations = [];
 let blenderViewTransitionSequence = 0;
-let blenderGithubShareState = null;
-let blenderGithubBusy = false;
-let blenderGithubPublicConfirmed = false;
-let blenderGithubSaveRequested = false;
-let blenderGithubLoadSequence = 0;
-let blenderGithubCardClickTimer = null;
-let blenderGithubDraggedPath = "";
-let blenderGithubDropCommitted = false;
 let githubDownloadsInfo = null;
 let githubDownloadsLoaded = false;
 let githubDownloadsLoading = null;
@@ -2595,7 +2401,7 @@ let downloadMapBusy = false;
 let downloadMapLoaded = false;
 let downloadMapNotice = "";
 let selectedDownloadMapPluginId = readConsolePreference(storageKeys.downloadMapPlugin) || "character-designer";
-const initialConsoleVersion = String(els.consoleUpdateCurrent?.textContent || "").replace(/^v/i, "").trim();
+const initialConsoleVersion = consoleUiVersion;
 let productUpdateStates = {
   console: initialConsoleVersion ? {
     currentVersion: initialConsoleVersion,
@@ -3126,7 +2932,7 @@ function applyModuleHistory(id) {
 
 function normalizeConsoleWorkspaceView(value) {
   if (["document", "transfer", "common"].includes(value)) return "document";
-  if (["management", "downloads", "collaboration"].includes(value)) return "management";
+  if (["management", "downloads", "collaboration", "tools", "plugins", "feedback"].includes(value)) return "management";
   return "work";
 }
 
@@ -3175,16 +2981,13 @@ async function loadActiveConsoleWorkspaceViewData({ toolsOnly = false } = {}) {
       if (hasMaterialWorkspace && downloadIntakeEnabled) requests.push(loadMaterialCandidates());
     } else {
       if (hasWorkspace) requests.push(loadGithubDownloadsInfo());
-      if (!feedbackConfigLoaded && !feedbackConfigBusy) {
+      if (document.getElementById("feedbackPanelBody")?.hidden === false && !feedbackConfigLoaded && !feedbackConfigBusy) {
         requests.push(loadFeedbackConfig({ quiet: true }));
       } else if (feedbackInboxPollingAllowed() && !feedbackInboxBusy) {
         requests.push(loadFeedbackInbox({ quiet: true }));
       }
-      if (!document.getElementById("downloadMapBody")?.hidden && !downloadMapLoaded && !downloadMapBusy) {
+      if (document.getElementById("downloadMapBody")?.hidden === false && !downloadMapLoaded && !downloadMapBusy) {
         requests.push(loadDownloadMap({ quiet: true }));
-      }
-      if (!els.blenderGithubBody?.hidden && hasBlenderGithubShare() && !blenderGithubShareState && !blenderGithubBusy) {
-        requests.push(loadBlenderGithubShare({ detect: true }));
       }
     }
     const results = await Promise.all(requests);
@@ -3201,7 +3004,7 @@ function setConsoleWorkspaceView(value, options = {}) {
   const managing = activeConsoleView === "management";
   const tab = managing ? "document" : activeConsoleView;
   if (options.persist !== false) {
-    localStorage.setItem(storageKeys.consoleView, tab);
+    try { localStorage.setItem(storageKeys.consoleView, tab); } catch { /* Navigation still works without storage. */ }
   }
 
   const buttons = Array.from(document.querySelectorAll("[data-console-view-target]"));
@@ -3356,7 +3159,7 @@ function appendDocumentImage(parent, label, target) {
 }
 
 function normalizeConsoleWorkView(value) {
-  return ["plan", "ideas", "workflow", "checklist", "agents", "conversations"].includes(value) ? value : null;
+  return ["plan", "ideas", "workflow", "checklist", "agents", "conversations", "team"].includes(value) ? value : null;
 }
 
 function setConsoleWorkView(value) {
@@ -3369,6 +3172,8 @@ function setConsoleWorkView(value) {
   if (plan) plan.hidden = next !== "plan";
   const checklist = document.getElementById("desktopChecklist");
   if (checklist) checklist.hidden = next !== "checklist";
+  const team = document.getElementById("desktopTeamPanel");
+  if (team) team.hidden = next !== "team";
   if (conversations) conversations.hidden = activeWorkView !== "conversations";
   const agents = document.getElementById("desktopCodexWorkPanel"); if (agents) agents.hidden = activeWorkView !== "agents";
   if (workflow) { workflow.hidden = activeWorkView !== "workflow"; if (activeWorkView === "workflow") workflow.open = true; }
@@ -3383,10 +3188,19 @@ function syncConsoleWorkActivity() {
   desktopIncubatorPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && activeWorkView === "ideas");
   desktopConversationsPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && activeWorkView === "conversations");
   desktopCodexWorkPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && activeWorkView === "agents");
+  desktopTeamPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && activeWorkView === "team", language);
   desktopWorkflowPanel?.setActive(runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "work" && (activeWorkView === "ideas" && Boolean(desktopIncubatorPanel?.hasOpenTask?.()) || activeWorkView === "workflow" && Boolean(document.getElementById("desktopWorkflowDetails")?.open)));
 }
 
 function bindConsoleWorkPanels() {
+  desktopTeamPanel = window.ConsoleTeam?.create(document.getElementById("desktopTeamPanel"), {
+    onHandoff: draft => {
+      if (activeWorkView !== "team" || !desktopIncubatorPanel?.prepareHandoff?.(draft)) return false;
+      setConsoleWorkView("ideas");
+      document.querySelector("#desktopIncubatorPanel .incubator-editor textarea")?.focus();
+      return true;
+    }
+  }) || null;
   desktopWorkflowPanel = window.CodexWorkflowPanel?.create(document.getElementById("desktopWorkflowPanel"), {
     onConnection: () => document.getElementById("phoneCompanionOpen")?.click(),
     onTaskChange: () => void desktopIncubatorPanel?.refresh?.()
@@ -4302,7 +4116,6 @@ function bindDocumentLibrary() {
 
 function collaborationPanelCollapsed(panel) {
   if (!panel) return false;
-  if (panel.id === "blenderGithubSharePanel") return Boolean(els.blenderGithubBody?.hidden);
   const toggle = panel.querySelector("[data-collaboration-collapse]");
   const body = toggle?.getAttribute("aria-controls")
     ? document.getElementById(toggle.getAttribute("aria-controls"))
@@ -4315,13 +4128,6 @@ function setCollaborationPanelCollapsed(panel, collapsed) {
   const nextCollapsed = Boolean(collapsed);
   const justOpened = !nextCollapsed && collaborationPanelCollapsed(panel)
     && runtimeActivityReady && isModuleForeground("workspace") && activeConsoleView === "management";
-  if (panel.id === "blenderGithubSharePanel") {
-    setBlenderGithubExpanded(!nextCollapsed);
-    if (justOpened && hasBlenderGithubShare() && !blenderGithubShareState && !blenderGithubBusy) {
-      void loadBlenderGithubShare({ detect: true });
-    }
-    return;
-  }
   if (justOpened && panel.id === "downloadMapPanel" && !downloadMapLoaded && !downloadMapBusy) {
     void loadDownloadMap({ quiet: true });
   }
@@ -4334,7 +4140,9 @@ function setCollaborationPanelCollapsed(panel, collapsed) {
   if (body) body.hidden = nextCollapsed;
   if (panel.id === "steamworkImagePanel") scheduleSteamworkImageContext();
   if (panel === els.feedbackPanel) {
-    if (feedbackInboxPollingAllowed()) {
+    if (justOpened && !feedbackConfigLoaded && !feedbackConfigBusy) {
+      void loadFeedbackConfig({ quiet: true });
+    } else if (feedbackInboxPollingAllowed()) {
       if (!feedbackInboxBusy) void loadFeedbackInbox({ quiet: true });
     } else {
       stopFeedbackInboxPolling();
@@ -6156,11 +5964,16 @@ function applyLanguage() {
   for (const node of document.querySelectorAll("[data-i18n-title]")) {
     node.title = text(node.dataset.i18nTitle);
   }
+  for (const node of document.querySelectorAll("[data-i18n-alt]")) {
+    node.alt = text(node.dataset.i18nAlt);
+  }
   for (const node of document.querySelectorAll("[data-i18n-placeholder]")) {
     node.setAttribute("placeholder", text(node.dataset.i18nPlaceholder));
   }
   if (els.languageToggle) {
     els.languageToggle.textContent = language === "zh" ? "CN" : "EN";
+    els.languageToggle.title = text("switchLanguage");
+    els.languageToggle.setAttribute("aria-label", text("switchLanguage"));
   }
   applyTheme();
   applyTutorialMode();
@@ -6189,9 +6002,6 @@ function applyLanguage() {
   if (hasRandomRealmArtTools()) {
     renderRandomRealmUsedTextures();
     setRandomRealmArtStatus(randomRealmArtNotice);
-  }
-  if (blenderGithubShareState) {
-    renderBlenderGithubShare(blenderGithubShareState, { preserveForm: true });
   }
   renderBlenderDocuments();
   tick();
@@ -6356,7 +6166,6 @@ function selectedWallpaper() {
 
 function setSelectedWallpaper(path, options = {}) {
   const beforePath = selectedWallpaperPath;
-  pendingDeletePath = "";
   selectedWallpaperPath = path || "";
   if (selectedWallpaperPath) {
     localStorage.setItem(storageKeys.selectedWallpaper, selectedWallpaperPath);
@@ -6369,15 +6178,19 @@ function setSelectedWallpaper(path, options = {}) {
   }
 }
 
-function requestDeleteWallpaper(item) {
-  pendingDeletePath = item.path;
-  renderWallpapers();
-}
-
-function cancelDeleteWallpaper() {
-  if (!pendingDeletePath) return;
-  pendingDeletePath = "";
-  renderWallpapers();
+function showMediaActions(event, item, isTrack) {
+  event.preventDefault();
+  if (event.repeat) return;
+  const name = isTrack ? displayTrackName(item.name) : item.name;
+  const zh = language === "zh";
+  window.ConsoleContext.open(event, [
+    isTrack
+      ? { id:"play", label:zh ? "播放" : "Play", run:() => playTrack(item, { restartIfCurrent:true }) }
+      : { id:"apply", label:zh ? "设为壁纸" : "Set as wallpaper", run:() => applyWallpaper(item) },
+    { id:"copyName", icon:"copy", label:zh ? "复制名称" : "Copy name", run:() => window.ConsoleContext.copy(name) },
+    { id:"delete", danger:true, label:zh ? "删除文件" : "Delete file",
+      run:() => isTrack ? deleteTrack(item) : deleteWallpaper(item) }
+  ], name);
 }
 
 function wallpaperAnimationNow() {
@@ -6876,7 +6689,7 @@ function createWallpaperDragSession(card, item, startX, startY) {
 }
 
 function beginWallpaperPointerDrag(event, card, item) {
-  if (event.button !== 0 || event.pointerType === "mouse" || event.target?.closest?.(".delete-wallpaper-button, .delete-popover")) return;
+  if (event.button !== 0 || event.pointerType === "mouse") return;
   lastWallpaperPointerStart = Date.now();
   const dragSession = createWallpaperDragSession(card, item, event.clientX, event.clientY);
 
@@ -6914,7 +6727,7 @@ function beginWallpaperPointerDrag(event, card, item) {
 }
 
 function beginWallpaperMouseDrag(event, card, item) {
-  if (event.button !== 0 || Date.now() - lastWallpaperPointerStart < 80 || event.target?.closest?.(".delete-wallpaper-button, .delete-popover")) return;
+  if (event.button !== 0 || Date.now() - lastWallpaperPointerStart < 80) return;
   const dragSession = createWallpaperDragSession(card, item, event.clientX, event.clientY);
 
   const cleanup = () => {
@@ -6991,7 +6804,7 @@ function renderWallpapers() {
 
   for (const item of ordered) {
     const card = document.createElement("div");
-    card.className = `wallpaper-card ${item.path === selectedWallpaperPath ? "active" : ""} ${item.path === pendingDeletePath ? "pending-delete" : ""} ${item.path === draggedWallpaperPath ? "dragging" : ""}`;
+    card.className = `wallpaper-card ${item.path === selectedWallpaperPath ? "active" : ""} ${item.path === draggedWallpaperPath ? "dragging" : ""}`;
     card.dataset.wallpaperPath = item.path;
     card.tabIndex = 0;
     card.title = text("cardTitle", item.name);
@@ -7020,16 +6833,10 @@ function renderWallpapers() {
       if (event.key === "Enter") {
         applyWallpaper(item);
       } else if (event.key === "Delete" || event.key === "Backspace") {
-        event.preventDefault();
-        requestDeleteWallpaper(item);
-      } else if (event.key === "Escape") {
-        cancelDeleteWallpaper();
+        showMediaActions(event, item, false);
       }
     });
-    card.addEventListener("contextmenu", event => {
-      event.preventDefault();
-      requestDeleteWallpaper(item);
-    });
+    card.addEventListener("contextmenu", event => showMediaActions(event, item, false));
 
     const image = document.createElement("img");
     image.src = item.url;
@@ -7043,44 +6850,6 @@ function renderWallpapers() {
     const label = document.createElement("span");
     label.textContent = `${item.name} \u00b7 ${formatBytes(item.size)}`;
     card.appendChild(label);
-
-    const deleteButton = document.createElement("button");
-    deleteButton.className = "delete-wallpaper-button";
-    deleteButton.type = "button";
-    deleteButton.textContent = "\u00d7";
-    deleteButton.title = text("deleteButtonLabel", item.name);
-    deleteButton.setAttribute("aria-label", text("deleteButtonLabel", item.name));
-    deleteButton.addEventListener("click", event => {
-      event.stopPropagation();
-      requestDeleteWallpaper(item);
-    });
-    card.appendChild(deleteButton);
-
-    if (item.path === pendingDeletePath) {
-      const confirm = document.createElement("div");
-      confirm.className = "delete-popover";
-      confirm.addEventListener("click", event => event.stopPropagation());
-
-      const prompt = document.createElement("strong");
-      prompt.textContent = text("deletePrompt");
-      confirm.appendChild(prompt);
-
-      const confirmButton = document.createElement("button");
-      confirmButton.className = "confirm-delete";
-      confirmButton.type = "button";
-      confirmButton.textContent = text("confirmDeleteAction");
-      confirmButton.addEventListener("click", () => deleteWallpaper(item));
-      confirm.appendChild(confirmButton);
-
-      const cancelButton = document.createElement("button");
-      cancelButton.className = "cancel-delete";
-      cancelButton.type = "button";
-      cancelButton.textContent = text("cancelDeleteAction");
-      cancelButton.addEventListener("click", cancelDeleteWallpaper);
-      confirm.appendChild(cancelButton);
-
-      card.appendChild(confirm);
-    }
 
     els.wallpaperDock.appendChild(card);
   }
@@ -7219,11 +6988,13 @@ function musicStateSelectedTrackPath() {
 
 function setSelectedTrackPath(path, options = {}) {
   selectedTrackPath = normalizeMusicTrackPathValue(path);
-  if (selectedTrackPath) {
-    localStorage.setItem(storageKeys.selectedTrack, selectedTrackPath);
-  } else {
-    localStorage.removeItem(storageKeys.selectedTrack);
-  }
+  try {
+    if (selectedTrackPath) {
+      localStorage.setItem(storageKeys.selectedTrack, selectedTrackPath);
+    } else {
+      localStorage.removeItem(storageKeys.selectedTrack);
+    }
+  } catch {}
   if (options.preload !== false) scheduleSelectedLyricsPreload();
   if (options.persist === "now") persistMusicStateNow();
   else if (options.persist === "soon") persistMusicStateSoon();
@@ -7545,15 +7316,17 @@ function sanitizeMusicTierOrder(value) {
 }
 
 function saveMusicStateLocal() {
-  localStorage.setItem(storageKeys.musicTiers, JSON.stringify(musicTierAssignments));
-  localStorage.setItem(storageKeys.musicOrder, JSON.stringify(musicTierOrder));
-  localStorage.setItem(storageKeys.promotedLibraryTracks, JSON.stringify(promotedLibraryTracks));
-  const cleanSelectedTrackPath = musicStateSelectedTrackPath();
-  if (cleanSelectedTrackPath) {
-    localStorage.setItem(storageKeys.selectedTrack, cleanSelectedTrackPath);
-  } else {
-    localStorage.removeItem(storageKeys.selectedTrack);
-  }
+  try {
+    localStorage.setItem(storageKeys.musicTiers, JSON.stringify(musicTierAssignments));
+    localStorage.setItem(storageKeys.musicOrder, JSON.stringify(musicTierOrder));
+    localStorage.setItem(storageKeys.promotedLibraryTracks, JSON.stringify(promotedLibraryTracks));
+    const cleanSelectedTrackPath = musicStateSelectedTrackPath();
+    if (cleanSelectedTrackPath) {
+      localStorage.setItem(storageKeys.selectedTrack, cleanSelectedTrackPath);
+    } else {
+      localStorage.removeItem(storageKeys.selectedTrack);
+    }
+  } catch {}
 }
 
 function musicStatePayload() {
@@ -7568,6 +7341,7 @@ function musicStatePayload() {
 }
 
 function persistMusicStateNow() {
+  if (!musicCatalogReady) return Promise.resolve(false);
   saveMusicStateLocal();
   if (!hasMusic) return Promise.resolve(true);
   if (musicStatePersistTimer) {
@@ -7600,6 +7374,7 @@ function persistMusicStateNow() {
 }
 
 function persistMusicStateSoon() {
+  if (!musicCatalogReady) return;
   saveMusicStateLocal();
   if (!hasMusic) return;
   if (musicStatePersistTimer) {
@@ -7927,7 +7702,7 @@ function updateMusicDropMarker(section, event) {
 }
 
 function isBlockedMusicTrackDragEvent(event, item) {
-  return item.libraryId || event.button !== 0 || event.target?.closest?.(".delete-track-button, .delete-popover");
+  return !musicCatalogReady || item.libraryId || event.button !== 0;
 }
 
 function musicAnimationKey(card) {
@@ -9067,22 +8842,8 @@ function setTrackTier(path, tierId, beforePath = "") {
 }
 
 function setSelectedTrack(path) {
-  pendingDeleteTrackPath = "";
   musicNotice = "";
   setSelectedTrackPath(path, { persist: "now" });
-  renderMusic();
-  renderMusicLibraries();
-}
-
-function requestDeleteTrack(item) {
-  pendingDeleteTrackPath = item.path;
-  renderMusic();
-  renderMusicLibraries();
-}
-
-function cancelDeleteTrack() {
-  if (!pendingDeleteTrackPath) return;
-  pendingDeleteTrackPath = "";
   renderMusic();
   renderMusicLibraries();
 }
@@ -9360,20 +9121,16 @@ function scheduleMusicLibraryPoll(delay = 4000) {
 function createTrackCard(item) {
   const displayName = displayTrackName(item.name);
   const card = document.createElement("div");
-  card.className = `track-card ${item.path === selectedTrackPath ? "active" : ""} ${item.path === pendingDeleteTrackPath ? "pending-delete" : ""}`;
+  card.className = `track-card ${item.path === selectedTrackPath ? "active" : ""}`;
   card.dataset.trackPath = item.path;
   card.tabIndex = 0;
   card.title = text("trackTitle", displayName);
   card.setAttribute("role", "button");
-  card.draggable = Boolean(item.libraryId);
+  card.draggable = musicCatalogReady && Boolean(item.libraryId);
   card.addEventListener("selectstart", event => event.preventDefault());
   card.addEventListener("pointerdown", event => beginMusicTrackPointerDrag(event, card, item));
   card.addEventListener("mousedown", event => beginMusicTrackMouseDrag(event, card, item));
   card.addEventListener("dragstart", event => {
-    if (event.target.closest(".delete-track-button, .delete-popover")) {
-      event.preventDefault();
-      return;
-    }
     window.getSelection()?.removeAllRanges();
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("application/x-control-music-track", item.path);
@@ -9405,16 +9162,10 @@ function createTrackCard(item) {
     if (event.key === "Enter") {
       playTrack(item, { restartIfCurrent: true });
     } else if (event.key === "Delete" || event.key === "Backspace") {
-      event.preventDefault();
-      requestDeleteTrack(item);
-    } else if (event.key === "Escape") {
-      cancelDeleteTrack();
+      showMediaActions(event, item, true);
     }
   });
-  card.addEventListener("contextmenu", event => {
-    event.preventDefault();
-    requestDeleteTrack(item);
-  });
+  card.addEventListener("contextmenu", event => showMediaActions(event, item, true));
 
   const marker = document.createElement("div");
   marker.className = "track-marker";
@@ -9433,45 +9184,6 @@ function createTrackCard(item) {
   body.appendChild(meta);
   card.appendChild(body);
 
-  const deleteButton = document.createElement("button");
-  deleteButton.className = "delete-track-button";
-  deleteButton.type = "button";
-  deleteButton.draggable = false;
-  deleteButton.textContent = "\u00d7";
-  deleteButton.title = text("deleteTrackLabel", displayName);
-  deleteButton.setAttribute("aria-label", text("deleteTrackLabel", displayName));
-  deleteButton.addEventListener("click", event => {
-    event.stopPropagation();
-    requestDeleteTrack(item);
-  });
-  card.appendChild(deleteButton);
-
-  if (item.path === pendingDeleteTrackPath) {
-    const confirm = document.createElement("div");
-    confirm.className = "delete-popover";
-    confirm.addEventListener("click", event => event.stopPropagation());
-
-    const prompt = document.createElement("strong");
-    prompt.textContent = text("deletePrompt");
-    confirm.appendChild(prompt);
-
-    const confirmButton = document.createElement("button");
-    confirmButton.className = "confirm-delete";
-    confirmButton.type = "button";
-    confirmButton.textContent = text("confirmDeleteAction");
-    confirmButton.addEventListener("click", () => deleteTrack(item));
-    confirm.appendChild(confirmButton);
-
-    const cancelButton = document.createElement("button");
-    cancelButton.className = "cancel-delete";
-    cancelButton.type = "button";
-    cancelButton.textContent = text("cancelDeleteAction");
-    cancelButton.addEventListener("click", cancelDeleteTrack);
-    confirm.appendChild(cancelButton);
-
-    card.appendChild(confirm);
-  }
-
   return card;
 }
 
@@ -9480,7 +9192,7 @@ function createMusicTierSection(group, items) {
   section.className = `music-tier-section music-tier-${group.id}`;
   section.dataset.tier = group.id;
   section.addEventListener("dblclick", event => {
-    if (event.target.closest(".track-card, button, input, select, textarea, a, .delete-popover")) return;
+    if (event.target.closest(".track-card, button, input, select, textarea, a")) return;
     event.preventDefault();
     toggleMusicTierExpansion(group.id);
   });
@@ -13624,12 +13336,17 @@ function handleNowPlayingLyricsClick(event) {
   toggleNowPlayingLyrics();
 }
 
-function renderMusic() {
+function renderMusic(keepCards = false) {
   if (!hasMusic) return;
-  syncMusicTierAssignments();
+  // Language/theme initialization can run before the first catalog response.
+  if (!musicCatalogReady && !tracks.length && !libraryTracks.length) {
+    if (musicCatalogError) els.currentTrackMeta.textContent = musicCatalogError;
+    return;
+  }
+  if (musicCatalogReady) syncMusicTierAssignments();
   const selected = selectedTrack();
   const playable = allMusicTracks();
-  els.musicDock.innerHTML = "";
+  if (!keepCards) els.musicDock.innerHTML = "";
   els.musicCount.textContent = text("trackCount", tracks.length);
 
   if (!playable.length) {
@@ -13654,13 +13371,13 @@ function renderMusic() {
     musicLyricsAnalysis = null;
   }
 
-  if (selected && !selectedTrackPath) {
+  if (musicCatalogReady && selected && !selectedTrackPath) {
     setSelectedTrackPath(selected.path, { persist: "soon" });
   }
 
   if (selected) {
     els.currentTrackName.textContent = displayTrackName(selected.name);
-    els.currentTrackMeta.textContent = musicNotice || trackMeta(selected);
+    els.currentTrackMeta.textContent = musicNotice || musicCatalogError || trackMeta(selected);
   } else {
     els.currentTrackName.textContent = text("musicNotSelected");
     els.currentTrackMeta.textContent = text("musicEmptyBody");
@@ -13678,6 +13395,7 @@ function renderMusic() {
   els.playPauseTrack.title = playLabel;
   renderPlaybackMode();
   renderLyricsPanel();
+  if (keepCards) return;
 
   const tracksByTier = Object.fromEntries(musicTierGroups.map(group => [group.id, []]));
   for (const item of orderedLocalTracks()) {
@@ -14328,7 +14046,7 @@ function renderDownloadMap() {
   }
   if (els.downloadMapPlugin) els.downloadMapPlugin.disabled = downloadMapBusy || !plugins.length;
   if (els.downloadMapRefresh) els.downloadMapRefresh.disabled = downloadMapBusy;
-  if (els.downloadMapStatus) els.downloadMapStatus.textContent = downloadMapNotice;
+  if (els.downloadMapStatus) els.downloadMapStatus.textContent = downloadMapNotice ? downloadMapNotice() : "";
 
   els.downloadMapEntries.replaceChildren();
   if (!plugin) {
@@ -14378,7 +14096,7 @@ async function loadDownloadMap(options = {}) {
   if (downloadMapBusy) return downloadMapLoaded;
   downloadMapBusy = true;
   let succeeded = true;
-  if (!options.quiet) downloadMapNotice = text("downloadMapLoading");
+  if (!options.quiet) downloadMapNotice = () => text("downloadMapLoading");
   renderDownloadMap();
   try {
     const response = await fetch("/api/workspace/download-map", { cache: "no-store" });
@@ -14389,7 +14107,7 @@ async function loadDownloadMap(options = {}) {
   } catch (error) {
     succeeded = false;
     downloadMapState = { plugins: [] };
-    downloadMapNotice = text("downloadMapLoadFailed", error.message);
+    downloadMapNotice = () => text("downloadMapLoadFailed", error.message);
   } finally {
     downloadMapBusy = false;
     downloadMapLoaded = succeeded;
@@ -14408,9 +14126,9 @@ async function openDownloadMapTarget(pluginId, targetId) {
       plugin: pluginId,
       target: targetId
     });
-    downloadMapNotice = text("downloadMapOpened", downloadMapEntryLabel(targetId));
+    downloadMapNotice = () => text("downloadMapOpened", downloadMapEntryLabel(targetId));
   } catch (error) {
-    downloadMapNotice = text("downloadMapOpenFailed", error.message);
+    downloadMapNotice = () => text("downloadMapOpenFailed", error.message);
   } finally {
     downloadMapBusy = false;
     renderDownloadMap();
@@ -15272,7 +14990,7 @@ function renderFeedback() {
   }
 
   if (els.feedbackStatus) {
-    const status = feedbackNotice || (feedbackConfig
+    const status = feedbackNotice ? feedbackNotice() : (feedbackConfig
       ? configured ? text("feedbackReady") : text("feedbackNotConfigured")
       : text("feedbackConnecting"));
     els.feedbackStatus.textContent = status;
@@ -15283,8 +15001,8 @@ function renderFeedback() {
   if (els.feedbackAdminSetup) {
     els.feedbackAdminSetup.hidden = !feedbackConfig?.adminSetupAvailable;
   }
-  if (els.feedbackAdminEndpoint && document.activeElement !== els.feedbackAdminEndpoint) {
-    els.feedbackAdminEndpoint.value = feedbackConfig?.endpoint || els.feedbackAdminEndpoint.value || "";
+  if (els.feedbackAdminEndpoint && !els.feedbackAdminEndpoint.value && !els.feedbackAdminEndpoint.dataset.edited) {
+    els.feedbackAdminEndpoint.value = feedbackConfig?.endpoint || "";
   }
   if (els.feedbackInbox) els.feedbackInbox.hidden = !feedbackConfig?.adminEnabled;
   renderFeedbackInbox();
@@ -15322,19 +15040,19 @@ function selectFeedbackImages(fileList) {
       && entry.file.lastModified === file.lastModified);
     if (duplicate) continue;
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-      warning ||= text("feedbackImageType");
+      warning ||= () => text("feedbackImageType");
       continue;
     }
     if (file.size > maximumBytes) {
-      warning ||= text("feedbackImageTooLarge");
+      warning ||= () => text("feedbackImageTooLarge");
       continue;
     }
     if (feedbackImages.length >= maximumImages) {
-      warning ||= text("feedbackImageCount", maximumImages);
+      warning ||= () => text("feedbackImageCount", maximumImages);
       continue;
     }
     if (totalBytes + file.size > maximumTotalBytes) {
-      warning ||= text("feedbackImagesTotalTooLarge", Math.round(maximumTotalBytes / (1024 * 1024)));
+      warning ||= () => text("feedbackImagesTotalTooLarge", Math.round(maximumTotalBytes / (1024 * 1024)));
       continue;
     }
     feedbackImages.push({ file, url: URL.createObjectURL(file) });
@@ -15391,7 +15109,8 @@ async function renderFeedbackTurnstile() {
       size: "flexible"
     });
   } catch {
-    feedbackNotice = text("feedbackFailed", "verification unavailable");
+    feedbackConfigLoaded = false;
+    feedbackNotice = () => text("feedbackVerificationFailed");
     feedbackNoticeTone = "warning";
     renderFeedback();
   }
@@ -15408,7 +15127,7 @@ async function loadFeedbackConfig(options = {}) {
   feedbackConfigBusy = true;
   let succeeded = true;
   if (!options.quiet) {
-    feedbackNotice = text("feedbackConnecting");
+    feedbackNotice = () => text("feedbackConnecting");
     feedbackNoticeTone = "";
   }
   renderFeedback();
@@ -15428,11 +15147,12 @@ async function loadFeedbackConfig(options = {}) {
     feedbackNoticeTone = "";
     renderFeedback();
     await renderFeedbackTurnstile();
+    if (feedbackConfig?.siteKey && feedbackTurnstileWidgetId === null) succeeded = false;
     if (feedbackInboxPollingAllowed()) await loadFeedbackInbox({ quiet: true });
   } catch (error) {
     succeeded = false;
     feedbackConfig = { configured: false, adminEnabled: false, dailyLimit: 10, maxImageBytes: 5 * 1024 * 1024 };
-    feedbackNotice = text("feedbackFailed", error.message);
+    feedbackNotice = () => text("feedbackFailed", error.message);
     feedbackNoticeTone = "warning";
     renderFeedback();
   } finally {
@@ -15447,7 +15167,7 @@ async function submitFeedback(event) {
   if (!feedbackConfig?.configured || feedbackBusy || feedbackLimitReached) return;
   const description = String(els.feedbackDescription?.value || "").trim();
   if (description.length < 10) {
-    feedbackNotice = text("feedbackDescriptionShort");
+    feedbackNotice = () => text("feedbackDescriptionShort");
     feedbackNoticeTone = "warning";
     renderFeedback();
     els.feedbackDescription?.focus();
@@ -15455,7 +15175,7 @@ async function submitFeedback(event) {
   }
 
   feedbackBusy = true;
-  feedbackNotice = text("feedbackSending");
+  feedbackNotice = () => text("feedbackSending");
   feedbackNoticeTone = "";
   renderFeedback();
   try {
@@ -15493,12 +15213,12 @@ async function submitFeedback(event) {
     resetFeedbackTurnstile();
     const remaining = Number(payload.remaining || 0);
     setFeedbackLimit(remaining <= 0, payload.retryAfter);
-    feedbackNotice = text("feedbackSent", remaining);
+    feedbackNotice = () => text("feedbackSent", remaining);
     feedbackNoticeTone = "success";
     if (feedbackConfig.adminEnabled) window.setTimeout(() => loadFeedbackInbox({ quiet: true }), 600);
   } catch (error) {
     setFeedbackLimit(Boolean(error.limitReached), error.retryAfter);
-    feedbackNotice = text("feedbackFailed", error.message);
+    feedbackNotice = () => text("feedbackFailed", error.message);
     feedbackNoticeTone = "warning";
     resetFeedbackTurnstile();
   } finally {
@@ -15615,7 +15335,7 @@ async function loadFeedbackInbox(options = {}) {
     feedbackNewCount = Number(payload.newCount || feedbackReports.length || 0);
   } catch (error) {
     if (!options.quiet) {
-      feedbackNotice = text("feedbackFailed", error.message);
+      feedbackNotice = () => text("feedbackFailed", error.message);
       feedbackNoticeTone = "warning";
     }
   } finally {
@@ -15638,7 +15358,7 @@ async function resolveFeedbackReport(id) {
     feedbackNewCount = Math.max(0, feedbackNewCount - 1);
     renderFeedback();
   } catch (error) {
-    feedbackNotice = text("feedbackFailed", error.message);
+    feedbackNotice = () => text("feedbackFailed", error.message);
     feedbackNoticeTone = "warning";
     renderFeedback();
   }
@@ -15659,13 +15379,14 @@ async function saveFeedbackAdminConfig(event) {
     if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
     feedbackConfig = payload;
     if (els.feedbackAdminToken) els.feedbackAdminToken.value = "";
-    feedbackNotice = text("feedbackAdminSaved");
+    if (els.feedbackAdminEndpoint) delete els.feedbackAdminEndpoint.dataset.edited;
+    feedbackNotice = () => text("feedbackAdminSaved");
     feedbackNoticeTone = "success";
     renderFeedback();
     await renderFeedbackTurnstile();
     if (feedbackConfig.adminEnabled) await loadFeedbackInbox();
   } catch (error) {
-    feedbackNotice = text("feedbackFailed", error.message);
+    feedbackNotice = () => text("feedbackFailed", error.message);
     feedbackNoticeTone = "warning";
     renderFeedback();
   }
@@ -15699,770 +15420,6 @@ function updateRandomRealmArtContext() {
     object: els.randomRealmBlenderObject?.value || randomRealmArtContext.object || ""
   };
   saveRandomRealmArtContext();
-}
-
-function hasBlenderGithubShare() {
-  return Boolean(els.blenderGithubSharePanel && els.blenderGithubProject);
-}
-
-function blenderGithubCheckedValue(name, fallback = "") {
-  return document.querySelector(`input[name="${name}"]:checked`)?.value || fallback;
-}
-
-function setBlenderGithubCheckedValue(name, value) {
-  for (const input of document.querySelectorAll(`input[name="${name}"]`)) {
-    input.checked = input.value === value;
-  }
-}
-
-function blenderGithubLines(value) {
-  return String(value || "")
-    .replace(/\r/g, "")
-    .split("\n")
-    .map(item => item.trim())
-    .filter(Boolean);
-}
-
-function blenderGithubRepositorySlug(value) {
-  const raw = String(value || "").trim().replace(/\.git\/?$/i, "").replace(/\/$/, "");
-  const match = raw.match(/github\.com(?::|\/)([^/\s:]+)\/([^/\s]+)$/i);
-  return match ? `${match[1]}/${match[2]}`.toLocaleLowerCase() : "";
-}
-
-function blenderGithubStateLabel(state) {
-  const keys = {
-    cloud: "blenderGithubStateCloud",
-    uninitialized: "blenderGithubStateUninitialized",
-    initialized: "blenderGithubStateInitialized",
-    dirty: "blenderGithubStateDirty",
-    committed: "blenderGithubStateCommitted",
-    pendingPush: "blenderGithubStatePendingPush",
-    behind: "blenderGithubStateBehind",
-    synced: "blenderGithubStateSynced",
-    gitUnavailable: "blenderGithubStateGitUnavailable"
-  };
-  return text(keys[state] || "blenderGithubReady");
-}
-
-function blenderGithubFormPayload(extra = {}) {
-  return {
-    project: els.blenderGithubProject?.value || blenderGithubShareState?.project?.path || randomRealmArtContext.project || "",
-    repositoryUrl: els.blenderGithubRepository?.value.trim() || "",
-    visibility: blenderGithubCheckedValue("blenderGithubVisibility", "private"),
-    scope: blenderGithubCheckedValue("blenderGithubScope", "current"),
-    includePatterns: blenderGithubLines(els.blenderGithubIncludes?.value),
-    excludePatterns: blenderGithubLines(els.blenderGithubExcludes?.value),
-    version: els.blenderGithubVersion?.value.trim() || "v0.1.0",
-    message: els.blenderGithubMessage?.value.trim() || "",
-    confirmPublic: blenderGithubPublicConfirmed,
-    ...extra
-  };
-}
-
-function setBlenderGithubStatus(message) {
-  if (els.blenderGithubStatus) {
-    const value = String(message || "").trim();
-    const passive = !value
-      || value === text("blenderGithubReady")
-      || value === text("blenderGithubLoading");
-    els.blenderGithubStatus.textContent = passive ? "" : value;
-    els.blenderGithubStatus.hidden = passive;
-  }
-}
-
-function blenderGithubWorkflowDetails(state) {
-  const project = state?.project || {};
-  const git = state?.git || {};
-  const downloaded = project.downloaded !== false && Boolean(project.path && project.directory);
-  const behind = Math.max(0, Number(git.behind || 0));
-  const ahead = Math.max(0, Number(git.ahead || 0));
-  const changed = Math.max(0, Number(git.changedCount || 0));
-  const dirty = Boolean(git.dirty || changed);
-  const remoteCheck = git.remoteCheck || {};
-
-  if (!downloaded || git.state === "cloud") {
-    return { state: "cloud", message: text("blenderGithubWorkflowCloud") };
-  }
-  if (behind > 0 && dirty) {
-    return { state: "behindDirty", message: text("blenderGithubWorkflowBehindDirty", behind) };
-  }
-  if (behind > 0 && ahead > 0) {
-    return { state: "diverged", message: text("blenderGithubWorkflowDiverged") };
-  }
-  if (behind > 0) {
-    return { state: "behind", message: text("blenderGithubWorkflowBehind", behind) };
-  }
-  if (dirty) {
-    return { state: "dirty", message: text("blenderGithubWorkflowDirty", changed || 1) };
-  }
-  if (ahead > 0 || git.state === "pendingPush") {
-    return { state: "ahead", message: text("blenderGithubWorkflowAhead", ahead || 1) };
-  }
-  if (remoteCheck.attempted && remoteCheck.ok === false) {
-    return { state: "offline", message: text("blenderGithubWorkflowOffline") };
-  }
-  if (git.state === "synced") {
-    return { state: "synced", message: text("blenderGithubWorkflowSynced") };
-  }
-  return {
-    state: git.state || "loading",
-    message: blenderGithubStateLabel(git.state)
-  };
-}
-
-function renderBlenderGithubWorkflow(state) {
-  if (!els.blenderGithubWorkflow) return;
-  const workflow = blenderGithubWorkflowDetails(state);
-  els.blenderGithubWorkflow.dataset.state = workflow.state;
-  els.blenderGithubWorkflow.textContent = workflow.message;
-  els.blenderGithubWorkflow.title = workflow.message;
-}
-
-function renderBlenderGithubProjectOptions(selectedPath = "") {
-  if (!els.blenderGithubProject) return;
-  const grouped = Array.isArray(blenderGithubShareState?.collection?.projects)
-    ? blenderGithubShareState.collection.projects.filter(project => project?.repositoryUrl || project?.path)
-    : [];
-
-  els.blenderGithubProject.innerHTML = "";
-  if (!grouped.length) {
-    const option = document.createElement("option");
-    option.value = "";
-    option.textContent = text("blenderGithubSelectProject");
-    els.blenderGithubProject.appendChild(option);
-    return;
-  }
-  for (const project of grouped) {
-    const option = document.createElement("option");
-    option.value = project.repositoryUrl || project.path;
-    option.textContent = project.name || blenderGithubRepositorySlug(project.repositoryUrl) || project.path;
-    option.title = project.downloaded ? project.directory : project.repositoryUrl;
-    els.blenderGithubProject.appendChild(option);
-  }
-  const currentProject = blenderGithubShareState?.project || {};
-  const preferred = selectedPath || currentProject.repositoryUrl || currentProject.path || grouped[0].repositoryUrl || grouped[0].path;
-  const preferredSlug = blenderGithubRepositorySlug(preferred);
-  const selectedGroup = grouped.find(project => preferredSlug && blenderGithubRepositorySlug(project.repositoryUrl) === preferredSlug)
-    || grouped.find(project => project.path === preferred)
-    || grouped[0];
-  els.blenderGithubProject.value = selectedGroup.repositoryUrl || selectedGroup.path;
-}
-
-function blenderGithubVersionText(value) {
-  const version = String(value || "").trim().replace(/^v/i, "");
-  return version ? `V${version}` : "V--";
-}
-
-function clearBlenderGithubCardClick() {
-  if (blenderGithubCardClickTimer) {
-    window.clearTimeout(blenderGithubCardClickTimer);
-    blenderGithubCardClickTimer = null;
-  }
-}
-
-function blenderGithubNormalizeProjectValue(value) {
-  return String(value || "")
-    .replace(/\\/g, "/")
-    .toLocaleLowerCase();
-}
-
-function blenderGithubFindProject(projectPathOrUrl = "") {
-  const projects = Array.isArray(blenderGithubShareState?.collection?.projects)
-    ? blenderGithubShareState.collection.projects
-    : [];
-  const targetPath = blenderGithubNormalizeProjectValue(projectPathOrUrl);
-  const targetSlug = blenderGithubRepositorySlug(projectPathOrUrl);
-  for (const project of projects) {
-    const repositoryUrl = String(project?.repositoryUrl || "");
-    const path = String(project?.path || "");
-    const directory = String(project?.directory || "");
-    const sameRepository = targetSlug && repositoryUrl && blenderGithubRepositorySlug(repositoryUrl) === targetSlug;
-    const samePath = targetPath && (blenderGithubNormalizeProjectValue(path) === targetPath || blenderGithubNormalizeProjectValue(directory) === targetPath);
-    if (sameRepository || samePath) return project;
-  }
-  return null;
-}
-
-function getSelectedBlenderGithubProjectCard() {
-  if (!els.blenderGithubBlendCards) return null;
-  const selectedCard = els.blenderGithubBlendCards.querySelector('.blender-github-blend-card[aria-selected="true"]')
-    || els.blenderGithubBlendCards.querySelector(".blender-github-blend-card");
-  if (!selectedCard) return null;
-  const projectKey = selectedCard.dataset.repositoryUrl || selectedCard.dataset.projectPath || "";
-  const resolved = blenderGithubFindProject(projectKey)
-    || blenderGithubFindProject(selectedCard.dataset.projectPath || "")
-    || blenderGithubFindProject(selectedCard.dataset.repositoryUrl || "");
-  const fallbackProjectPath = selectedCard.dataset.projectPath || "";
-  const fallbackRepositoryUrl = selectedCard.dataset.repositoryUrl || "";
-  return {
-    element: selectedCard,
-    projectPath: fallbackProjectPath,
-    repositoryUrl: fallbackRepositoryUrl,
-    project: resolved || {
-      path: fallbackProjectPath,
-      repositoryUrl: fallbackRepositoryUrl,
-      name: (fallbackRepositoryUrl || fallbackProjectPath).split(/[\\/]/).pop() || "",
-      downloaded: selectedCard.dataset.downloaded === "true",
-      directory: selectedCard.dataset.localPath || ""
-    }
-  };
-}
-
-function renderBlenderGithubBlendCards(state) {
-  if (!els.blenderGithubBlendCards) return;
-  const project = state?.project || {};
-  const selectedRepositoryKey = blenderGithubRepositorySlug(project.repositoryUrl || state?.git?.repositoryWebUrl || state?.config?.repositoryUrl);
-  const selectedDirectoryKey = String(project.directory || "").replace(/\\/g, "/").toLocaleLowerCase();
-  const repositories = Array.isArray(state?.collection?.projects) ? state.collection.projects : [];
-
-  els.blenderGithubBlendCards.innerHTML = "";
-  if (!repositories.length) {
-    const empty = document.createElement("div");
-    empty.className = "blender-github-empty";
-    empty.textContent = text("blenderGithubNoBlendFiles");
-    els.blenderGithubBlendCards.appendChild(empty);
-    return;
-  }
-
-  for (const repository of repositories) {
-    const path = String(repository.path || "");
-    const repositoryUrl = String(repository.repositoryUrl || "");
-    const identifier = repositoryUrl || path;
-    const downloaded = repository.downloaded !== false && Boolean(path && repository.directory);
-    const label = repository.name || path.split(/[\\/]/).pop()?.replace(/\.blend$/i, "") || path;
-    const directoryKey = String(repository.directory || "").replace(/\\/g, "/").toLocaleLowerCase();
-    const repositoryKey = blenderGithubRepositorySlug(repositoryUrl);
-    const active = Boolean(
-      (selectedRepositoryKey && repositoryKey === selectedRepositoryKey)
-      || (selectedDirectoryKey && directoryKey === selectedDirectoryKey)
-    );
-    const card = document.createElement("button");
-    card.className = "blender-github-blend-card";
-    card.classList.toggle("cloud", !downloaded);
-    card.type = "button";
-    card.draggable = true;
-    card.dataset.projectPath = identifier;
-    card.dataset.localPath = path;
-    card.dataset.repositoryUrl = repositoryUrl;
-    card.dataset.downloaded = String(downloaded);
-    card.setAttribute("role", "option");
-    card.setAttribute("aria-selected", String(active));
-    card.title = `${text(downloaded ? "blenderGithubCardLocalTitle" : "blenderGithubCardCloudTitle", label)}\n${repositoryUrl || path}`;
-
-    const mark = document.createElement("span");
-    mark.className = "blender-github-file-mark";
-    mark.textContent = "GH";
-    const copy = document.createElement("span");
-    copy.className = "blender-github-file-copy";
-    const name = document.createElement("strong");
-    name.textContent = label;
-    name.title = repositoryUrl || label;
-    copy.appendChild(name);
-    if (!downloaded) {
-      const location = document.createElement("small");
-      location.textContent = text("blenderGithubCloud");
-      copy.appendChild(location);
-    }
-    const versionBadge = document.createElement("span");
-    versionBadge.className = "blender-github-version";
-    versionBadge.textContent = blenderGithubVersionText(repository.version);
-    const renameButton = document.createElement("button");
-    renameButton.type = "button";
-    renameButton.className = "blender-github-card-action";
-    renameButton.textContent = text("blenderGithubRename");
-    renameButton.title = text("blenderGithubRename");
-    renameButton.setAttribute("aria-label", text("blenderGithubRename"));
-    renameButton.tabIndex = 0;
-    renameButton.addEventListener("click", event => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (blenderGithubBusy) return;
-      clearBlenderGithubCardClick();
-      void renameBlenderGithubProject(repository);
-    });
-    renameButton.addEventListener("keydown", event => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (blenderGithubBusy) return;
-      clearBlenderGithubCardClick();
-      void renameBlenderGithubProject(repository);
-    });
-    card.append(mark, copy, versionBadge, renameButton);
-    card.addEventListener("click", () => {
-      if (blenderGithubDraggedPath || blenderGithubBusy) return;
-      clearBlenderGithubCardClick();
-      blenderGithubCardClickTimer = window.setTimeout(() => {
-        blenderGithubCardClickTimer = null;
-        if (active || blenderGithubBusy) return;
-        syncBlenderGithubProjectContext(path);
-        loadBlenderGithubShare({ project: identifier });
-      }, 220);
-    });
-    card.addEventListener("dblclick", event => {
-      event.preventDefault();
-      clearBlenderGithubCardClick();
-      openBlenderGithubTarget("desktop", identifier, repositoryUrl);
-    });
-    els.blenderGithubBlendCards.appendChild(card);
-  }
-}
-
-async function renameBlenderGithubProject(repository) {
-  if (!repository || blenderGithubBusy) return;
-  const currentName = repository.displayName || repository.name || repository.file || repository.repositoryUrl || "";
-  const nextName = window.prompt(
-    text("blenderGithubRenamePrompt", currentName),
-    currentName
-  );
-  if (nextName === null) return;
-
-  const displayName = String(nextName).trim();
-  if (!displayName || displayName === currentName) {
-    return;
-  }
-
-  const project = String(repository.path || repository.repositoryUrl || "");
-  setBlenderGithubBusy(true, text("blenderGithubRenaming"));
-  try {
-    const payload = await postJson("/api/randomrealm/blender/github-share/rename", {
-      project,
-      repositoryUrl: String(repository.repositoryUrl || ""),
-      displayName,
-    });
-    renderBlenderGithubShare(payload);
-    setBlenderGithubStatus(text("blenderGithubRenameDone"));
-  } catch (error) {
-    setBlenderGithubStatus(text("blenderGithubFailed", error.message));
-  } finally {
-    setBlenderGithubBusy(false);
-  }
-}
-
-function blenderGithubCardOrderFromDom() {
-  return Array.from(els.blenderGithubBlendCards?.querySelectorAll(".blender-github-blend-card") || [])
-    .map(card => card.dataset.projectPath || "")
-    .filter(Boolean);
-}
-
-async function saveBlenderGithubCardOrder() {
-  if (!blenderGithubShareState) return;
-  const order = blenderGithubCardOrderFromDom();
-  if (!order.length) return;
-  try {
-    const payload = await postJson("/api/randomrealm/blender/github-share/order", {
-      project: blenderGithubShareState.project?.path || els.blenderGithubProject?.value || "",
-      order
-    });
-    renderBlenderGithubShare(payload, { preserveForm: true });
-    setBlenderGithubStatus("");
-  } catch (error) {
-    renderBlenderGithubBlendCards(blenderGithubShareState);
-    setBlenderGithubStatus(text("blenderGithubOrderFailed", error.message));
-  }
-}
-
-function syncBlenderGithubProjectContext(projectPath) {
-  if (!projectPath || blenderGithubRepositorySlug(projectPath)) return;
-  if (randomRealmArtContext.project !== projectPath) {
-    randomRealmLoadedObjectsProject = "";
-    randomRealmBlenderObjects = [];
-  }
-  randomRealmArtContext.project = projectPath;
-  saveRandomRealmArtContext();
-  let selected = false;
-  for (const select of [els.randomRealmBlenderProject, els.referenceViewProject].filter(Boolean)) {
-    if (Array.from(select.options).some(option => option.value === projectPath)) {
-      select.value = projectPath;
-      selected = true;
-    }
-  }
-  if (selected) updateRandomRealmProjectAddress();
-}
-
-function renderBlenderGithubTools(state) {
-  if (!els.blenderGithubToolStatus) return;
-  els.blenderGithubToolStatus.innerHTML = "";
-  const tools = state?.tools || {};
-  const gitStatus = document.createElement("span");
-  if (tools.gitAvailable && tools.lfsAvailable) {
-    gitStatus.className = "ready";
-    gitStatus.textContent = text("blenderGithubToolsReady");
-  } else {
-    gitStatus.className = "warning";
-    gitStatus.textContent = tools.gitAvailable
-      ? text("blenderGithubLfsMissing")
-      : text("blenderGithubStateGitUnavailable");
-  }
-  const ghStatus = document.createElement("span");
-  ghStatus.className = tools.ghAuthenticated ? "ready" : "warning";
-  ghStatus.textContent = tools.ghAuthenticated
-    ? text("blenderGithubGhReady")
-    : text("blenderGithubGhFallback");
-  els.blenderGithubToolStatus.append(gitStatus, ghStatus);
-}
-
-function renderBlenderGithubChanges(state) {
-  if (!els.blenderGithubChanges) return;
-  const changes = Array.isArray(state?.git?.changes) ? state.git.changes : [];
-  const count = Number(state?.git?.changedCount || changes.length || 0);
-  if (els.blenderGithubChangesCount) {
-    els.blenderGithubChangesCount.textContent = String(count);
-  }
-  els.blenderGithubChanges.innerHTML = "";
-  if (!changes.length) {
-    const clean = document.createElement("div");
-    clean.className = "blender-github-clean";
-    clean.textContent = text("blenderGithubWorkingTreeClean");
-    els.blenderGithubChanges.appendChild(clean);
-    return;
-  }
-  for (const change of changes.slice(0, 12)) {
-    const row = document.createElement("div");
-    row.className = "blender-github-change";
-    const code = document.createElement("code");
-    code.textContent = change.code || "??";
-    const path = document.createElement("span");
-    path.textContent = change.path || "";
-    path.title = change.path || "";
-    row.append(code, path);
-    els.blenderGithubChanges.appendChild(row);
-  }
-  if (count > 12) {
-    const more = document.createElement("div");
-    more.className = "blender-github-clean";
-    more.textContent = text("blenderGithubMoreChanges", count - 12);
-    els.blenderGithubChanges.appendChild(more);
-  }
-}
-
-function renderBlenderGithubCustomScope() {
-  if (els.blenderGithubCustomScope) {
-    els.blenderGithubCustomScope.hidden = blenderGithubCheckedValue("blenderGithubScope", "current") !== "custom";
-  }
-}
-
-function updateBlenderGithubActionState() {
-  if (!hasBlenderGithubShare()) return;
-  const state = blenderGithubShareState || {};
-  const git = state.git || {};
-  const tools = state.tools || {};
-  const hasProject = Boolean(els.blenderGithubProject?.value || state.project?.path || state.project?.repositoryUrl);
-  const downloaded = state.project?.downloaded !== false && Boolean(state.project?.path && state.project?.directory);
-  const canRename = !blenderGithubBusy && !!getSelectedBlenderGithubProjectCard()?.project;
-
-  for (const control of els.blenderGithubSharePanel.querySelectorAll("input, select, textarea")) {
-    control.disabled = blenderGithubBusy;
-  }
-  if (els.blenderGithubAdd) els.blenderGithubAdd.disabled = blenderGithubBusy;
-  if (els.blenderGithubRefresh) els.blenderGithubRefresh.disabled = blenderGithubBusy;
-  if (els.blenderGithubRename) els.blenderGithubRename.disabled = !canRename;
-  if (els.blenderGithubDesktop) els.blenderGithubDesktop.disabled = blenderGithubBusy || !hasProject;
-  if (els.blenderGithubDesktop) {
-    const workflow = blenderGithubWorkflowDetails(state);
-    const needsUpdate = Number(git.behind || 0) > 0;
-    const label = !downloaded
-      ? text("blenderGithubDesktopCloneTitle")
-      : needsUpdate
-        ? workflow.message
-        : text("blenderGithubDesktopOpenTitle");
-    els.blenderGithubDesktop.textContent = text(!downloaded
-      ? "blenderGithubDownload"
-      : needsUpdate
-        ? "blenderGithubUpdate"
-        : "blenderGithubDesktop");
-    els.blenderGithubDesktop.title = label;
-    els.blenderGithubDesktop.setAttribute("aria-label", label);
-  }
-  if (els.blenderGithubFolder) els.blenderGithubFolder.disabled = blenderGithubBusy || !downloaded;
-  if (els.blenderGithubInitialize) {
-    els.blenderGithubInitialize.disabled = blenderGithubBusy || !hasProject || !tools.gitAvailable || !tools.lfsAvailable;
-  }
-  if (els.blenderGithubCommit) {
-    els.blenderGithubCommit.disabled = blenderGithubBusy || !hasProject || !git.initialized;
-  }
-  if (els.blenderGithubPush) {
-    els.blenderGithubPush.disabled = blenderGithubBusy || !hasProject || !git.hasCommit || !git.remoteUrl;
-  }
-  if (els.blenderGithubOpen) {
-    els.blenderGithubOpen.disabled = blenderGithubBusy || !hasProject;
-  }
-}
-
-function setBlenderGithubExpanded(expanded) {
-  const isExpanded = Boolean(expanded);
-  if (els.blenderGithubBody) els.blenderGithubBody.hidden = !isExpanded;
-  if (els.blenderGithubToggle) els.blenderGithubToggle.setAttribute("aria-expanded", String(isExpanded));
-  if (els.blenderGithubSharePanel) {
-    els.blenderGithubSharePanel.classList.toggle("collapsed", !isExpanded);
-    els.blenderGithubSharePanel.classList.toggle("collaboration-panel-collapsed", !isExpanded);
-  }
-}
-
-function setBlenderGithubBusy(busy, message = "") {
-  blenderGithubBusy = Boolean(busy);
-  els.blenderGithubSharePanel?.classList.toggle("busy", blenderGithubBusy);
-  if (message) setBlenderGithubStatus(message);
-  updateBlenderGithubActionState();
-}
-
-function renderBlenderGithubShare(state, options = {}) {
-  if (!hasBlenderGithubShare() || !state) return;
-  blenderGithubShareState = state;
-  const project = state.project || {};
-  const config = state.config || {};
-  const git = state.git || {};
-  renderBlenderGithubProjectOptions(project.repositoryUrl || project.path || "");
-  syncBlenderGithubProjectContext(project.path || "");
-
-  if (!options.preserveForm) {
-    if (els.blenderGithubRepository) els.blenderGithubRepository.value = config.repositoryUrl || git.remoteUrl || "";
-    if (els.blenderGithubVersion) els.blenderGithubVersion.value = config.version || "v0.1.0";
-    if (els.blenderGithubMessage) els.blenderGithubMessage.value = config.message || "";
-    if (els.blenderGithubIncludes) els.blenderGithubIncludes.value = (config.includePatterns || []).join("\n");
-    if (els.blenderGithubExcludes) els.blenderGithubExcludes.value = (config.excludePatterns || []).join("\n");
-    setBlenderGithubCheckedValue("blenderGithubVisibility", config.visibility || "private");
-    setBlenderGithubCheckedValue("blenderGithubScope", config.scope || "current");
-  }
-  blenderGithubPublicConfirmed = config.visibility === "public";
-  renderBlenderGithubCustomScope();
-
-  if (els.blenderGithubProjectPath) {
-    els.blenderGithubProjectPath.textContent = project.directory || "";
-    els.blenderGithubProjectPath.title = project.directory || "";
-  }
-  if (els.blenderGithubBlendFile) {
-    els.blenderGithubBlendFile.textContent = project.path?.split(/[\\/]/).pop() || "--";
-    els.blenderGithubBlendFile.title = project.path || "";
-  }
-  if (els.blenderGithubBranch) els.blenderGithubBranch.textContent = git.branch || "--";
-  if (els.blenderGithubRemote) {
-    const remote = git.remoteUrl || config.repositoryUrl || "";
-    els.blenderGithubRemote.textContent = remote ? blenderGithubRepositorySlug(remote) || remote : "--";
-    els.blenderGithubRemote.title = remote;
-  }
-  if (els.blenderGithubLastVersion) {
-    els.blenderGithubLastVersion.textContent = blenderGithubVersionText(git.lastTag || config.version);
-  }
-  if (els.blenderGithubCommitMeta) {
-    els.blenderGithubCommitMeta.textContent = git.lastCommit
-      ? text("blenderGithubLastCommit", git.lastCommit.hash || "", git.lastCommit.subject || "")
-      : text("blenderGithubNoCommit");
-  }
-  if (els.blenderGithubState) {
-    els.blenderGithubState.dataset.state = git.state || "uninitialized";
-    els.blenderGithubState.title = blenderGithubStateLabel(git.state);
-  }
-  renderBlenderGithubBlendCards(state);
-  renderBlenderGithubWorkflow(state);
-  updateBlenderGithubActionState();
-}
-
-function blenderGithubSameProject(left, right) {
-  const leftSlug = blenderGithubRepositorySlug(left);
-  const rightSlug = blenderGithubRepositorySlug(right);
-  if (leftSlug || rightSlug) return Boolean(leftSlug && leftSlug === rightSlug);
-  return String(left || "").replace(/\\/g, "/").toLocaleLowerCase()
-    === String(right || "").replace(/\\/g, "/").toLocaleLowerCase();
-}
-
-async function loadBlenderGithubShare(options = {}) {
-  if (!hasBlenderGithubShare()) return true;
-  const background = Boolean(options.background);
-  const sequence = background ? blenderGithubLoadSequence : ++blenderGithubLoadSequence;
-  const selectedProject = options.detect
-    ? ""
-    : options.project
-      ?? els.blenderGithubProject?.value
-      ?? blenderGithubShareState?.project?.repositoryUrl
-      ?? blenderGithubShareState?.project?.path
-      ?? "";
-  if (!background) setBlenderGithubBusy(true, text("blenderGithubLoading"));
-  try {
-    const query = new URLSearchParams();
-    if (selectedProject) query.set("project", selectedProject);
-    if (options.refreshRemote) query.set("refresh", "1");
-    const response = await fetch(`/api/randomrealm/blender/github-share/status${query.size ? `?${query}` : ""}`, { cache: "no-store" });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
-    if (sequence !== blenderGithubLoadSequence) return;
-    if (background) {
-      const currentProject = els.blenderGithubProject?.value
-        || blenderGithubShareState?.project?.repositoryUrl
-        || blenderGithubShareState?.project?.path
-        || "";
-      if (!blenderGithubSameProject(selectedProject, currentProject)) return;
-      blenderGithubShareState = payload;
-      if (els.blenderGithubState) {
-        els.blenderGithubState.dataset.state = payload.git?.state || "uninitialized";
-        els.blenderGithubState.title = blenderGithubStateLabel(payload.git?.state);
-      }
-      renderBlenderGithubWorkflow(payload);
-      updateBlenderGithubActionState();
-    } else {
-      renderBlenderGithubShare(payload);
-      setBlenderGithubStatus(text("blenderGithubReady"));
-    }
-    if (!options.refreshRemote
-      && payload.project?.downloaded !== false
-      && payload.git?.remoteUrl) {
-      const remoteProject = payload.project.repositoryUrl || payload.project.path || selectedProject;
-      window.setTimeout(() => {
-        const currentProject = els.blenderGithubProject?.value
-          || blenderGithubShareState?.project?.repositoryUrl
-          || blenderGithubShareState?.project?.path
-          || "";
-        if (!blenderGithubSameProject(remoteProject, currentProject)) return;
-        loadBlenderGithubShare({
-          project: remoteProject,
-          refreshRemote: true,
-          background: true
-        });
-      }, 120);
-    }
-    return true;
-  } catch (error) {
-    if (sequence !== blenderGithubLoadSequence) return;
-    if (!background) setBlenderGithubStatus(text("blenderGithubFailed", error.message));
-    return false;
-  } finally {
-    if (!background && sequence === blenderGithubLoadSequence) {
-      setBlenderGithubBusy(false);
-    }
-  }
-}
-
-async function addBlenderGithubProject() {
-  if (!hasBlenderGithubShare() || blenderGithubBusy) return;
-  setBlenderGithubBusy(true, text("blenderGithubAddingProject"));
-  try {
-    const payload = await postJson("/api/randomrealm/blender/github-share/add", {});
-    if (payload.cancelled) {
-      setBlenderGithubStatus("");
-      return;
-    }
-    renderBlenderGithubShare(payload);
-    setBlenderGithubStatus(text("blenderGithubProjectAdded"));
-  } catch (error) {
-    setBlenderGithubStatus(text("blenderGithubFailed", error.message));
-  } finally {
-    setBlenderGithubBusy(false);
-  }
-}
-
-async function saveBlenderGithubShare(options = {}) {
-  if (!hasBlenderGithubShare() || !blenderGithubShareState) return false;
-  if (blenderGithubBusy) {
-    blenderGithubSaveRequested = true;
-    return false;
-  }
-  blenderGithubSaveRequested = false;
-  setBlenderGithubBusy(true, options.quiet ? "" : text("blenderGithubSaving"));
-  try {
-    const payload = await postJson("/api/randomrealm/blender/github-share/config", blenderGithubFormPayload());
-    renderBlenderGithubShare(payload);
-    if (!options.quiet) setBlenderGithubStatus(text("blenderGithubSaved"));
-    return true;
-  } catch (error) {
-    setBlenderGithubStatus(text("blenderGithubFailed", error.message));
-    return false;
-  } finally {
-    setBlenderGithubBusy(false);
-    if (blenderGithubSaveRequested) {
-      blenderGithubSaveRequested = false;
-      window.queueMicrotask(() => saveBlenderGithubShare(options));
-    }
-  }
-}
-
-function blenderGithubActionStatusKey(action) {
-  return {
-    init: "blenderGithubInitializing",
-    commit: "blenderGithubCommitting",
-    push: "blenderGithubPushing",
-    open: "blenderGithubOpening"
-  }[action] || "blenderGithubLoading";
-}
-
-async function runBlenderGithubAction(action) {
-  if (!hasBlenderGithubShare() || blenderGithubBusy) return;
-  const visibility = blenderGithubCheckedValue("blenderGithubVisibility", "private");
-  if (visibility === "public" && !blenderGithubPublicConfirmed) {
-    if (!window.confirm(text("blenderGithubPublicConfirm"))) {
-      setBlenderGithubCheckedValue("blenderGithubVisibility", "private");
-      return;
-    }
-    blenderGithubPublicConfirmed = true;
-  }
-
-  const repository = els.blenderGithubRepository?.value.trim() || "";
-  const currentRemote = blenderGithubShareState?.git?.remoteUrl || "";
-  const changingRemote = repository
-    && currentRemote
-    && blenderGithubRepositorySlug(repository) !== blenderGithubRepositorySlug(currentRemote);
-  let replaceRemote = false;
-  if (changingRemote) {
-    replaceRemote = window.confirm(text("blenderGithubReplaceRemoteConfirm"));
-    if (!replaceRemote) return;
-  }
-
-  let createGithub = false;
-  if (action === "init" && !repository && blenderGithubShareState?.tools?.ghAuthenticated) {
-    createGithub = window.confirm(text("blenderGithubCreateConfirm", blenderGithubShareState.project?.rootName || blenderGithubShareState.project?.name || "repository"));
-  }
-
-  setBlenderGithubBusy(true, text(blenderGithubActionStatusKey(action)));
-  try {
-    const payload = await postJson(
-      `/api/randomrealm/blender/github-share/${action}`,
-      blenderGithubFormPayload({ replaceRemote, createGithub })
-    );
-    if (action !== "open") {
-      renderBlenderGithubShare(payload);
-    }
-    const successMessage = action === "init"
-      ? text(payload.git?.remoteUrl ? "blenderGithubInitializedReady" : "blenderGithubInitializedNoRemote")
-      : action === "commit"
-        ? text("blenderGithubCommitComplete", payload.action?.tag || els.blenderGithubVersion?.value || "")
-        : action === "push"
-          ? text("blenderGithubPushComplete")
-          : action === "open"
-            ? text("blenderGithubOpenComplete")
-            : payload.message || text("blenderGithubReady");
-    setBlenderGithubStatus(successMessage);
-  } catch (error) {
-    setBlenderGithubStatus(text("blenderGithubFailed", error.message));
-  } finally {
-    setBlenderGithubBusy(false);
-  }
-}
-
-async function openBlenderGithubTarget(target, projectOverride = "", repositoryOverride = "") {
-  if (!hasBlenderGithubShare() || blenderGithubBusy) return;
-  const endpoint = {
-    desktop: "desktop",
-    folder: "folder",
-    github: "open"
-  }[target];
-  if (!endpoint) return;
-  const project = projectOverride
-    || els.blenderGithubProject?.value
-    || blenderGithubShareState?.project?.repositoryUrl
-    || blenderGithubShareState?.project?.path
-    || "";
-  const repositoryUrl = repositoryOverride
-    || blenderGithubShareState?.project?.repositoryUrl
-    || blenderGithubShareState?.git?.repositoryWebUrl
-    || "";
-  setBlenderGithubBusy(true, text("blenderGithubLoading"));
-  try {
-    await postJson(`/api/randomrealm/blender/github-share/${endpoint}`, { project, repositoryUrl });
-    setBlenderGithubStatus("");
-  } catch (error) {
-    setBlenderGithubStatus(text("blenderGithubFailed", error.message));
-  } finally {
-    setBlenderGithubBusy(false);
-  }
 }
 
 function selectedRandomRealmProject() {
@@ -17169,7 +16126,6 @@ function renderRandomRealmBlenderProjects() {
     if (els.referenceViewProjectPath) {
       els.referenceViewProjectPath.textContent = "";
     }
-    renderBlenderGithubProjectOptions(blenderGithubShareState?.project?.path || "");
     return;
   }
   for (const select of projectSelects) {
@@ -17186,7 +16142,6 @@ function renderRandomRealmBlenderProjects() {
     : randomRealmBlenderProjects[0].path;
   for (const select of projectSelects) select.value = selected;
   updateRandomRealmProjectAddress();
-  renderBlenderGithubProjectOptions(blenderGithubShareState?.project?.path || selected);
 }
 
 function updateRandomRealmProjectAddress() {
@@ -19345,7 +18300,7 @@ async function uploadMusicFiles(files) {
     if (!response.ok) {
       throw new Error(result.error || `HTTP ${response.status}`);
     }
-    tracks = Array.isArray(result.tracks) ? result.tracks : tracks;
+    applyMusicCatalogChange(result);
     if (result.files && result.files[0]) {
       setSelectedTrackPath(result.files[0].path, { persist: "now" });
     }
@@ -19389,7 +18344,7 @@ async function uploadMusicCookieFile(files) {
       throw new Error(result.error || `HTTP ${response.status}`);
     }
     musicCookieState = result.cookies || { available: false };
-    tracks = Array.isArray(result.tracks) ? result.tracks : tracks;
+    applyMusicCatalogChange(result);
     setMusicLinkStatus(text("musicCookieUploaded"));
     setMusicLibraryStatus(text("musicCookieUploaded"));
     renderMusic();
@@ -19457,7 +18412,7 @@ async function importMusicUrl(url, useBrowserCookies = false) {
 
   try {
     const result = await postJson("/api/music/import-url", { url: cleanUrl, useBrowserCookies });
-    tracks = Array.isArray(result.tracks) ? result.tracks : tracks;
+    applyMusicCatalogChange(result);
     musicCookieState = result.cookies || musicCookieState;
     if (result.files && result.files[0]) {
       setSelectedTrackPath(result.files[0].path, { persist: "now" });
@@ -19490,8 +18445,7 @@ async function importMusicLibrary(url, name = "") {
 
   try {
     const result = await postJson("/api/music/library/import", { url: cleanUrl, name });
-    tracks = Array.isArray(result.tracks) ? result.tracks : tracks;
-    musicLibraries = Array.isArray(result.libraries) ? result.libraries : musicLibraries;
+    applyMusicCatalogChange(result);
     libraryTracks = flattenLibraryTracks(musicLibraries);
     const libraryName = result.library?.name || provider;
     setMusicLibraryStatus(text("musicLibraryStarted", libraryName));
@@ -19556,8 +18510,7 @@ async function promoteLibraryTrack(path, tierId = "third", beforePath = "") {
   setMusicImportBusy(true);
   try {
     const result = await postJson("/api/music/promote", { path });
-    tracks = Array.isArray(result.tracks) ? result.tracks : tracks;
-    musicLibraries = Array.isArray(result.libraries) ? result.libraries : musicLibraries;
+    applyMusicCatalogChange(result);
     if (result.file?.path) {
       markPromotedLibraryTrack(path, result.file.path);
       moveTrackToTier(result.file.path, tierId, beforePath);
@@ -19602,7 +18555,6 @@ async function deleteWallpaper(item) {
   try {
     const result = await postJson("/api/wallpapers/delete", { path: item.path });
     wallpapers = Array.isArray(result.wallpapers) ? result.wallpapers : wallpapers.filter(wallpaper => wallpaper.path !== item.path);
-    pendingDeletePath = "";
     if (selectedWallpaperPath === item.path) {
       selectedWallpaperPath = "";
       localStorage.removeItem(storageKeys.selectedWallpaper);
@@ -19622,8 +18574,9 @@ async function deleteTrack(item) {
 
   try {
     const result = await postJson("/api/music/delete", { path: item.path });
-    tracks = Array.isArray(result.tracks) ? result.tracks : tracks.filter(track => track.path !== item.path);
-    musicLibraries = Array.isArray(result.libraries) ? result.libraries : musicLibraries;
+    applyMusicCatalogChange({
+      ...result, tracks: result.tracks ?? tracks.filter(track => track.path !== item.path)
+    });
     libraryTracks = flattenLibraryTracks(musicLibraries);
     const hadTier = Boolean(musicTierAssignments[item.path]);
     if (hadTier) {
@@ -19635,7 +18588,6 @@ async function deleteTrack(item) {
       musicTierOrder = nextOrder;
     }
     if (hadTier || orderChanged) saveMusicTierAssignments();
-    pendingDeleteTrackPath = "";
     if (wasCurrentTrack) {
       const nextTrack = allMusicTracks().find(track => track.path === nextPath) || null;
       if (els.audioPlayer.src) {
@@ -20181,32 +19133,117 @@ async function loadWallpapers() {
   }
 }
 
-async function loadMusic() {
+// Keep the last display list, never the audio, source URLs or cookie settings.
+const musicCatalogLimit = 384 * 1024;
+
+function musicCardData({ path, name, size, type, loudnessGainDb }) {
+  return { path, name, size, type, loudnessGainDb };
+}
+
+function cacheMusicCatalog() {
   try {
-    const preferredSelectedTrackPath = normalizeMusicTrackPathValue(localStorage.getItem(storageKeys.selectedTrack) || selectedTrackPath);
+    const value = JSON.stringify({
+      tracks: tracks.map(musicCardData),
+      libraries: musicLibraries.map(({ id, name, tracks }) => ({
+        id, name, tracks: (tracks || []).map(musicCardData)
+      }))
+    });
+    if (value.length <= musicCatalogLimit) {
+      localStorage.setItem(storageKeys.musicCatalog, value);
+      return;
+    }
+  } catch {}
+  try { localStorage.removeItem(storageKeys.musicCatalog); } catch {}
+}
+
+function restoreMusicCard(record) {
+  const card = musicCardData(record);
+  if (typeof card.path !== "string" || typeof card.name !== "string" || /[\\:\0]/.test(card.path)
+      || card.path.split("/").some(part => !part || part === "." || part === "..")) {
+    throw new Error("Invalid cached track");
+  }
+  // Match urllib.parse.quote so that a background refresh keeps the same audio source.
+  card.url = "/music/" + card.path.split("/").map(encodeURIComponent).join("/")
+    .replace(/[!'()*]/g, ch => "%" + ch.charCodeAt(0).toString(16).toUpperCase());
+  return card;
+}
+
+function restoreMusicPreview() {
+  if (musicCatalogReady || tracks.length || musicLibraries.length) return;
+  const value = readConsolePreference(storageKeys.musicCatalog);
+  if (!value || value.length > musicCatalogLimit) return;
+  try {
+    const cached = JSON.parse(value);
+    const local = cached.tracks.map(restoreMusicCard);
+    const libraries = cached.libraries.map(({ id, name, tracks }) => ({
+      id, name, tracks: tracks.map(restoreMusicCard)
+    }));
+    tracks = local;
+    musicLibraries = libraries;
+    libraryTracks = flattenLibraryTracks();
+    renderMusic();
+    renderMusicLibraries();
+  } catch {
+    // A partial or obsolete preview must never prevent a live scan.
+    tracks = [];
+    musicLibraries = [];
+    libraryTracks = [];
+  }
+}
+
+function applyMusicCatalogChange(result) {
+  if (Array.isArray(result.tracks)) {
+    tracks = result.tracks;
+    musicCatalogReady = true;
+  }
+  if (Array.isArray(result.libraries)) musicLibraries = result.libraries;
+  if (musicCatalogReady) cacheMusicCatalog();
+}
+
+async function loadMusic() {
+  const request = ++musicCatalogRequest;
+  restoreMusicPreview();
+  const previousTracks = tracks;
+  const previousSave = musicStatePersistQueue;
+  try {
     const response = await fetch("/api/music", { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
-    tracks = Array.isArray(payload.tracks) ? payload.tracks : [];
-    musicLibraries = Array.isArray(payload.libraries) ? payload.libraries : musicLibraries;
-    musicCookieState = payload.cookies || { available: false };
-    applyMusicState(payload.state, { preferredSelectedTrackPath });
-    libraryTracks = flattenLibraryTracks(musicLibraries);
-    if (selectedTrackPath && !tracks.some(item => item.path === selectedTrackPath)) {
-      const stillExists = libraryTracks.some(item => item.path === selectedTrackPath);
-      if (!stillExists) {
-        setSelectedTrackPath("", { persist: "now" });
-      }
+    // A newer request or a completed import/delete takes precedence.
+    if (request !== musicCatalogRequest || previousTracks !== tracks) return musicCatalogReady;
+    if (!Array.isArray(payload?.tracks)) throw new Error("Invalid music catalog");
+    const sameCards = !musicCatalogReady && tracks.length > 0
+      && JSON.stringify(tracks.map(musicCardData)) === JSON.stringify(payload.tracks.map(musicCardData));
+    const previousLayout = JSON.stringify([musicTierAssignments, musicTierOrder, selectedTrackPath]);
+    if (sameCards) {
+      // Card event handlers hold these objects. Enrich them with live lyrics metadata.
+      tracks.forEach((track, i) => Object.assign(track, payload.tracks[i]));
+    } else {
+      tracks = payload.tracks;
     }
-    renderMusic();
+    musicLibraries = Array.isArray(payload.libraries) ? payload.libraries : [];
+    musicCatalogReady = true;
+    musicCatalogError = "";
+    musicCookieState = payload.cookies || { available: false };
+    if (previousSave === musicStatePersistQueue) {
+      applyMusicState(payload.state, { preferredSelectedTrackPath: selectedTrackPath });
+    }
+    libraryTracks = flattenLibraryTracks(musicLibraries);
+    if (selectedTrackPath && !tracks.some(item => item.path === selectedTrackPath)
+        && !libraryTracks.some(item => item.path === selectedTrackPath)) {
+      setSelectedTrackPath("", { persist: "now" });
+    }
+    cacheMusicCatalog();
+    const keepCards = sameCards && previousLayout === JSON.stringify([musicTierAssignments, musicTierOrder, selectedTrackPath]);
+    renderMusic(keepCards);
     renderMusicLibraries();
     scheduleSelectedLyricsPreload(40);
     scheduleMusicLibraryPoll();
     return true;
   } catch (error) {
-    musicNotice = text("musicLoadFailed", error.message);
-    renderMusic();
-    renderMusicLibraries();
+    if (request !== musicCatalogRequest || previousTracks !== tracks) return musicCatalogReady;
+    musicCatalogError = text("musicLoadFailed", error.message);
+    renderMusic(true);
     return false;
   }
 }
@@ -22035,147 +21072,6 @@ for (const trigger of document.querySelectorAll("[data-blender-view-jump]")) {
     activateModuleFromUser("blender", true);
   });
 }
-for (const trigger of document.querySelectorAll("[data-blender-helper-jump]")) {
-  trigger.addEventListener("click", () => {
-    const target = document.getElementById(trigger.dataset.blenderHelperJump);
-    target?.scrollIntoView({
-      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "auto" : "smooth",
-      block: "start"
-    });
-    window.setTimeout(() => els.blenderGithubProject?.focus({ preventScroll: true }), 260);
-  });
-}
-if (els.blenderGithubAdd) {
-  els.blenderGithubAdd.addEventListener("click", addBlenderGithubProject);
-}
-if (els.blenderGithubProject) {
-  els.blenderGithubProject.addEventListener("change", () => {
-    syncBlenderGithubProjectContext(els.blenderGithubProject.value);
-    loadBlenderGithubShare({ project: els.blenderGithubProject.value });
-  });
-}
-if (els.blenderGithubRefresh) {
-  els.blenderGithubRefresh.addEventListener("click", () => loadBlenderGithubShare({
-    project: els.blenderGithubProject?.value
-      || blenderGithubShareState?.project?.repositoryUrl
-      || blenderGithubShareState?.project?.path
-      || "",
-    refreshRemote: true
-  }));
-}
-if (els.blenderGithubRename) {
-  els.blenderGithubRename.addEventListener("click", () => {
-    const selected = getSelectedBlenderGithubProjectCard();
-    if (!selected?.project) return;
-    void renameBlenderGithubProject(selected.project);
-  });
-}
-if (els.blenderGithubBlendCards) {
-  els.blenderGithubBlendCards.addEventListener("dragstart", event => {
-    const card = event.target.closest(".blender-github-blend-card");
-    const path = card?.dataset.projectPath || "";
-    if (!card || !path || blenderGithubBusy) {
-      event.preventDefault();
-      return;
-    }
-    clearBlenderGithubCardClick();
-    blenderGithubDraggedPath = path;
-    blenderGithubDropCommitted = false;
-    card.classList.add("dragging");
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData("application/x-codex-blender-project", path);
-    event.dataTransfer.setData("text/plain", path);
-    if (typeof event.dataTransfer.setDragImage === "function") {
-      event.dataTransfer.setDragImage(card, 24, 24);
-    }
-  });
-  els.blenderGithubBlendCards.addEventListener("dragover", event => {
-    if (!blenderGithubDraggedPath) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-    const dragging = els.blenderGithubBlendCards.querySelector(".blender-github-blend-card.dragging");
-    const target = event.target.closest(".blender-github-blend-card");
-    if (!dragging) return;
-    if (!target) {
-      els.blenderGithubBlendCards.appendChild(dragging);
-      return;
-    }
-    if (target === dragging) return;
-    const bounds = target.getBoundingClientRect();
-    const horizontal = Math.abs(event.clientY - (bounds.top + bounds.height / 2)) < bounds.height * 0.42;
-    const placeAfter = horizontal
-      ? event.clientX > bounds.left + bounds.width / 2
-      : event.clientY > bounds.top + bounds.height / 2;
-    els.blenderGithubBlendCards.insertBefore(dragging, placeAfter ? target.nextSibling : target);
-  });
-  els.blenderGithubBlendCards.addEventListener("drop", event => {
-    if (!blenderGithubDraggedPath) return;
-    event.preventDefault();
-    blenderGithubDropCommitted = true;
-    saveBlenderGithubCardOrder();
-  });
-  els.blenderGithubBlendCards.addEventListener("dragend", () => {
-    const committed = blenderGithubDropCommitted;
-    els.blenderGithubBlendCards.querySelectorAll(".dragging").forEach(card => card.classList.remove("dragging"));
-    blenderGithubDraggedPath = "";
-    blenderGithubDropCommitted = false;
-    if (!committed && blenderGithubShareState) {
-      renderBlenderGithubBlendCards(blenderGithubShareState);
-    }
-  });
-}
-for (const input of document.querySelectorAll('input[name="blenderGithubVisibility"]')) {
-  input.addEventListener("change", () => {
-    if (!input.checked) return;
-    if (input.value === "public" && !blenderGithubPublicConfirmed) {
-      if (!window.confirm(text("blenderGithubPublicConfirm"))) {
-        setBlenderGithubCheckedValue("blenderGithubVisibility", "private");
-        return;
-      }
-      blenderGithubPublicConfirmed = true;
-    } else if (input.value === "private") {
-      blenderGithubPublicConfirmed = false;
-    }
-    saveBlenderGithubShare();
-  });
-}
-for (const input of document.querySelectorAll('input[name="blenderGithubScope"]')) {
-  input.addEventListener("change", () => {
-    if (!input.checked) return;
-    renderBlenderGithubCustomScope();
-    saveBlenderGithubShare();
-  });
-}
-for (const field of [
-  els.blenderGithubRepository,
-  els.blenderGithubVersion,
-  els.blenderGithubMessage,
-  els.blenderGithubIncludes,
-  els.blenderGithubExcludes
-].filter(Boolean)) {
-  field.addEventListener("change", () => saveBlenderGithubShare());
-}
-if (els.blenderGithubRepository) {
-  els.blenderGithubRepository.addEventListener("input", updateBlenderGithubActionState);
-}
-if (els.blenderGithubInitialize) {
-  els.blenderGithubInitialize.addEventListener("click", () => runBlenderGithubAction("init"));
-}
-if (els.blenderGithubCommit) {
-  els.blenderGithubCommit.addEventListener("click", () => runBlenderGithubAction("commit"));
-}
-if (els.blenderGithubPush) {
-  els.blenderGithubPush.addEventListener("click", () => runBlenderGithubAction("push"));
-}
-if (els.blenderGithubOpen) {
-  els.blenderGithubOpen.addEventListener("click", () => openBlenderGithubTarget("github"));
-}
-if (els.blenderGithubDesktop) {
-  els.blenderGithubDesktop.addEventListener("click", () => openBlenderGithubTarget("desktop"));
-}
-if (els.blenderGithubFolder) {
-  els.blenderGithubFolder.addEventListener("click", () => openBlenderGithubTarget("folder"));
-}
 for (const field of [
   els.randomRealmArtType
 ].filter(Boolean)) {
@@ -22554,6 +21450,9 @@ if (els.feedbackDescription) {
     if (images.length) selectFeedbackImages(images);
   });
 }
+els.feedbackAdminEndpoint?.addEventListener("input", () => {
+  els.feedbackAdminEndpoint.dataset.edited = "true";
+});
 if (els.feedbackInboxRefresh) {
   els.feedbackInboxRefresh.addEventListener("click", () => loadFeedbackInbox());
 }
@@ -22589,16 +21488,7 @@ document.addEventListener("click", event => {
   if (randomRealmObjectPickerOpen && !event.target.closest(".object-picker-field")) {
     setRandomRealmObjectPickerOpen(false);
   }
-  if (pendingDeletePath) {
-    if (!event.target.closest(".delete-popover") && !event.target.closest(".delete-wallpaper-button")) {
-      cancelDeleteWallpaper();
-    }
-  }
-  if (pendingDeleteTrackPath) {
-    if (!event.target.closest(".delete-popover") && !event.target.closest(".delete-track-button")) {
-      cancelDeleteTrack();
-    }
-  }
+
 });
 
 document.addEventListener("keydown", event => {
@@ -22801,9 +21691,73 @@ scheduleClockTick();
     move(index);
   }
   const textPictures = board => board.pictures.filter(page => body(page) || !board.texts.length);
+  let memberId = "";
+  function renderMembers(board, header) {
+    const { date, groups } = board.directory;
+    if (!date) {
+      reader.append(element("p", "", t("这份旧名单没有日期。请同步并保存游戏里的成员区后刷新。", "This roster is undated. Refresh after the updated Member Area is saved in Unity.")));
+      return;
+    }
+    const timestamp = element("time", "dev-room-meta", date);
+    timestamp.dateTime = date;
+    header.append(timestamp);
+    if (board.directory.pending) {
+      reader.append(element("p", "dev-room-meta", t("已核对成员名单，等待游戏场景同步。", "Reviewed roster. Game scene update pending.")));
+    }
+    const profiles = groups.flatMap(group => group.members);
+    const selectedMember = profiles.find(person => person.id === memberId);
+    const content = element("div", "space-text");
+    reader.append(content);
+    if (selectedMember) {
+      header.append(button(t("返回名单", "All members"), "ghost-button", () => {
+        const prior = memberId;
+        memberId = "";
+        renderBoard();
+        const target = Array.from(reader.querySelectorAll("[data-member]")).find(node => node.dataset.member === prior);
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: "nearest" });
+      }));
+      for (const at of [selectedMember.page, ...selectedMember.children]) {
+        const page = board.texts[at];
+        content.append(element("h4", "", title(page)), paragraph(body(page)));
+      }
+      return;
+    }
+    memberId = "";
+    const jump = element("select");
+    jump.setAttribute("aria-label", t("选择成员", "Choose a member"));
+    jump.add(new Option(t("选择成员", "Choose a member") + " · " + profiles.length, ""));
+    function choose(id) {
+      if (!id) return;
+      memberId = id;
+      reader.scrollTop = 0;
+      renderBoard();
+      reader.querySelector(".space-toolbar button")?.focus({ preventScroll: true });
+    }
+    for (const group of groups) {
+      const options = element("optgroup");
+      options.label = title(group);
+      content.append(element("h4", "", options.label + " · " + group.members.length));
+      const items = element("div", "space-grid");
+      for (const person of group.members) {
+        const name = title(board.texts[person.page]);
+        const item = button(name, "dev-room-item", () => choose(person.id));
+        item.dataset.member = person.id;
+        items.append(item);
+        options.append(new Option(name, person.id));
+      }
+      jump.append(options);
+      content.append(items);
+    }
+    jump.onchange = () => choose(jump.value);
+    header.append(jump);
+    if (withImages && board.pictures.length) { index = Math.min(index, board.pictures.length - 1); renderAlbum(board.pictures); }
+    if (withImages && board.art.length) reader.append(thumbnails(board.art, null));
+  }
   function renderBoard() {
     reader.replaceChildren();
     const board = inGallery ? null : data.boards.find(item => item.key === selected);
+    if (!board?.directory) memberId = "";
     const header = element("div", "space-toolbar");
     header.append(element("h3", "", board ? boardName(board) : t("全部图片", "All images")));
     reader.append(header);
@@ -22811,6 +21765,7 @@ scheduleClockTick();
       reader.append(thumbnails(gallery, null));
       return;
     }
+    if (board.directory) return renderMembers(board, header);
     const pictures = board.pictures.slice();
     const seen = new Set(pictures.map(page => page.image));
     const extra = [...board.texts, ...board.art].filter(page => {
@@ -22896,7 +21851,8 @@ scheduleClockTick();
       group.open = previous.get(en) ?? boards.some(board => board.key === selected);
       const list = element("div", "space-children");
       for (const board of boards) {
-        const count = (withImages ? board.pictures : textPictures(board)).length + board.texts.length;
+        const count = board.directory ? board.directory.groups.reduce((sum, group) => sum + group.members.length, 0) :
+          (withImages ? board.pictures : textPictures(board)).length + board.texts.length;
         list.append(entry(board.key, boardName(board), count));
       }
       group.append(element("summary", "", t(cn, en)), list);
@@ -22907,11 +21863,9 @@ scheduleClockTick();
   function renderSpace() {
     document.getElementById("devRoomHeading").textContent = t("开发者空间", "Developer Space");
     scene.closest(".dev-room-panel").querySelector(".section-label").textContent = t("项目枢纽", "PROJECT NEXUS");
-    byId("View").setAttribute("aria-label", t("展板浏览方式", "Display view"));
-    byId("Images").textContent = t("图文", "With images");
-    byId("Text").textContent = t("无图片", "Without images");
+    byId("ImagesLabel").textContent = t("图片", "Image");
     byId("Images").setAttribute("aria-pressed", String(withImages));
-    byId("Text").setAttribute("aria-pressed", String(!withImages));
+    byId("Images").title = withImages ? t("隐藏图片", "Hide images") : t("显示图片", "Show images");
     byId("Refresh").textContent = t("刷新", "Refresh");
     byId("Close").textContent = t("关闭", "Close");
     byId("Prev").setAttribute("aria-label", t("上一张", "Previous image"));
@@ -22957,15 +21911,12 @@ scheduleClockTick();
     } catch { failed = true; }
     finally { busy = false; status(); }
   }
-  function chooseView(images) {
-    if (images === withImages) return;
-    withImages = images;
-    try { localStorage.setItem(viewKey, images ? "images" : "text"); } catch { /* Keep this window's choice. */ }
+  byId("Images").onclick = () => {
+    withImages = !withImages;
+    try { localStorage.setItem(viewKey, withImages ? "images" : "text"); } catch { /* Keep this window's choice. */ }
     reader.scrollTop = 0;
     renderSpace();
-  }
-  byId("Images").onclick = () => chooseView(true);
-  byId("Text").onclick = () => chooseView(false);
+  };
   byId("Refresh").onclick = () => void refresh(true);
   new MutationObserver(renderSpace).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
   new MutationObserver(() => void refresh()).observe(modulePanel, { attributes: true, attributeFilter: ["hidden"] });

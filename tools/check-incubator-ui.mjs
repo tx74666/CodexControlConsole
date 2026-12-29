@@ -80,6 +80,51 @@ function harness({ phone = true, ideas = [], server = { ideas, receipts: new Map
 let count = 0;
 async function test(name, action) { await action(); count++; console.log(`PASS ${name}`); }
 
+await test("Team handoffs reuse an edited local draft without copying targets or posting", async () => {
+  const server = { ideas: [idea("a", {targetName: "SFX", targetKind: "codex"})], receipts: new Map() };
+  const storage = new Map(), h = harness({phone: false, server, storage});
+  const handoff = {source: "project/SFX/1", title: "Handoff · SFX", body: "Waiting for Unity", notice: "Local only"};
+  await h.start();
+  h.type("想法与任务内容", "Keep my existing edits");
+  h.panel.setActive(false);
+  assert.equal(h.panel.prepareHandoff(handoff), true);
+  await h.start();
+  assert.equal(h.field("想法与任务内容").value, handoff.body);
+  assert.equal(h.field("平台").value, "none");
+  assert.equal(h.field("聊天 ID").value, "");
+  h.type("想法与任务内容", "My handoff edits");
+  h.panel.setActive(false);
+  const next = harness({phone: false, server, storage});
+  assert.equal(next.panel.prepareHandoff(handoff), true);
+  await next.start();
+  assert.equal(next.field("想法与任务内容").value, "My handoff edits");
+  assert.equal(next.cards().length, 2);
+  const drafts = JSON.parse([...storage.values()][0]).drafts;
+  assert.equal(drafts.a.body, "Keep my existing edits");
+  assert.equal([...h.calls, ...next.calls].filter(c => c.payload).length, 0);
+  next.button("保存想法").click(); await settle();
+  assert.equal(server.ideas[0].body, "My handoff edits");
+  assert.equal(next.calls.filter(c => c.payload).length, 1);
+  assert.equal(next.calls.find(c => c.payload).path, "incubator/create");
+});
+await test("Team respects blocked task switches and never starts a phone handoff", async () => {
+  const bridge = taskBridge(), h = harness({phone: false, ideas: [idea("a")], taskOptions: bridge.options});
+  await h.start(); h.panel.setActive(false); bridge.leaveReady = false;
+  const draft = {source: "snapshot", title: "Test", body: "Test"};
+  const saved = [...h.storage.values()][0];
+  assert.equal(h.panel.prepareHandoff(draft), false);
+  assert.equal([...h.storage.values()][0], saved);
+  assert.equal(harness().panel.prepareHandoff(draft), false);
+});
+await test("a stale Team tab cannot replace a newer draft in another window", async () => {
+  const storage = new Map(), team = harness({phone: false, storage});
+  const editor = harness({phone: false, storage});
+  await editor.start(); editor.new(); editor.type("标题", "Unsaved in Tasks");
+  const latest = [...storage.values()][0];
+  assert.equal(team.panel.prepareHandoff({source: "s", title: "Title", body: "Note"}), false);
+  assert.equal([...storage.values()][0], latest);
+});
+
 await test("desktop editing keeps all cards, saves immediately and skips redundant inactive writes", async () => {
   const ideas = Array.from({length:150}, (_, i) => idea(String(i), {body:"X".repeat(1200)}));
   const h = harness({phone:false, server:{ideas, revision:"42"}});

@@ -19,7 +19,6 @@ const staticOnly = commandArguments.includes("--static-only");
 const delay = milliseconds => new Promise(resolveDelay => setTimeout(resolveDelay, milliseconds));
 const allowEmptyMedia = process.env.CONSOLE_UI_ALLOW_EMPTY_MEDIA === "true";
 const allowAvailableUpdates = process.env.CONSOLE_UI_ALLOW_AVAILABLE_UPDATES === "true";
-const allowCloudProjects = process.env.CONSOLE_UI_ALLOW_CLOUD_PROJECTS === "true";
 const releaseDefaults = JSON.parse(readFileSync(join(projectRoot, "release-defaults.json"), "utf8"));
 let expectedAppVersion = "";
 
@@ -82,15 +81,7 @@ function staticChecks() {
   const trackCardSource = appSource.slice(trackCardStart, trackCardEnd);
   assert(trackCardStart >= 0 && trackCardEnd > trackCardStart, "track card function is missing");
   assert(!trackCardSource.includes('"dblclick"'), "track cards still have a duplicate double-click handler");
-  assert(existsSync(join(projectRoot, "blender_github_share.py")), "Blender GitHub Share backend is missing");
   assert(existsSync(join(projectRoot, "reference_views.py")), "Reference View Set backend is missing");
-  const coopCatalog = JSON.parse(readFileSync(join(projectRoot, "github-coop.json"), "utf8"));
-  assert(
-    coopCatalog.repositories?.length === 1
-      && coopCatalog.repositories[0]?.name === "Blender Projects"
-      && coopCatalog.repositories[0]?.repositoryUrl === "https://github.com/tx74666/Blender-projects.git",
-    "GitHub Coop catalog must contain only the unified Blender Projects repository"
-  );
   assert(existsSync(join(projectRoot, "console_update.py")), "console updater backend is missing");
   assert(existsSync(join(projectRoot, "world_update.py")), "Codex World updater backend is missing");
   assert(existsSync(join(projectRoot, "app_uninstall.py")), "clean uninstall backend is missing");
@@ -137,7 +128,6 @@ function staticChecks() {
     ["githubDownloadsCollapse", "githubDownloadsBody"],
     ["downloadMapCollapse", "downloadMapBody"],
     ["blenderHubCollapse", "blenderHubBody"],
-    ["blenderGithubToggle", "blenderGithubBody"],
     ["feedbackPanelCollapse", "feedbackPanelBody"]
   ];
   assert(
@@ -290,8 +280,11 @@ function staticChecks() {
       && !appSource.includes("setCollaborationWorkspaceView")
       && consoleHtml.includes('id="downloadMapPlugin"')
       && consoleHtml.includes('id="blenderHubPanel"')
-      && consoleHtml.includes('id="blenderGithubSharePanel"')
-      && ["githubDownloadsPanel", "downloadMapPanel", "blenderHubPanel", "blenderGithubSharePanel", "feedbackPanel"]
+      && !consoleHtml.includes('id="consolePluginTools"')
+      && !consoleHtml.includes('id="blenderGithub')
+      && !appSource.includes("loadBlenderGithubShare")
+      && !appSource.includes("/api/randomrealm/blender/github-share/")
+      && ["githubDownloadsPanel", "downloadMapPanel", "blenderHubPanel", "feedbackPanel"]
         .every(id => new RegExp(`id="${id}"[^>]+collaboration-collapsible`).test(consoleHtml))
       && appSource.includes("function bindCollaborationPanelCollapse()")
       && appSource.includes("function setFeedbackWorkspaceView(value)")
@@ -303,8 +296,7 @@ function staticChecks() {
       && consoleHtml.includes('<option value="rr-helper">RR Helper</option>')
       && consoleHtml.indexOf('id="consoleCollaborationView"') < consoleHtml.indexOf('id="collaborationDownloadsView"')
       && consoleHtml.indexOf('id="collaborationDownloadsView"') < consoleHtml.indexOf('id="blenderHubPanel"')
-      && consoleHtml.indexOf('id="blenderHubPanel"') < consoleHtml.indexOf('id="blenderGithubSharePanel"')
-      && consoleHtml.indexOf('id="blenderGithubSharePanel"') < consoleHtml.indexOf('id="collaborationFeedbackView"'),
+      && consoleHtml.indexOf('id="blenderHubPanel"') < consoleHtml.indexOf('id="collaborationFeedbackView"'),
     "Console settings or shortcuts are missing"
   );
   assert(
@@ -699,20 +691,17 @@ async function checkWorkspaceLoadingPolicies(client) {
       downloadMapState,
       downloadMapBusy,
       downloadMapLoaded,
-      blenderGithubShareState,
-      blenderGithubBusy,
       productUpdateStates,
       productUpdateBusy,
       productUpdateStatusesLoaded,
       loadFeedbackConfig,
       loadDownloadMap,
-      loadBlenderGithubShare,
       loadProductUpdateStatuses,
       loadModuleData,
       requestIdleCallback: window.requestIdleCallback,
       cancelIdleCallback: window.cancelIdleCallback
     };
-    const calls = { feedback: 0, downloadMap: 0, github: 0, updates: 0, cancelledIdle: 0 };
+    const calls = { feedback: 0, downloadMap: 0, updates: 0, cancelledIdle: 0 };
     const originallyLoaded = loadedModuleData.has('unity');
     const originalLoading = loadingModuleData.get('unity');
     try {
@@ -724,11 +713,8 @@ async function checkWorkspaceLoadingPolicies(client) {
       downloadMapState = null;
       downloadMapBusy = false;
       downloadMapLoaded = false;
-      blenderGithubShareState = null;
-      blenderGithubBusy = false;
       loadFeedbackConfig = async () => { calls.feedback += 1; };
       loadDownloadMap = async () => { calls.downloadMap += 1; };
-      loadBlenderGithubShare = async () => { calls.github += 1; };
 
       activeModuleId = 'music';
       setConsoleWorkspaceView('management', { persist: false });
@@ -788,14 +774,11 @@ async function checkWorkspaceLoadingPolicies(client) {
       downloadMapState = original.downloadMapState;
       downloadMapBusy = original.downloadMapBusy;
       downloadMapLoaded = original.downloadMapLoaded;
-      blenderGithubShareState = original.blenderGithubShareState;
-      blenderGithubBusy = original.blenderGithubBusy;
       productUpdateStates = original.productUpdateStates;
       productUpdateBusy = original.productUpdateBusy;
       productUpdateStatusesLoaded = original.productUpdateStatusesLoaded;
       loadFeedbackConfig = original.loadFeedbackConfig;
       loadDownloadMap = original.loadDownloadMap;
-      loadBlenderGithubShare = original.loadBlenderGithubShare;
       loadProductUpdateStatuses = original.loadProductUpdateStatuses;
       loadModuleData = original.loadModuleData;
       window.requestIdleCallback = original.requestIdleCallback;
@@ -811,10 +794,8 @@ async function checkWorkspaceLoadingPolicies(client) {
   assert(
     state.backgroundCalls.feedback === 0
       && state.backgroundCalls.downloadMap === 0
-      && state.backgroundCalls.github === 0
-      && state.foregroundCalls.feedback === 1
+      && state.foregroundCalls.feedback === 0
       && state.foregroundCalls.downloadMap === 0
-      && state.foregroundCalls.github === 0
       && state.idleScheduled
       && state.workspaceImmediate
       && state.failedLoadStayedRetryable
@@ -1290,10 +1271,22 @@ async function runBrowserChecks(client) {
     `Console device overview did not open from its tab: ${JSON.stringify(consoleCommonState)}`
   );
   await evaluate(client, `document.getElementById('consoleManagementOpen').click()`);
+  const foldedPanels = await evaluate(client, `(() => {
+    const toggles = Array.from(document.querySelectorAll('#consoleCollaborationView [data-collaboration-collapse][aria-expanded="false"]'));
+    return {
+      visible: toggles.filter(t => t.getClientRects().length && document.getElementById(t.getAttribute("aria-controls"))?.hidden).map(t => t.id),
+      feedbackIdle: !feedbackConfigLoaded && !feedbackConfigBusy,
+      retired: !document.querySelector('#blenderGithubSharePanel') && typeof loadBlenderGithubShare === 'undefined'
+    };
+  })()`);
+  assert(foldedPanels.visible.sort().join(",") === "blenderHubCollapse,downloadMapCollapse,feedbackPanelCollapse"
+    && foldedPanels.feedbackIdle && foldedPanels.retired,
+    `Tools must open directly with optional panels collapsed and GitHub Coop retired: ${JSON.stringify(foldedPanels)}`);
+  await evaluate(client, `document.getElementById('feedbackPanelCollapse').click()`);
   await waitForValue(
     () => evaluate(client, "Boolean(feedbackConfig)"),
     Boolean,
-    "feedback collaboration view did not initialize",
+    "expanding Feedback did not load its configuration",
     10000,
     100
   );
@@ -1362,15 +1355,10 @@ async function runBrowserChecks(client) {
       )),
     `Feedback dropdown view switching is incomplete: ${JSON.stringify(feedbackViewState)}`
   );
-  const foldedPanels = await evaluate(client, `(() => {
-    document.getElementById("consolePluginTools").open = true;
-    const toggles = Array.from(document.querySelectorAll('#consoleCollaborationView [data-collaboration-collapse][aria-expanded="false"]'));
-    const folded = toggles.filter(t => document.getElementById(t.getAttribute("aria-controls"))?.hidden).map(t => t.id);
-    for (const toggle of toggles) toggle.click();
-    return folded;
+  await evaluate(client, `(() => {
+    document.getElementById('downloadMapCollapse').click();
+    document.getElementById('blenderHubCollapse').click();
   })()`);
-  assert(foldedPanels.join(",") === "downloadMapCollapse,blenderHubCollapse,blenderGithubToggle,feedbackPanelCollapse",
-    "Low-frequency panels should start collapsed");
   const feedbackPollingVisibility = await evaluate(client, `(() => {
     const originalConfig = feedbackConfig;
     const originalModule = activeModuleId;
@@ -1411,7 +1399,7 @@ async function runBrowserChecks(client) {
   );
   const collaborationCollapseState = await evaluate(client, `(() => {
     const results = [];
-    for (const id of ['githubDownloadsPanel', 'downloadMapPanel', 'blenderHubPanel', 'blenderGithubSharePanel', 'feedbackPanel']) {
+    for (const id of ['githubDownloadsPanel', 'downloadMapPanel', 'blenderHubPanel', 'feedbackPanel']) {
       const panel = document.getElementById(id);
       const header = panel?.querySelector(':scope > .panel-head');
       const toggle = panel?.querySelector('[data-collaboration-collapse]');
@@ -1650,11 +1638,9 @@ async function runBrowserChecks(client) {
     () => evaluate(client, `({
       plugins: downloadMapState?.plugins?.length || 0,
       rows: document.querySelectorAll('#downloadMapEntries .download-map-row').length,
-      busy: downloadMapBusy,
-      coopReady: Boolean(blenderGithubShareState),
-      coopBusy: blenderGithubBusy
+      busy: downloadMapBusy
     })`),
-    value => value.plugins === 2 && value.rows === 4 && !value.busy && value.coopReady && !value.coopBusy,
+    value => value.plugins === 2 && value.rows === 4 && !value.busy,
     "Console Download Map did not initialize",
     30000,
     100
@@ -1680,9 +1666,8 @@ async function runBrowserChecks(client) {
         value: row.querySelector('.download-map-value')?.textContent?.trim() || ''
       })),
       apiPlugins: api.plugins?.map(plugin => plugin.id) || [],
-      hubInsideDownloads: document.querySelector('#blenderHubPanel')?.closest('#collaborationDownloadsView')?.id === 'collaborationDownloadsView',
-      coopInsideDownloads: document.querySelector('#blenderGithubSharePanel')?.closest('#collaborationDownloadsView')?.id === 'collaborationDownloadsView',
-      coopVisible: document.querySelector('#blenderGithubSharePanel')?.getBoundingClientRect().height > 0,
+      hubInsideDownloads: Boolean(document.querySelector('#collaborationDownloadsView > #blenderHubPanel')),
+      mapInsideDownloads: Boolean(document.querySelector('#collaborationDownloadsView > #downloadMapPanel')),
       blenderTabs: Array.from(document.querySelectorAll('[data-blender-view-target]'), tab => tab.dataset.blenderViewTarget),
       helperViewCount: document.querySelectorAll('#blenderHelperTab, #blenderHelperView').length,
       translatedTitle: document.querySelector('#workspaceTitle')?.textContent?.trim() || '',
@@ -1703,11 +1688,10 @@ async function runBrowserChecks(client) {
       && consoleDownloadMapState.rows.every(row => row.unavailable === row.buttonDisabled)
       && consoleDownloadMapState.apiPlugins.join(",") === "character-designer,rr-helper"
       && consoleDownloadMapState.hubInsideDownloads
-      && consoleDownloadMapState.coopInsideDownloads
-      && consoleDownloadMapState.coopVisible
+      && consoleDownloadMapState.mapInsideDownloads
       && consoleDownloadMapState.blenderTabs.join(",") === "character,builder,document"
       && consoleDownloadMapState.helperViewCount === 0
-      && consoleDownloadMapState.translatedTitle === "GitHub 下载"
+      && consoleDownloadMapState.translatedTitle === "下载与更新"
       && consoleDownloadMapState.translatedMusicNav === "音乐"
       && consoleDownloadMapState.mojibake.length === 0,
     `Console Download Map is incomplete: ${JSON.stringify(consoleDownloadMapState)}`
@@ -2034,270 +2018,6 @@ async function runBrowserChecks(client) {
     setConsoleWorkspaceView('management', { persist: false });
   })()`);
 
-  await waitForValue(
-    () => evaluate(client, `({
-      count: Array.from(document.querySelectorAll('#blenderGithubProject option')).filter(option => option.value).length,
-      busy: document.querySelector('#blenderGithubSharePanel')?.classList.contains('busy') || false
-    })`),
-    value => value.count > 0 && !value.busy,
-    "Pinned Blender projects did not load",
-    30000,
-    120
-  );
-
-  const selectedPinned = await evaluate(client, `(() => {
-    const select = document.querySelector('#blenderGithubProject');
-    if (!select) return { found: false, values: [] };
-    const options = Array.from(select.options);
-    const target = options.find(option => option.value);
-    if (!target) return { found: false, values: options.map(option => option.value) };
-    select.value = target.value;
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    return { found: true, value: target.value };
-  })()`);
-  assert(selectedPinned.found, `No pinned Blender project was listed: ${JSON.stringify(selectedPinned.values)}`);
-  await waitForValue(
-    () => evaluate(client, `({
-      project: document.querySelector('#blenderGithubProject')?.value || '',
-      state: document.querySelector('#blenderGithubState')?.dataset.state || '',
-      busy: document.querySelector('#blenderGithubSharePanel')?.classList.contains('busy') || false
-    })`),
-    value => value.project === selectedPinned.value
-      && ["cloud", "uninitialized", "initialized", "dirty", "committed", "pendingPush", "behind", "synced", "gitUnavailable"].includes(value.state)
-      && !value.busy,
-    "Blender GitHub Coop did not load the pinned project",
-    20000,
-    120
-  );
-  const shareState = await evaluate(client, `({
-    visible: document.querySelector('#blenderGithubSharePanel')?.getBoundingClientRect().height > 0,
-    title: document.querySelector('#blenderGithubSharePanel h2')?.textContent?.trim() || '',
-    state: document.querySelector('#blenderGithubState')?.dataset.state || '',
-    cards: document.querySelectorAll('#blenderGithubBlendCards .blender-github-blend-card').length,
-    selectedCards: document.querySelectorAll('#blenderGithubBlendCards .blender-github-blend-card[aria-selected="true"]').length,
-    currentFile: document.querySelector('#blenderGithubBlendCards .blender-github-blend-card[aria-selected="true"] strong')?.textContent?.trim() || '',
-    currentFileTitle: document.querySelector('#blenderGithubBlendCards .blender-github-blend-card[aria-selected="true"] strong')?.title || '',
-    repositoryMarks: Array.from(document.querySelectorAll('#blenderGithubBlendCards .blender-github-file-mark')).map(mark => mark.textContent?.trim() || ''),
-    version: document.querySelector('#blenderGithubBlendCards .blender-github-blend-card[aria-selected="true"] .blender-github-version')?.textContent?.trim() || '',
-    optionCount: document.querySelectorAll('#blenderGithubProject option[value]').length,
-    collectionCount: blenderGithubShareState?.collection?.projects?.length || 0,
-    generatedOptions: Array.from(document.querySelectorAll('#blenderGithubProject option')).filter(option => /[\\/](?:assets|records|blend_backups|roundtrip|unityexports)[\\/]/i.test(option.value)).map(option => option.value),
-    addVisible: document.querySelector('#blenderGithubAdd')?.getBoundingClientRect().width > 0,
-    allDraggable: Array.from(document.querySelectorAll('#blenderGithubBlendCards .blender-github-blend-card')).every(card => card.draggable),
-    doubleClickHint: document.querySelector('#blenderGithubBlendCards .blender-github-blend-card')?.title || '',
-    refreshText: document.querySelector('#blenderGithubRefresh')?.textContent?.trim() || '',
-    refreshFontSize: parseFloat(getComputedStyle(document.querySelector('#blenderGithubRefresh')).fontSize) || 0,
-    desktopDisabled: document.querySelector('#blenderGithubDesktop')?.disabled,
-    folderDisabled: document.querySelector('#blenderGithubFolder')?.disabled,
-    openDisabled: document.querySelector('#blenderGithubOpen')?.disabled,
-    workflow: document.querySelector('#blenderGithubWorkflow')?.textContent?.trim() || '',
-    workflowState: document.querySelector('#blenderGithubWorkflow')?.dataset.state || '',
-    noticeHidden: document.querySelector('#blenderGithubStatus')?.hidden,
-    removedControls: ['blenderGithubBranch', 'blenderGithubRemote', 'blenderGithubRepository', 'blenderGithubInitialize', 'blenderGithubCommit', 'blenderGithubPush', 'blenderGithubChanges'].filter(id => document.getElementById(id)).length
-  })`);
-  assert(shareState.visible, "Blender GitHub Share panel is hidden");
-  assert(shareState.title === "GitHub Coop", `GitHub Coop title is missing: ${JSON.stringify(shareState)}`);
-  assert(shareState.cards >= 1 && shareState.selectedCards === 1, `blend cards are not ready: ${JSON.stringify(shareState)}`);
-  assert(shareState.currentFile && /^https:\/\/github\.com\//i.test(shareState.currentFileTitle), `repository card does not point to GitHub: ${JSON.stringify(shareState)}`);
-  assert(shareState.repositoryMarks.length === shareState.cards && shareState.repositoryMarks.every(mark => mark === "GH"), `repository cards have the wrong marker: ${JSON.stringify(shareState)}`);
-  assert(shareState.optionCount === shareState.collectionCount, `project picker contains projects outside the saved collection: ${JSON.stringify(shareState)}`);
-  assert(shareState.generatedOptions.length === 0, `generated Blender folders entered the project picker: ${JSON.stringify(shareState.generatedOptions)}`);
-  assert(shareState.addVisible && shareState.allDraggable && /double-click|双击/i.test(shareState.doubleClickHint), `GitHub Coop project shelf interactions are incomplete: ${JSON.stringify(shareState)}`);
-  assert(/^V(?:\d|--)/.test(shareState.version), `compact version is invalid: ${JSON.stringify(shareState)}`);
-  assert(shareState.refreshText && shareState.refreshFontSize >= 16, `refresh control is not visible: ${JSON.stringify(shareState)}`);
-  assert(shareState.workflow && shareState.workflowState, `collaboration guidance is missing: ${JSON.stringify(shareState)}`);
-  const cloudOnlyProject = allowCloudProjects && shareState.state === "cloud";
-  assert(
-    !shareState.desktopDisabled
-      && !shareState.openDisabled
-      && (cloudOnlyProject ? shareState.folderDisabled : !shareState.folderDisabled),
-    `project links are unavailable: ${JSON.stringify(shareState)}`
-  );
-  assert(shareState.noticeHidden, `passive Ready text is still visible: ${JSON.stringify(shareState)}`);
-  assert(shareState.removedControls === 0, `verbose Git controls are still mounted: ${JSON.stringify(shareState)}`);
-
-  const doubleClickOpen = await evaluate(client, `(async () => {
-    const card = document.querySelector('#blenderGithubBlendCards .blender-github-blend-card');
-    if (!card) return { found: false };
-    const originalFetch = window.fetch;
-    let request = null;
-    window.fetch = async (input, init = {}) => {
-      const url = String(input || '');
-      if (url.includes('/api/randomrealm/blender/github-share/desktop')) {
-        request = { url, body: JSON.parse(init.body || '{}') };
-        return new Response(JSON.stringify({ ok: true, url: card.dataset.repositoryUrl }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' }
-        });
-      }
-      return originalFetch(input, init);
-    };
-    try {
-      card.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
-      await new Promise(resolve => setTimeout(resolve, 80));
-      return {
-        found: true,
-        request,
-        path: card.dataset.projectPath || '',
-        repositoryUrl: card.dataset.repositoryUrl || ''
-      };
-    } finally {
-      window.fetch = originalFetch;
-    }
-  })()`, true);
-  if (!cloudOnlyProject) {
-    assert(
-      doubleClickOpen.found
-        && doubleClickOpen.request?.url.endsWith('/api/randomrealm/blender/github-share/desktop')
-        && doubleClickOpen.request?.body?.project === doubleClickOpen.path
-        && doubleClickOpen.request?.body?.repositoryUrl === doubleClickOpen.repositoryUrl
-        && /^https:\/\/github\.com\//i.test(doubleClickOpen.repositoryUrl),
-      `repository card double-click is not wired to GitHub Desktop: ${JSON.stringify(doubleClickOpen)}`
-    );
-  }
-
-  const cloudCardState = await evaluate(client, `(async () => {
-    const originalState = blenderGithubShareState;
-    const originalRepository = originalState?.collection?.projects?.[0];
-    if (!originalRepository?.repositoryUrl) return { found: false };
-    const cloudRepository = {
-      ...originalRepository,
-      path: '',
-      directory: '',
-      downloaded: false,
-      state: 'cloud'
-    };
-    const cloudState = {
-      ...originalState,
-      collection: { projects: [cloudRepository] },
-      project: {
-        ...originalState.project,
-        name: cloudRepository.name,
-        path: '',
-        directory: '',
-        repositoryUrl: cloudRepository.repositoryUrl,
-        downloaded: false
-      },
-      git: {
-        ...originalState.git,
-        state: 'cloud',
-        repositoryWebUrl: cloudRepository.repositoryUrl,
-        remoteUrl: cloudRepository.remoteUrl || cloudRepository.repositoryUrl
-      }
-    };
-    const originalFetch = window.fetch;
-    let request = null;
-    try {
-      renderBlenderGithubShare(cloudState);
-      const card = document.querySelector('#blenderGithubBlendCards .blender-github-blend-card');
-      window.fetch = async (input, init = {}) => {
-        const url = String(input || '');
-        if (url.includes('/api/randomrealm/blender/github-share/desktop')) {
-          request = { url, body: JSON.parse(init.body || '{}') };
-          return new Response(JSON.stringify({ ok: true, action: 'clone' }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' }
-          });
-        }
-        return originalFetch(input, init);
-      };
-      card?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
-      await new Promise(resolve => setTimeout(resolve, 80));
-      return {
-        found: Boolean(card),
-        cloud: card?.dataset.downloaded === 'false' && card?.classList.contains('cloud'),
-        cloudLabel: card?.querySelector('small')?.textContent?.trim() || '',
-        folderDisabled: document.querySelector('#blenderGithubFolder')?.disabled,
-        desktopText: document.querySelector('#blenderGithubDesktop')?.textContent?.trim() || '',
-        workflowState: document.querySelector('#blenderGithubWorkflow')?.dataset.state || '',
-        workflowText: document.querySelector('#blenderGithubWorkflow')?.textContent?.trim() || '',
-        request,
-        repositoryUrl: cloudRepository.repositoryUrl,
-        guideMounted: Boolean(document.querySelector('.blender-github-guide.tutorial-only'))
-      };
-    } finally {
-      window.fetch = originalFetch;
-      renderBlenderGithubShare(originalState);
-    }
-  })()`, true);
-  assert(
-    cloudCardState.found
-      && cloudCardState.cloud
-      && cloudCardState.cloudLabel
-      && cloudCardState.folderDisabled
-      && /download|下载/i.test(cloudCardState.desktopText)
-      && cloudCardState.workflowState === 'cloud'
-      && cloudCardState.workflowText
-      && cloudCardState.guideMounted
-      && cloudCardState.request?.url.endsWith('/api/randomrealm/blender/github-share/desktop')
-      && cloudCardState.request?.body?.project === cloudCardState.repositoryUrl,
-    `cloud repository card is not clone-ready: ${JSON.stringify(cloudCardState)}`
-  );
-
-  const behindState = await evaluate(client, `(() => {
-    const originalState = blenderGithubShareState;
-    const simulated = {
-      ...originalState,
-      project: {
-        ...originalState.project,
-        path: originalState.project.path || "D:/Blender/Projects/Blender Projects",
-        directory: originalState.project.directory || "D:/Blender/Projects/Blender Projects",
-        downloaded: true
-      },
-      git: {
-        ...originalState.git,
-        state: 'behind',
-        behind: 2,
-        ahead: 0,
-        dirty: false,
-        changedCount: 0,
-        remoteCheck: { attempted: true, ok: true, error: '' }
-      }
-    };
-    try {
-      renderBlenderGithubShare(simulated);
-      return {
-        workflowState: document.querySelector('#blenderGithubWorkflow')?.dataset.state || '',
-        workflowText: document.querySelector('#blenderGithubWorkflow')?.textContent?.trim() || '',
-        desktopText: document.querySelector('#blenderGithubDesktop')?.textContent?.trim() || '',
-        desktopTitle: document.querySelector('#blenderGithubDesktop')?.title || ''
-      };
-    } finally {
-      renderBlenderGithubShare(originalState);
-    }
-  })()`);
-  assert(
-    behindState.workflowState === 'behind'
-      && /2/.test(behindState.workflowText)
-      && /update|更新/i.test(behindState.desktopText)
-      && /pull/i.test(behindState.desktopTitle),
-    `remote update guidance is incomplete: ${JSON.stringify(behindState)}`
-  );
-
-  const collapseState = await evaluate(client, `(() => {
-    const panel = document.querySelector('#blenderGithubSharePanel');
-    const header = panel?.querySelector(':scope > .panel-head');
-    const toggle = document.querySelector('#blenderGithubToggle');
-    const body = document.querySelector('#blenderGithubBody');
-    header?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-    const blankCollapsed = Boolean(body?.hidden) && toggle?.getAttribute('aria-expanded') === 'false';
-    header?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-    const blankExpanded = !body?.hidden && toggle?.getAttribute('aria-expanded') === 'true';
-    toggle?.click();
-    const collapsed = Boolean(body?.hidden) && toggle?.getAttribute('aria-expanded') === 'false';
-    toggle?.click();
-    return {
-      blankCollapsed,
-      blankExpanded,
-      collapsed,
-      expanded: !body?.hidden && toggle?.getAttribute('aria-expanded') === 'true'
-    };
-  })()`);
-  assert(
-    collapseState.blankCollapsed && collapseState.blankExpanded && collapseState.collapsed && collapseState.expanded,
-    `GitHub Coop collapse behavior is broken: ${JSON.stringify(collapseState)}`
-  );
-
   const lazyState = await evaluate(client, `({
     musicCards: document.querySelectorAll('.music-dock .track-card').length,
     wallpaperCards: document.querySelectorAll('.wallpaper-card').length,
@@ -2336,32 +2056,7 @@ async function runBrowserChecks(client) {
         }
       })()`);
     }
-    if (process.env.CONSOLE_UI_SCREENSHOT_CLOUD === "true") {
-      await evaluate(client, `(() => {
-        const repository = blenderGithubShareState?.collection?.projects?.[0];
-        if (!repository) return;
-        const cloudRepository = { ...repository, path: '', directory: '', downloaded: false, state: 'cloud' };
-        renderBlenderGithubShare({
-          ...blenderGithubShareState,
-          collection: { projects: [cloudRepository] },
-          project: {
-            ...blenderGithubShareState.project,
-            name: cloudRepository.name,
-            path: '',
-            directory: '',
-            repositoryUrl: cloudRepository.repositoryUrl,
-            downloaded: false
-          },
-          git: {
-            ...blenderGithubShareState.git,
-            state: 'cloud',
-            repositoryWebUrl: cloudRepository.repositoryUrl,
-            remoteUrl: cloudRepository.remoteUrl || cloudRepository.repositoryUrl
-          }
-        });
-      })()`);
-    }
-    const screenshotSelector = process.env.CONSOLE_UI_SCREENSHOT_SELECTOR || "#blenderGithubSharePanel";
+    const screenshotSelector = process.env.CONSOLE_UI_SCREENSHOT_SELECTOR || "#consoleCollaborationView";
     await evaluate(client, `document.querySelector(${JSON.stringify(screenshotSelector)})?.scrollIntoView({ block: 'start' })`);
     await delay(180);
     const screenshot = await client.send("Page.captureScreenshot", {
@@ -2839,13 +2534,6 @@ async function runBrowserChecks(client) {
   assert(layoutState.errors.length === 0, `page reported errors: ${layoutState.errors.join("; ")}`);
 
   await clickModule(client, "blender");
-  await waitForValue(
-    () => evaluate(client, "document.querySelector('#blenderGithubState')?.dataset.state || ''"),
-    value => ["cloud", "uninitialized", "initialized", "dirty", "committed", "pendingPush", "behind", "synced", "gitUnavailable"].includes(value),
-    "Blender GitHub Share did not restore after returning to Blender",
-    10000
-  );
-
   await client.send("Emulation.setDeviceMetricsOverride", {
     width: 390,
     height: 844,

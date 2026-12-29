@@ -1001,7 +1001,7 @@
     else bindImageDrag(image, item, dragName);
     button.append(image);
     button.addEventListener("click", reviewChoice?.select || (() => showPreview(item, button, dragName)));
-    button.addEventListener("contextmenu", event => { event.stopPropagation(); showImageContextMenu(event, item); });
+    button.addEventListener("contextmenu", event => { showImageContextMenu(event, item); if (event.defaultPrevented) event.stopPropagation(); });
     return button;
   }
   function metadataButton(item) {

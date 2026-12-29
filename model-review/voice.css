@@ -1,0 +1,11 @@
+#modelReview [data-id="voices"] { display: grid; min-width: 0; gap: 7px; }
+#modelReview [data-id="voices"] [hidden],
+#modelReview [data-id="voices"] :is(small,.mr-voice-list):empty { display: none; }
+#modelReview :is(.mr-voice-bar,.mr-voice-list) { display: flex; gap: 7px; flex-wrap: wrap; }
+#modelReview [data-voice] { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; }
+#modelReview [data-voice="record"] svg { color: var(--green); }
+#modelReview [data-voice="stop"] { border-color: #ca5260; }
+#modelReview [data-voice="save"] { background: var(--green); color: var(--solid-popover-bg); }
+#modelReview [data-voice="play"] { font-size: 13px; font-weight: 500; }
+#modelReview [data-id="voices"] audio { display: block; min-width: 0; width: 100%; max-width: 440px; height: 45px; }
+#modelReview[data-phone] [data-voice] { min-height: 44px; }

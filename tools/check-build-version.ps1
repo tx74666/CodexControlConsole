@@ -120,10 +120,15 @@ Require-Failure `
 
 $UiSource = Get-Content -LiteralPath (Join-Path $ProjectRoot "app.js") -Raw -Encoding UTF8
 $UiEntrySources = @{}
-foreach ($EntryName in @("index.html", "music.html", "workspace.html")) {
+foreach ($EntryName in @("index.html", "music.html", "workspace.html", "mobile.html")) {
   $UiEntrySources[$EntryName] = Get-Content -LiteralPath (Join-Path $ProjectRoot $EntryName) -Raw -Encoding UTF8
 }
 Assert-UiBuildVersion -Source $UiSource -ExpectedVersion $ManifestVersion -EntrySources $UiEntrySources
+foreach ($Stale in @('/mobile.js?v=console-mobile-0.0.1', '/mobile.css', '/plan-inbox.js?v=0.0.1')) {
+  $BadPhone = @{ 'mobile.html' = $UiEntrySources['mobile.html'] + '<script src="' + $Stale + '"></script>' }
+  Require-Failure { Assert-UiBuildVersion -Source $UiSource -ExpectedVersion $ManifestVersion -EntrySources $BadPhone } `
+    "must match app-manifest.json version"
+}
 Require-Failure `
   { Assert-UiBuildVersion -Source ('const consoleUiVersion = "' + $Mismatch + '";') -ExpectedVersion $ManifestVersion } `
   "does not match app-manifest.json"

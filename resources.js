@@ -2,6 +2,14 @@
 (() => {
   const byId = id => document.getElementById(id);
   const phone = new URLSearchParams(location.search).get("phone") === "1";
+  // The paired phone serves a separate allow-list and keeps native long-press.
+  if (!phone && document.head) {
+    const style = document.createElement("link"), script = document.createElement("script");
+    style.rel = "stylesheet";
+    style.href = "console-context.css?v=1";
+    script.src = "console-context.js?v=1";
+    document.head.append(style, script);
+  }
   const endpoint = phone ? "/api/phone/resources" : "/api/resources";
   const storageKey = phone ? "console-resources-phone-view" : "console-resources-view";
   const kindLabels = { model: "模型", vfx: "VFX 特效", texture: "材质 / 贴图", hdri: "HDRI", other: "其他资源" };
