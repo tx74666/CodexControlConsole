@@ -199,6 +199,47 @@ await test("PWA QR waits for a human click, saves only a stable address, and rem
   await h.api.restoreTransferConnection(); await h.api.openTransferConnection(true); assert.equal(h.runtime.window.location.href, appLocation); assert.equal(h.opened[0][0], stable); assert.equal(h.get("transferLaunchLink").href, stable);
   assert.equal(JSON.stringify([...h.stores.get("records")]), privateBefore); assert.equal(h.calls.length, 0); assert.doesNotMatch(JSON.stringify([...h.stores.get("settings")]), /qrToken|aaaa/);
 });
+await test("HTTPS QR and saved addresses keep their scheme for ChatGPT, Plan and transfer", async () => {
+  for (const origin of ["https://codex-012345abcdef.local:8899", "https://192.168.1.10:8899"]) {
+    const h = harness(); h.ready();
+    const address = origin + "/?tab=transfer", invitation = "#qrToken=" + "b".repeat(43);
+    await h.api.openComputerWork("api");
+    await h.api.acceptTransferQr(address + invitation);
+    assert.equal(h.get("transferLaunchLink").href, origin + "/?tab=work&workView=api" + invitation);
+    assert.equal(h.stores.get("settings").get("transferConnection").address, address);
+    assert.match(h.get("transferComputerName").textContent, /HTTPS/);
+    await h.api.restoreTransferConnection();
+    await h.api.openTransferConnection(true, "plan");
+    assert.equal(h.opened.at(-1)[0], origin + "/?tab=work&workView=plan");
+    await h.api.openTransferConnection(true, "transfer");
+    assert.equal(h.opened.at(-1)[0], address);
+    assert.equal(h.calls.length, 0);
+  }
+});
+await test("More routes to paired sections and only remembers the clean address", async () => {
+  for (const view of ["documents", "articles", "review"]) {
+    const h = harness(); h.ready();
+    const root = "https://codex-012345abcdef.local:8899/", token = "#qrToken=" + "b".repeat(43);
+    await h.api.openComputerWork(view);
+    await h.api.acceptTransferQr(root + "?tab=transfer" + token);
+    assert.equal(h.get("transferLaunchLink").href, root + "?tab=" + view + token);
+    assert.equal(h.stores.get("settings").get("transferConnection").address, root + "?tab=transfer");
+    await h.api.openComputerWork(view);
+    assert.equal(h.opened.at(-1)[0], root + "?tab=" + view);
+    assert.equal(h.calls.length, 0);
+  }
+});
+await test("HTTPS QR and sync keep the LAN, path, credential and fragment restrictions", async () => {
+  const h = harness();
+  for (const url of ["https://example.com", "https://127.0.0.1", "https://codex-012345abcdef.local.invalid",
+    "https://codex-not-a-pc.local", "https://user@10.1.2.3/", "https://192.168.1.10/other",
+    "https://192.168.1.10/?token=x", "https://192.168.1.10/#qrToken=short", "ftp://10.1.2.3/"]) {
+    await assert.rejects(h.api.acceptTransferQr(url));
+    assert.throws(() => h.api.syncAddress(url));
+  }
+  assert.equal(h.stores.get("settings").has("transferConnection"), false);
+  assert.equal(h.calls.length, 0);
+});
 await test("PWA rejects public credential arbitrary fragment and forged local QR navigation", async () => {
   const h = harness(); const before = h.runtime.window.location.href, token = "a".repeat(43);
   for (const value of ["https://evil.test/#qrToken=" + token, "http://codex-0123456789abcdef.local.evil.test/#qrToken=" + token, "http://user:secret@192.168.1.2/#qrToken=" + token, "http://192.168.1.2/evil#qrToken=" + token, "http://192.168.1.2/#qrToken=" + token + "&token=x", "http://192.168.1.2/#qrToken=short", "http://192.168.1.2/#pair=notpin"]) await assert.rejects(h.api.acceptTransferQr(value));
@@ -649,6 +690,17 @@ await test("Safari without LNA gets a safe top-level real-time link without any 
   const h = harness({ syncEnabled: true }); h.ready(); h.get("syncAddress").value = "http://192.168.1.10:8899/"; h.get("syncCode").value = "123456"; const before = JSON.stringify(h.api.state.library); await h.api.connectTaskSync();
   assert.equal(h.calls.length, 0); assert.equal(h.get("syncFallback").href, "http://192.168.1.10:8899/mobile.html"); assert.match(h.get("syncNotice").textContent, /不支持/); assert.equal(JSON.stringify(h.api.state.library), before); assert.equal(h.get("syncCode").value, "");
   for (const unsafe of ["https://example.com/", "http://example.com/", "http://127.0.0.1:8899/", "http://192.168.1.10:8899/other", "http://user:secret@192.168.1.10:8899/", "http://192.168.1.10:8899/?token=x"]) assert.throws(() => h.api.syncAddress(unsafe));
+});
+await test("HTTPS task pairing and fallback never downgrade to HTTP", async () => {
+  for (const origin of ["https://codex-012345abcdef.local:8899", "https://192.168.1.10:8899"]) {
+    const h = harness({ syncEnabled: true }); h.ready(); enableSync(h);
+    h.get("syncAddress").value = origin + "/?tab=transfer";
+    h.respond({ token: "x".repeat(43), computerId: "fixture-pc", expiresIn: 28800 });
+    h.respond(snapshot()); await h.api.connectTaskSync();
+    assert.deepEqual(h.calls.map(call => call.url), ["pair", "plan"].map(name => origin + "/api/phone/plan-sync/" + name));
+    assert.equal(h.get("syncFallback").href, origin + "/mobile.html");
+    assert.equal(h.stores.get("settings").get("taskSync").address, origin);
+  }
 });
 await test("supported pairing stores tokens locally and fetches only scoped read-only task APIs", async () => {
   const h = harness({ syncEnabled: true }); h.ready(); enableSync(h); h.respond({ token: "x".repeat(43), computerId: "fixture-pc", expiresIn: 28800 }); h.respond(snapshot()); await h.api.connectTaskSync();

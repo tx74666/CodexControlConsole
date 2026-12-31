@@ -24,7 +24,7 @@
 <body>
   <header class="app-header" id="appHeader">
     <div><p class="eyebrow">工作、音乐与随身资料</p><h1>Codex Console</h1></div>
-    <div class="phone-app-status"><span class="phone-version">v__CONSOLE_PHONE_VERSION__ · 此手机</span><span id="connectionLabel" class="connection-label">本机离线</span></div>
+    <div class="phone-app-status"><span class="phone-version">v__CONSOLE_PHONE_VERSION__</span><span id="connectionLabel" class="connection-label">手机版</span></div>
   </header>
   <main id="main">
     <div id="appScreen">
@@ -56,13 +56,14 @@
         <div id="musicTracks" class="music-track-list"></div><button id="musicMore" type="button" class="secondary music-more" hidden>显示更多</button>
       </section>
       <section id="materialsPanel" class="tab-panel" hidden aria-labelledby="materialsTitle">
+        <button type="button" class="text-button more-back" id="materialsBack" data-en="Back to More">返回更多</button>
         <h2 class="visually-hidden" id="materialsTitle">资料</h2>
       <section id="documentsPanel" aria-labelledby="documentsTitle">
         <div class="section-title"><div><p class="eyebrow">重点先看，记录收好</p><h2 id="documentsTitle">文档</h2></div></div>
         <div class="segment" id="inboxTabs" aria-label="阅读清单">
           <button type="button" data-inbox="inbox" aria-pressed="true">待阅读 <span id="inboxCount">0</span></button>
-          <button type="button" data-inbox="later" aria-pressed="false">Later <span id="laterCount">0</span></button>
-          <button type="button" data-inbox="archive" aria-pressed="false">Archive <span id="archiveCount">0</span></button>
+          <button type="button" data-inbox="later" aria-pressed="false">稍后阅读 <span id="laterCount">0</span></button>
+          <button type="button" data-inbox="archive" aria-pressed="false">已归档 <span id="archiveCount">0</span></button>
         </div>
         <div id="inboxList" class="card-stack"></div>
         <details class="document-section"><summary>阅读重点 <span class="muted small">给人看</span></summary><div id="guideList" class="card-stack"></div></details>
@@ -76,9 +77,9 @@
             <div id="taskGroups" class="card-stack"></div>
             <details class="task-sync" id="taskSyncSection" hidden><summary>任务同步 <span id="syncSummary" class="muted small">电脑 → 手机</span></summary>
               <p class="muted small">同一 Wi-Fi 下，在电脑「常用 → 内置资源 → 手机任务同步」开启连接。手机只查看，修改请在电脑完成。</p>
-              <form id="syncForm"><label for="syncAddress">电脑显示的手机地址</label><input id="syncAddress" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.10:8899/" required><label for="syncCode">配对码</label><input id="syncCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6 位数字" required><div class="settings-actions"><button id="syncConnect" type="submit" class="secondary">连接并自动更新</button><button id="syncDisconnect" type="button" class="text-button" hidden>断开同步</button></div></form>
+              <form id="syncForm"><label for="syncAddress">电脑显示的手机地址</label><input id="syncAddress" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://192.168.1.10:8899/" required><label for="syncCode">配对码</label><input id="syncCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6 位数字" required><div class="settings-actions"><button id="syncConnect" type="submit" class="secondary">连接并自动更新</button><button id="syncDisconnect" type="button" class="text-button" hidden>断开同步</button></div></form>
               <p id="syncNotice" class="notice small" role="status" aria-live="polite"></p><a id="syncFallback" class="task-sync-link" hidden rel="noopener noreferrer">打开实时计划</a><p id="syncFallbackHelp" class="muted small" hidden>如果浏览器不支持直接同步，打开电脑的实时计划页面；该页面需要电脑保持开机。保存计划快照后，可在这里导入离线查看。</p>
-              <p class="muted small">连接中每 5 秒检查计划；离线时保留最后一次同步。首次连接仅在你信任的 Wi-Fi 使用，局域网连接未加密。</p>
+              <p class="muted small">连接时每 5 秒检查计划，离线保留上次同步。请在可信 Wi-Fi 上使用电脑显示的 HTTPS 地址，旧版 HTTP 连接未加密。</p>
             </details>
           </section>
         </details>
@@ -92,6 +93,7 @@
         </details>
       </section>
       <section id="transferPanel" class="tab-panel" hidden aria-labelledby="transferTitle">
+        <button type="button" class="text-button more-back" id="transferBack" data-en="Back to More" hidden>返回更多</button>
         <h2 id="transferTitle">互传</h2>
         <div class="card transfer-launcher">
           <p>在同一 Wi-Fi 下，扫描电脑「互传 → 连接手机」的二维码。</p>
@@ -100,7 +102,7 @@
           <details id="transferManual"><summary>备用：手填地址或选择二维码照片</summary><button id="transferQrPhoto" type="button" class="secondary">选择二维码照片</button><input id="transferQrFile" type="file" accept="image/*" hidden>
           <form id="transferConnectForm">
             <label for="transferAddress">电脑显示的手机地址</label>
-            <input id="transferAddress" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.10:8899/" required>
+            <input id="transferAddress" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://192.168.1.10:8899/" required>
             <div class="settings-actions"><button id="transferOpen" type="submit" class="secondary">用地址打开互传</button></div>
           </form>
           </details>
@@ -109,7 +111,19 @@
       </section>
       <section class="tab-panel" id="morePanel" hidden aria-label="更多">
         <h2>更多</h2>
-        <div class="phone-link-list"><button id="openMaterials" type="button">文档与设备概况</button></div>
+        <div class="phone-language">
+          <label for="phoneLanguage" data-en="Language · 语言">语言 · Language</label>
+          <select id="phoneLanguage"><option value="zh-CN">简体中文</option><option value="en">English</option></select>
+        </div>
+        <div class="phone-link-list">
+          <button id="openMaterials" type="button">文档与设备概况</button>
+        </div>
+        <h3 data-en="On your computer">连接电脑</h3>
+        <div class="phone-link-list">
+          <button id="openReports" type="button">报告</button>
+          <button id="openArticles" type="button">RandomRealm · 大厅文章</button>
+          <button id="openReview" type="button">作品评审 · 图片与 3D</button>
+        </div>
         <details id="phoneSettings" class="session-settings"><summary>资料与更新</summary>
         <p class="muted small">Safari 分享 → 添加到主屏幕。已保存的内容可离线使用。</p>
         <div class="settings-actions"><button id="importButton" type="button" class="secondary">导入电脑资料</button><button id="backupButton" type="button" class="secondary">备份资料</button><button id="restoreButton" type="button" class="text-button" hidden>恢复上次导入</button></div>

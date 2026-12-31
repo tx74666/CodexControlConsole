@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,10 +17,18 @@ def position(text, value):
     return result
 
 
+def release_series(version):
+    # Pages and Windows can ship maintenance fixes independently.
+    require(isinstance(version, str) and re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version),
+            "Release versions must be numeric major.minor.patch values")
+    return version.rsplit(".", 1)[0]
+
+
 def main():
     desktop_version = json.loads((ROOT / "app-manifest.json").read_text(encoding="utf-8"))["version"]
     phone_version = json.loads((ROOT / "phone" / "version.json").read_text(encoding="utf-8"))["version"]
-    require(desktop_version == phone_version, "Windows and iPhone release versions must match")
+    require(release_series(desktop_version) == release_series(phone_version),
+            "Windows and iPhone releases must belong to the same major.minor series")
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     audit_workflow = (ROOT / ".github" / "workflows" / "security-audit.yml").read_text(encoding="utf-8")
     store_audit_workflow = (ROOT / ".github" / "workflows" / "store-package-audit.yml").read_text(encoding="utf-8")

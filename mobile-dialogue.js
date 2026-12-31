@@ -40,6 +40,13 @@
     if (!root) return null;
     const phone = options.phone !== false, offline = Boolean(options.offline), adapter = typeof options.endpoint === "function" ? options.endpoint : null, base = typeof options.endpoint === "string" ? options.endpoint : phone ? "/api/phone/workflow" : "/api/workflow";
     const storageKey = options.storageKey || `codexMobileDialogue.v1:${offline ? "offline" : base}`;
+    const t = (zh, en) => offline && document.documentElement?.lang === "en" ? en : zh;
+    // Only bind UI labels created here. Messages, user fields and supplied plan tools stay untouched.
+    const labels = [];
+    function label(node, en) {
+      if (offline) labels.push([node, node.textContent, en]);
+      return node;
+    }
     let saved;
     try { saved = JSON.parse(localStorage.getItem(storageKey) || "{}"); } catch { saved = {}; }
     if (!saved || typeof saved !== "object") saved = {};
@@ -66,21 +73,21 @@
     sidebarButton.setAttribute("aria-label", "切换讨论"); sidebarButton.setAttribute("aria-controls", sidebarId); sidebarButton.setAttribute("aria-expanded", "false"); sidebarClose.setAttribute("aria-label", "关闭侧栏");
     const sidebarIdeas = make("section", "", "dialogue-sidebar-ideas"), sidebarIdeasNote = make("p"), sidebarIdeaList = make("div", "", "dialogue-sidebar-idea-list");
     let sidebarIdeaButtons = [], loadedIdeaList = null, detailReturn = null;
-    sidebarIdeas.append(make("h3", "当前想法列表"), sidebarIdeasNote, sidebarIdeaList);
+    sidebarIdeas.append(label(make("h3", "当前想法列表"), "Current ideas"), sidebarIdeasNote, sidebarIdeaList);
     const currentDiscussion = button(chatTitle, () => { leaveSidebar(); showCurrentDiscussion(); }, "dialogue-sidebar-item");
     const savedIdeas = button("关联想法", () => { leaveSidebar(); void showIdeas(); }, "dialogue-sidebar-item");
     sidebarNav.append(currentDiscussion, savedIdeas);
-    sidebarHeading.append(make("strong", "切换讨论"), sidebarClose); sidebar.append(sidebarHeading, sidebarNav, sidebarIdeas);
+    sidebarHeading.append(label(make("strong", "切换讨论"), "Switch discussion"), sidebarClose); sidebar.append(sidebarHeading, sidebarNav, sidebarIdeas);
     let sidebarReturnFocus = null, sidebarScroll = 0, sidebarBodyStyle = null, sidebarRestoreFocus = true;
     const back = button("‹ 返回", () => void goBack(), "dialogue-back");
     const more = make("details", "", "dialogue-more"), summary = make("summary", "选项"), menu = make("div", "", "dialogue-menu"), menuMeta = make("p", "", "dialogue-menu-meta");
     const clearMenuAction = button("清空当前讨论", () => { more.open = false; void clearDiscussion(); }); menu.append(clearMenuAction);
-    menu.append(button("刷新当前页面", () => { more.open = false; void refresh(); }));
+    menu.append(label(button("刷新当前页面", () => { more.open = false; void refresh(); }), "Refresh"));
     const chatTransport = field("select", "讨论通道", "dialogue-channel"), connectionNote = make("p", "", "dialogue-source-note");
     for (const choice of [{ id: "browser_chat", name: "浏览器普通 Chat" }, { id: "chatgpt_subscription", name: "ChatGPT 订阅" }]) { const item = make("option", choice.name); item.value = choice.id; chatTransport.append(item); }
     chatTransport.value = state.chatTransport;
     const checkConnection = button("查看订阅连接", () => void readSubscriptionStatus(true));
-    menu.append(make("hr"), make("label", "讨论通道"), chatTransport, checkConnection, connectionNote, menuMeta); more.append(summary, menu); heading.append(title, connectionStatus); topLeft.append(sidebarButton, back, heading); topActions.append(more); top.append(topLeft, topActions);
+    menu.append(make("hr"), label(make("label", "讨论通道"), "Chat channel"), chatTransport, checkConnection, connectionNote, menuMeta); more.append(summary, menu); heading.append(title, connectionStatus); topLeft.append(sidebarButton, back, heading); topActions.append(more); top.append(topLeft, topActions);
     const packInput = field("input", "导入手机想法包"); packInput.type = "file"; packInput.accept = ".console-idea,application/json"; packInput.hidden = true;
     if (!offline && options.onImportPack) { menu.insertBefore(button("导入手机想法包", () => packInput.click()), menuMeta); menu.append(packInput); }
     const notice = make("p", "", "dialogue-notice"); notice.setAttribute("role", "status"); notice.setAttribute("aria-live", "polite");
@@ -88,34 +95,36 @@
     replyTabs.setAttribute("role", "group"); replyTabs.setAttribute("aria-label", "下一条消息发给谁"); replyTabs.append(chatTab, guideTab);
     for (const tab of [chatTab, guideTab]) tab.addEventListener("pointerdown", event => event.preventDefault());
     const content = make("main", "", "dialogue-content"), context = make("div", "", "dialogue-context"), contextText = make("span"), contextOpen = button("查看想法", () => void openIdea(state.session?.ideaId)); context.append(contextText, contextOpen);
-    const welcome = make("div", "", "dialogue-welcome"); welcome.append(make("div", "✧", "dialogue-welcome-mark"), make("h2", "脑子里的想法，\n从这里开始。"), make("p", "直接问一句，或先记下来。\n还没想清楚，也可以慢慢聊。"));
+    const welcome = make("div", "", "dialogue-welcome"); welcome.append(make("div", "✧", "dialogue-welcome-mark"), label(make("h2", "脑子里的想法，\n从这里开始。"), "What’s on your mind?"), label(make("p", "直接问一句，或先记下来。\n还没想清楚，也可以慢慢聊。"), "Ask a question or jot down an idea.\nYou can talk it through as you go."));
     if (offline) {
       const connect = button("打开 ChatGPT · API ↗", () => options.onConnect?.("api"), "dialogue-primary");
       connect.classList.add("dialogue-connect-api");
-      welcome.append(connect);
+      welcome.append(label(connect, "Open ChatGPT · API ↗"));
     }
-    const suggestions = make("div", "", "dialogue-suggestions"); suggestions.append(button("先记一个念头", () => { composerInput.placeholder = "记下这个念头，以后接着想…"; composerInput.focus(); }), button("找以前的想法", () => void showIdeas())); welcome.append(suggestions);
+    let notingIdea = false;
+    function renderPrompt() { composerInput.placeholder = notingIdea ? t("记下这个念头，以后接着想…", "Jot down an idea for later…") : t("问点什么…", "Ask anything…"); }
+    const suggestions = make("div", "", "dialogue-suggestions"); suggestions.append(label(button("先记一个念头", () => { notingIdea = true; renderPrompt(); composerInput.focus(); }), "Jot down an idea"), label(button("找以前的想法", () => void showIdeas()), "Find ideas")); welcome.append(suggestions);
     const messages = make("div", "", "dialogue-messages"), pending = make("div", "", "dialogue-pending"), pendingText = make("span"), guidePending = make("p", "", "dialogue-guide-pending"); pending.setAttribute("role", "status"); pending.setAttribute("aria-live", "polite"); pending.append(pendingText); guidePending.setAttribute("role", "status"); guidePending.setAttribute("aria-live", "polite"); guidePending.hidden = true;
     const listView = make("section", "", "dialogue-list-view"), listTools = make("div", "", "dialogue-list-tools"), search = field("input", "搜索想法"), project = field("select", "按项目筛选"), ideaList = make("div", "", "dialogue-ideas-list"), listFooter = make("div", "", "dialogue-list-footer"), archiveToggle = button("查看归档", () => { state.archived = !state.archived; void loadIdeas(); });
     if (offline && options.planTools) listView.append(options.planTools);
-    if (offline) listView.append(button("＋ 记想法", () => {
+    if (offline) listView.append(label(button("＋ 记想法", () => {
       showCurrentDiscussion();
       if (state.view === "chat") { toggleTools(true); composerInput.focus(); }
-    }, "dialogue-plan-new"));
+    }, "dialogue-plan-new"), "＋ New idea"));
     search.type = "search"; search.placeholder = "搜索想法"; search.value = state.search; listTools.append(search, project); listFooter.append(archiveToggle); listView.append(listTools, ideaList, listFooter);
     const detailView = make("section", "", "dialogue-detail-view"), detailHeading = make("div", "", "dialogue-detail-heading"), ideaTitle = field("input", "想法标题", "dialogue-detail-title"), detailMeta = make("p", "", "dialogue-detail-meta"), ideaBody = field("textarea", "想法内容", "dialogue-detail-body"); ideaTitle.maxLength = 240; ideaBody.rows = 5; detailHeading.append(ideaTitle, detailMeta);
     const detailActions = make("div", "", "dialogue-detail-actions"), saveEdit = button("保存修改", () => void updateIdea(), "dialogue-primary"), discussIdea = button("继续讨论", () => void openIdeaDiscussion(), "dialogue-primary"), executionDraft = button("执行稿", () => showExecutionDraft()), ideaMore = make("details", "", "dialogue-more"), ideaMenu = make("div", "", "dialogue-menu"), ideaMenuSummary = make("summary", "更多");
-    for (const item of [{ label: "移动到项目", kind: "move" }, { label: "拆分选中内容", kind: "split" }, { label: "合并另一条想法", kind: "merge" }]) ideaMenu.append(button(item.label, () => void openManagement(item.kind)));
+    for (const item of [{ label: "移动到项目", en: "Move to project", kind: "move" }, { label: "拆分选中内容", en: "Split selection", kind: "split" }, { label: "合并另一条想法", en: "Merge ideas", kind: "merge" }]) ideaMenu.append(label(button(item.label, () => void openManagement(item.kind)), item.en));
     const retryManagement = button("重试上次整理", () => void openManagement("retry")); retryManagement.hidden = true; ideaMenu.append(retryManagement);
-    const archiveIdea = button("归档想法", () => void archiveCurrent()), copyIdea = button("复制内容", () => void copyText(`${ideaTitle.value}\n\n${ideaBody.value}`)), carryIdea = button("带到电脑", () => void handoffIdea(), "dialogue-primary"), packLink = make("a", "保存想法包"); packLink.hidden = true; ideaMenu.append(copyIdea, archiveIdea); if (offline && options.onHandoff) ideaMenu.append(button("核对上次交接", () => void handoffIdea(null, true))); if (offline && options.onExportPack) ideaMenu.append(button("导出完整想法包", () => void exportPack()), packLink); ideaMore.append(ideaMenuSummary, ideaMenu); detailActions.append(saveEdit, discussIdea, executionDraft); if (offline && options.onHandoff) detailActions.append(carryIdea); detailActions.append(ideaMore);
+    const archiveIdea = button("归档想法", () => void archiveCurrent()), copyIdea = button("复制内容", () => void copyText(`${ideaTitle.value}\n\n${ideaBody.value}`)), carryIdea = button("带到电脑", () => void handoffIdea(), "dialogue-primary"), packLink = make("a", "保存想法包"); packLink.hidden = true; ideaMenu.append(copyIdea, archiveIdea); if (offline && options.onHandoff) ideaMenu.append(label(button("核对上次交接", () => void handoffIdea(null, true)), "Check last handoff")); if (offline && options.onExportPack) ideaMenu.append(label(button("导出完整想法包", () => void exportPack()), "Export idea package"), packLink); ideaMore.append(ideaMenuSummary, ideaMenu); detailActions.append(saveEdit, discussIdea, executionDraft); if (offline && options.onHandoff) detailActions.append(carryIdea); detailActions.append(ideaMore);
     const managementView = make("section", "", "dialogue-management"), managementTitle = make("h3"), managementSource = make("p", "", "dialogue-source-note"), managementFields = make("div", "", "dialogue-management-fields"), managementPreview = make("div", "", "dialogue-management-preview"), managementActions = make("div", "", "dialogue-detail-actions"), managementSubmit = button("保存", () => void submitManagement(), "dialogue-primary"), managementCancel = button("取消", () => closeManagement()); managementView.hidden = true; managementActions.append(managementSubmit, managementCancel); managementView.append(managementTitle, managementSource, managementFields, managementPreview, managementActions);
     const bodyDraftReview = make("section", "", "dialogue-detail-section"), executionDraftReview = make("section", "", "dialogue-detail-section"); bodyDraftReview.hidden = executionDraftReview.hidden = true;
     const detailAttachments = make("div", "", "dialogue-attachment-grid"), points = make("section", "", "dialogue-detail-section"), pointsTitle = make("h3", "长期要点"), pointsList = make("div"); points.append(pointsTitle, pointsList); detailView.append(detailHeading, ideaBody, bodyDraftReview, detailAttachments, detailActions, managementView, points);
-    const executionView = make("section", "", "dialogue-execution-view"), executionText = field("textarea", "执行稿", "dialogue-keypoint-editor"), saveExecution = button("保存执行稿", () => void updateIdea({ executionDraft: executionText.value }), "dialogue-primary"), handover = button("交给 Codex", () => void handToCodex(), "dialogue-primary"), executionActions = make("div", "", "dialogue-detail-actions"); executionText.rows = 12; executionActions.append(saveExecution, handover); executionView.append(make("h3", "准备好以后再执行"), make("p", "整理本轮想改什么、预期结果与范围。下一步集中核对 Codex 工作区后再确认执行。", "dialogue-source-note"), executionText, executionDraftReview, executionActions);
+    const executionView = make("section", "", "dialogue-execution-view"), executionText = field("textarea", "执行稿", "dialogue-keypoint-editor"), saveExecution = button("保存执行稿", () => void updateIdea({ executionDraft: executionText.value }), "dialogue-primary"), handover = button("交给 Codex", () => void handToCodex(), "dialogue-primary"), executionActions = make("div", "", "dialogue-detail-actions"); executionText.rows = 12; executionActions.append(saveExecution, handover); executionView.append(label(make("h3", "准备好以后再执行"), "Review your plan"), label(make("p", "整理本轮想改什么、预期结果与范围。下一步集中核对 Codex 工作区后再确认执行。", "dialogue-source-note"), "Describe the changes, scope and expected results. Check the Codex workspace before confirming."), executionText, executionDraftReview, executionActions);
     content.append(context, welcome, messages, pending, guidePending, listView, detailView, executionView);
     const newResult = button("有新回复 ↓", () => { state.newResults = false; newResult.hidden = true; window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" }); }, "dialogue-new-result");
     const composer = make("form", "", "dialogue-composer"), shell = make("div", "", "dialogue-composer-shell"), composerInput = field("textarea", "提问或保存想法"), composeActions = make("div", "", "dialogue-compose-actions"), composeRight = make("div", "", "dialogue-compose-right"), tier = field("select", "回答档位", "dialogue-tier");
-    composerInput.placeholder = "问点什么…"; composerInput.rows = 1; composerInput.maxLength = 20000;
+    renderPrompt(); composerInput.rows = 1; composerInput.maxLength = 20000;
     for (const choice of tiers) { const option = make("option", choice.label); option.value = choice.id; tier.append(option); } tier.value = state.tier;
     const tools = make("div", "", "dialogue-input-tools"), plus = button("＋", () => toggleTools(tools.hidden), "dialogue-plus");
     const measure = make("span", "", "dialogue-measure");
@@ -159,7 +168,46 @@
       else if (!event.shiftKey && (active === last || !targets.includes(active))) { event.preventDefault(); first.focus({ preventScroll: true }); }
     });
     function setConnectionStatus(text, connected) { connectionStatus.textContent = typeof text === "string" ? text.trim().slice(0, 60) : ""; connectionStatus.hidden = !connectionStatus.textContent; connectionStatus.dataset.connected = typeof connected === "boolean" ? String(connected) : "unknown"; }
-    if (offline) setConnectionStatus("本机草稿", false);
+    function setupPhoneLanguage() {
+      for (const [node, en] of [
+        [savedIdeas, "Linked ideas"], [back, "‹ Back"], [summary, "Options"], [clearMenuAction, "Clear discussion"],
+        [chatTransport.children[0], "Browser chat"], [chatTransport.children[1], "ChatGPT subscription"], [checkConnection, "Check subscription"],
+        [contextOpen, "View idea"], [viewGuideReplies, "Guide replies"], [newResult, "New reply ↓"],
+        [attach, "Add image"], [saveOnly, "Save only"], [closeModelSettings, "Done"], [modelLabel, "Model"], [modelCheck, "Check model"],
+        [tier.children[0], "Fast"], [tier.children[1], "High"], [saveEdit, "Save changes"], [discussIdea, "Discuss"],
+        [executionDraft, "Action plan"], [ideaMenuSummary, "More"], [copyIdea, "Copy"], [carryIdea, "Send to computer"],
+        [saveExecution, "Save plan"], [handover, "Hand off to Codex"], [pointsTitle, "Key points"], [packLink, "Save idea package"],
+        [managementSubmit, "Save"], [managementCancel, "Cancel"], [retryManagement, "Retry last action"]
+      ]) label(node, en);
+      const ariaLabels = [
+        [sidebar, "切换讨论", "Switch discussion"], [sidebarButton, "切换讨论", "Switch discussion"], [sidebarClose, "关闭侧栏", "Close sidebar"],
+        [sidebarNav, "Console 内容", "Console navigation"], [replyTabs, "下一条消息发给谁", "Send next message to"],
+        [viewGuideReplies, "查看本讨论最新的 Codex Guide 回复", "View the latest Codex Guide replies"], [chatTransport, "讨论通道", "Chat channel"],
+        [composerInput, "提问或保存想法", "Ask a question or save an idea"], [plus, "添加图片或只保存想法", "Add an image or save an idea"],
+        [attach, "添加图片", "Add image"], [imageInput, "选择图片文件", "Choose images"], [tier, "回答档位", "Response level"],
+        [modelSettings, "模型与回答档位设置", "Model and response level"], [speechStop, "停止并转为草稿", "Stop and save as a draft"],
+        [search, "搜索想法", "Search ideas"], [project, "按项目筛选", "Filter by project"], [ideaTitle, "想法标题", "Idea title"],
+        [ideaBody, "想法内容", "Idea text"], [executionText, "执行稿", "Action plan"]
+      ];
+      function applyLanguage() {
+        for (const [node, zh, en] of labels) node.textContent = t(zh, en);
+        for (const [node, zh, en] of ariaLabels) node.setAttribute("aria-label", t(zh, en));
+        if (tierLabel.firstChild?.nodeType === 3) tierLabel.firstChild.textContent = t("回答档位", "Response level");
+        if (!initialConnection) setConnectionStatus(t("本机草稿", "Local draft"), false);
+        search.placeholder = t("搜索想法", "Search ideas");
+        renderPrompt(); renderDraftStatus(); renderCapability(); renderSpeechLabels();
+        if (loadedIdeaList) renderIdeas();
+        else if (sidebar.open) renderSidebarIdeas();
+        if (state.view === "chat") { title.textContent = currentDiscussionTitle(); renderContext(); }
+        if (state.view === "detail") {
+          title.textContent = state.idea?.title || t("想法", "Idea");
+          if (state.idea) renderIdeaMeta(state.idea);
+        }
+        if (state.view === "execution") title.textContent = t("执行稿", "Action plan");
+      }
+      window.addEventListener("console-phone-language", applyLanguage);
+      applyLanguage();
+    }
     const initialConnection = options.getConnectionStatus?.(); if (initialConnection) setConnectionStatus(initialConnection.text, initialConnection.connected);
     function openSidebar() {
       closeInputPanels();
@@ -175,17 +223,17 @@
     function leaveSidebar() { closeSidebar(false); capturePointEditor(); if (state.view === "detail" && state.editorDirty) persistEditor(); if (state.view === "execution" && state.idea && executionText.value !== (state.idea.executionDraft || "")) persistExecution(); }
     function renderSidebarIdeas() {
       sidebarIdeaButtons = []; sidebarIdeaList.replaceChildren();
-      if (!loadedIdeaList) { sidebarIdeasNote.textContent = "先打开想法列表，就能在这里找到已读取的想法。"; return; }
-      const scope = loadedIdeaList, projectName = scope.project === "unclassified" ? "未归类" : scope.project ? state.projects.find(item => item.id === scope.project)?.name || "所选项目" : "全部项目";
-      sidebarIdeasNote.textContent = [scope.archived ? "归档想法" : "未归档想法", projectName, scope.search ? `搜索「${scope.search.slice(0, 60)}」` : "", state.ideas.length > 6 ? "前 6 条" : ""].filter(Boolean).join(" · ");
+      if (!loadedIdeaList) { sidebarIdeasNote.textContent = t("先打开想法列表，就能在这里找到已读取的想法。", "Open Plan to see your ideas here."); return; }
+      const scope = loadedIdeaList, projectName = scope.project === "unclassified" ? t("未归类", "Unassigned") : scope.project ? state.projects.find(item => item.id === scope.project)?.name || t("所选项目", "Selected project") : t("全部项目", "All projects");
+      sidebarIdeasNote.textContent = [scope.archived ? t("归档想法", "Archived ideas") : t("未归档想法", "Active ideas"), projectName, scope.search ? t(`搜索「${scope.search.slice(0, 60)}」`, `Search “${scope.search.slice(0, 60)}”`) : "", state.ideas.length > 6 ? t("前 6 条", "First 6") : ""].filter(Boolean).join(" · ");
       const seen = new Set();
       for (const idea of state.ideas.filter(item => { if (typeof item?.id !== "string" || !item.id || seen.has(item.id)) return false; seen.add(item.id); return true; }).slice(0, 6)) {
         const item = button("", () => { leaveSidebar(); void openSidebarIdea(idea.id); }, "dialogue-sidebar-idea"), draft = state.editDrafts[idea.id], point = state.pointDrafts[idea.id];
-        item.append(make("strong", idea.title || "未命名想法"), make("span", [state.projects.find(project => project.id === idea.projectId)?.name || "未归类", when(idea.updatedAt) || "保存日期未记录", idea.archived ? "已归档" : ""].filter(Boolean).join(" · ")));
-        if (draft?.dirty || draft?.executionDirty || point?.ideaId === idea.id) item.append(make("span", state.storageFailed ? "编辑草稿尚未保存" : "本机编辑草稿"));
+        item.append(make("strong", idea.title || t("未命名想法", "Untitled idea")), make("span", [state.projects.find(project => project.id === idea.projectId)?.name || t("未归类", "Unassigned"), when(idea.updatedAt) || t("保存日期未记录", "Unknown date"), idea.archived ? t("已归档", "Archived") : ""].filter(Boolean).join(" · ")));
+        if (draft?.dirty || draft?.executionDirty || point?.ideaId === idea.id) item.append(make("span", state.storageFailed ? t("编辑草稿尚未保存", "Unsaved changes") : t("本机编辑草稿", "Local draft")));
         item.disabled = state.busy; item.setAttribute("aria-current", state.view === "chat" ? state.session?.ideaId === idea.id ? "page" : "false" : state.idea?.id === idea.id && ["detail", "execution"].includes(state.view) ? "page" : "false"); sidebarIdeaButtons.push(item); sidebarIdeaList.append(item);
       }
-      if (!sidebarIdeaButtons.length) sidebarIdeasNote.textContent += " · 当前筛选下没有想法";
+      if (!sidebarIdeaButtons.length) sidebarIdeasNote.textContent += t(" · 当前筛选下没有想法", " · No matching ideas");
     }
     async function openSidebarIdea(id) {
       if (state.busy) return;
@@ -244,6 +292,25 @@
       tools.hidden = !open;
       plus.setAttribute("aria-expanded", String(open));
     }
+    let speechMessage = "";
+    function renderSpeechLabels() {
+      const cancel = t("取消听写", "Cancel dictation");
+      mic.setAttribute("aria-label", speech ? cancel : t("语音听写", "Dictate"));
+      cancelSpeech.textContent = speech ? "×" : speechMessage ? t("关闭提示", "Dismiss") : cancel;
+      cancelSpeech.setAttribute("aria-label", speech ? cancel : cancelSpeech.textContent);
+      const hints = {
+        "请使用手机键盘上的麦克风听写，文字可编辑。": "Use your keyboard microphone to dictate. You can edit the text.",
+        "听写结果过长，请分段输入。": "Please dictate a shorter passage.",
+        "转写超时，请重试。": "Transcription timed out. Please try again.",
+        "听写已中断。": "Dictation was interrupted.",
+        "听写暂不可用，请使用手机键盘听写。": "Dictation is unavailable. Try your keyboard microphone.",
+        "没有听清，请重试。": "I didn’t catch that. Please try again.",
+        "浏览器无法启动听写，请使用手机键盘听写。": "Your browser couldn’t start dictation. Try your keyboard microphone."
+      };
+      speechNote.textContent = speech ? speech.finishing ? t("转写中…", "Transcribing…") : t("正在听写…", "Listening…")
+        : speechMessage ? t(speechMessage, hints[speechMessage] || speechMessage)
+        : speechPanel.hidden ? "" : t("选择语言开始听写。浏览器可能将语音交给识别服务。说完默认填入草稿。", "Choose a language. Your browser may send audio to a speech service. The text goes into your draft.");
+    }
     function endSpeech(message = "") {
       const previous = speech;
       speech = null;
@@ -252,12 +319,10 @@
       speechPanel.dataset.recording = "false";
       composeActions.hidden = false;
       mic.setAttribute("aria-pressed", "false");
-      mic.setAttribute("aria-label", "语音听写");
       speechPanel.hidden = !message;
-      speechNote.textContent = message;
+      speechMessage = message;
       speakZh.hidden = speakEn.hidden = Boolean(message);
-      cancelSpeech.textContent = message ? "关闭提示" : "取消听写";
-      cancelSpeech.setAttribute("aria-label", cancelSpeech.textContent);
+      renderSpeechLabels();
       if (previous) updateControls();
     }
     function toggleDictation() {
@@ -271,14 +336,14 @@
       }
       endSpeech();
       speechPanel.hidden = false;
-      speechNote.textContent = "选择语言开始听写。浏览器可能将语音交给识别服务。说完默认填入草稿。";
+      renderSpeechLabels();
     }
     function finishSpeech(submit) {
       if (!speech || speech.finishing || (submit && speechSend.disabled)) return;
       speech.finishing = true;
       speech.submit = submit;
       speechSend.disabled = speechStop.disabled = true;
-      speechNote.textContent = "转写中…";
+      renderSpeechLabels();
       speech.timer = window.setTimeout(() => endSpeech("转写超时，请重试。"), 15000);
       try { speech.stop(); } catch { endSpeech("听写已中断。"); }
     }
@@ -307,20 +372,22 @@
         listener.onerror = () => { if (speech === listener) endSpeech("听写暂不可用，请使用手机键盘听写。"); };
         listener.onend = () => { if (speech === listener) endSpeech("没有听清，请重试。"); };
         speakZh.hidden = speakEn.hidden = true;
-        speechNote.textContent = "正在听写…";
+        renderSpeechLabels();
         speechPanel.dataset.recording = "true";
         composeActions.hidden = true;
         speechStop.hidden = speechStop.disabled = speechSend.disabled = false;
         speechSend.hidden = offline;
-        cancelSpeech.textContent = "×";
-        cancelSpeech.setAttribute("aria-label", "取消听写");
-        mic.setAttribute("aria-pressed", "true"); mic.setAttribute("aria-label", "取消听写");
+        mic.setAttribute("aria-pressed", "true");
         updateControls();
         listener.start();
       } catch { endSpeech("浏览器无法启动听写，请使用手机键盘听写。"); }
     }
     function draftKey() { return state.session?.id || (state.pending?.action === "mobile/dialogue/clear" ? state.pending.payload?.sessionId : "") || "unopened"; }
     function renderDraftStatus() {
+      if (offline && document.documentElement?.lang === "en") {
+        draftStatus.textContent = state.storageFailed ? "Draft not saved on this phone" : state.session || state.dirty ? "Draft saved on this phone" : "Saves stay on this phone";
+        return;
+      }
       draftStatus.textContent = state.storageFailed ? !offline && state.session && !state.dirty ? "草稿已同步电脑；本机保存失败" : "草稿尚未保存在此手机" : offline ? state.session || state.dirty ? "草稿已保存在此手机" : "只保存留在此手机" : state.dirty ? "草稿已保存在此手机" : state.session ? "草稿已同步电脑" : "";
     }
     function saveLocalDraft(userEdited = false) {
@@ -400,7 +467,7 @@
     }
     function subscriptionCatalogMessage() {
       const catalog = state.subscriptionStatus;
-      if (offline) return "请先连接电脑，原文字、选图与档位保留。";
+      if (offline) return t("请先连接电脑，原文字、选图与档位保留。", "Connect your computer first. Your text, images and response level are saved.");
       if (state.subscriptionReading) return "正在读取电脑保存的模型状态，请稍候；不会发送消息。";
       if (!catalog) return "模型状态尚未读取，请查看模型状态；原草稿保留。";
       if (catalog.status === "catalog_loading") return "电脑正在恢复模型目录，完成后请查看模型状态；不会自动发送。";
@@ -426,16 +493,16 @@
       chatTransport.value = state.chatTransport; tier.hidden = false; modelRow.hidden = !selected || guideSelected;
       chatTransport.hidden = checkConnection.hidden = connectionNote.hidden = guideSelected;
       modelSettings.hidden = guideSelected || !modelSettingsOpen; tierSummary.hidden = guideSelected;
-      tierSummary.textContent = tiers.find(item => item.id === state.tier).label; tierSummary.setAttribute("aria-expanded", String(!modelSettings.hidden));
-      tierSummary.setAttribute("aria-label", `回答档位 ${tierSummary.textContent}，打开模型与档位设置`);
+      tierSummary.textContent = t(tiers.find(item => item.id === state.tier).label, { fast: "Fast", high: "High", pro: "Pro" }[state.tier]); tierSummary.setAttribute("aria-expanded", String(!modelSettings.hidden));
+      tierSummary.setAttribute("aria-label", t(`回答档位 ${tierSummary.textContent}，打开模型与档位设置`, `Response level ${tierSummary.textContent}. Open settings`));
       chatTab.setAttribute("aria-pressed", String(!guideSelected)); guideTab.setAttribute("aria-pressed", String(guideSelected));
       replyTabs.hidden = state.view !== "chat";
-      send.textContent = guideSelected ? state.pending?.action === "mobile/dialogue/guide-send" ? "核对原请求" : "发给 Codex Guide" : "发送 ↑";
-      send.setAttribute("aria-label", guideSelected ? send.textContent : "发送");
+      send.textContent = guideSelected ? state.pending?.action === "mobile/dialogue/guide-send" ? t("核对原请求", "Check request") : t("发给 Codex Guide", "Send to Guide") : t("发送 ↑", "Send ↑");
+      send.setAttribute("aria-label", guideSelected ? send.textContent : t("发送", "Send"));
       send.dataset.guide = String(guideSelected);
       autosize(composerInput);
       subscriptionModel.replaceChildren();
-      const empty = make("option", state.subscriptionReading ? "正在读取模型状态…" : catalog?.connected ? "请选择实际模型" : catalog?.status === "catalog_required" ? "模型目录尚未准备好" : "模型暂不可选，请查看下方状态"); empty.value = ""; subscriptionModel.append(empty);
+      const empty = make("option", state.subscriptionReading ? "正在读取模型状态…" : catalog?.connected ? "请选择实际模型" : catalog?.status === "catalog_required" ? "模型目录尚未准备好" : t("模型暂不可选，请查看下方状态", "Model unavailable. See the status below.")); empty.value = ""; subscriptionModel.append(empty);
       const valid = state.subscription && catalog?.connected && state.subscription.connectionId === catalog.connectionId && state.subscription.catalogRevision === catalog.catalogRevision && catalog.models.some(item => item.slug === state.subscription.modelSlug);
       if (state.subscription && !valid) { const previous = make("option", `${state.subscription.modelSlug}（旧选择，请重新选择）`); previous.value = `stale:${state.subscription.modelSlug}`; previous.disabled = true; subscriptionModel.append(previous); }
       for (const model of catalog?.models || []) { const choice = make("option", `${model.displayName} · ${model.slug}`); choice.value = model.slug; subscriptionModel.append(choice); }
@@ -443,7 +510,7 @@
       modelFeedback.textContent = !catalog?.connected || state.subscriptionReading ? subscriptionCatalogMessage() : subscriptionProfileIssue() || "当前选择已保存，点发送才会提交本轮消息。";
       modelFeedback.dataset.error = String(Boolean(!state.subscriptionReading && (catalog && !catalog.connected || state.subscription && !valid)));
       modelCheck.hidden = Boolean(catalog?.connected && valid && !state.subscriptionReading); modelCheck.disabled = state.busy || state.subscriptionReading;
-      connectionNote.textContent = offline ? "连接电脑后才能使用订阅。" : state.subscriptionReading ? "正在读取电脑保存的连接状态；不会发送消息。" : catalog?.connected ? `${subscriptionProfileIssue() || "模型与档位请求已选择，实际以本轮完成回执为准。"} 发送使用账户共享额度；费用和 credits 由官方设置控制。` : catalog?.error || "请先在电脑 Console 连接 ChatGPT 订阅；手机不保存连接凭据。";
+      connectionNote.textContent = offline ? t("连接电脑后才能使用订阅。", "Connect your computer to use your subscription.") : state.subscriptionReading ? "正在读取电脑保存的连接状态；不会发送消息。" : catalog?.connected ? `${subscriptionProfileIssue() || "模型与档位请求已选择，实际以本轮完成回执为准。"} 发送使用账户共享额度；费用和 credits 由官方设置控制。` : catalog?.error || "请先在电脑 Console 连接 ChatGPT 订阅；手机不保存连接凭据。";
       checkConnection.disabled = state.busy || state.subscriptionReading;
     }
     async function readSubscriptionStatus(visible = false) {
@@ -555,6 +622,13 @@
     }
     function renderCapability() {
       renderSubscription();
+      if (offline && document.documentElement?.lang === "en") {
+        const guide = state.replyTarget === "codex_guide";
+        capabilityStatus.textContent = guide ? "Connect to send to Guide" : "Computer offline";
+        menuMeta.textContent = `Your draft stays on this phone. Connect your computer to send it to ${guide ? "Codex Guide" : "ChatGPT"}.`;
+        capabilityStatus.title = menuMeta.textContent;
+        return;
+      }
       if (state.replyTarget === "codex_guide") {
         capabilityStatus.textContent = offline ? "连接电脑后可发给 Codex Guide" : state.guide?.available ? "目标：电脑上的 Codex Guide" : "Codex Guide 暂未就绪，原草稿保留";
         capabilityStatus.title = "只在明确发送后交给 Codex Guide；保存与切换标签不会发送，也不会启动工作区修改。";
@@ -579,7 +653,11 @@
       const ideaId = state.session?.ideaId; if (!ideaId) return chatTitle;
       const source = state.detail?.record?.id === state.session.recordId && state.detail?.sourceTask;
       if (source?.ideaId === ideaId && typeof source.title === "string" && source.title) return source.title;
-      return state.idea?.id === ideaId && typeof state.idea.title === "string" && state.idea.title ? state.idea.title : "想法讨论";
+      return state.idea?.id === ideaId && typeof state.idea.title === "string" && state.idea.title ? state.idea.title : t("想法讨论", "Idea discussion");
+    }
+    function renderContext() {
+      context.hidden = !state.session?.ideaId;
+      contextText.textContent = state.session?.ideaId ? t(`围绕「${currentDiscussionTitle()}」继续聊`, `Discuss “${currentDiscussionTitle()}”`) : "";
     }
     function guideSourceFor(message) {
       const source = message?.guideSource;
@@ -693,7 +771,7 @@
         pendingText.textContent = `这轮未完成：${reason}\n原消息与当前草稿保留，未自动重发。`;
         if (acceptedSendNotices.includes(notice.textContent)) say();
       }
-      context.hidden = !state.session?.ideaId; contextText.textContent = state.session?.ideaId ? `围绕「${currentDiscussionTitle()}」继续聊` : "";
+      renderContext();
       welcome.hidden = Boolean(values.length || state.session?.ideaId); messages.hidden = !values.length;
       if (fresh && state.view === "chat") {
         if (atBottom && !sidebar.open) {
@@ -715,7 +793,7 @@
       modelSettingsOpen = false;
       replyTabs.hidden = state.view !== "chat";
       root.dataset.view = state.view; back.hidden = state.view === "chat" || offline && state.view === "ideas"; clearMenuAction.hidden = state.view !== "chat";
-      title.textContent = ({ chat: chatTitle, ideas: state.archived ? "Plan · 归档" : "Plan", detail: state.idea?.title || "想法", execution: "执行稿" })[state.view];
+      title.textContent = ({ chat: chatTitle, ideas: state.archived ? t("Plan · 归档", "Plan · Archive") : "Plan", detail: state.idea?.title || t("想法", "Idea"), execution: t("执行稿", "Action plan") })[state.view];
       listView.hidden = state.view !== "ideas"; detailView.hidden = state.view !== "detail"; executionView.hidden = state.view !== "execution"; composer.hidden = state.view !== "chat";
       for (const node of [context, welcome, messages, pending, guidePending]) if (state.view !== "chat") node.hidden = true;
       if (state.view === "chat") renderConversation(); newResult.hidden = state.view !== "chat" || !state.newResults; renderEditReviews(); updateControls(); syncResultStream(); options.onViewChange?.(state.view);
@@ -990,7 +1068,7 @@
       if (state.replyTarget === "codex_guide") { await sendGuideMessage(); return; }
       if (state.pending?.action === "mobile/dialogue/guide-send") { say("先核对原 Codex Guide 请求；它不会改发给 Chat。", true); return; }
       if (state.busy || state.composing || !composerInput.value.trim() && !currentFiles().length && !(state.session?.draft?.attachmentIds || []).length) return;
-      if (offline) { if (!saveLocalDraft()) return; say("草稿留在此手机，打开电脑上的 ChatGPT 后再发送。"); options.onConnect?.("api"); return; }
+      if (offline) { if (!saveLocalDraft()) return; say(t("草稿留在此手机，打开电脑上的 ChatGPT 后再发送。", "Draft saved on this phone. Open ChatGPT on your computer to send it.")); options.onConnect?.("api"); return; }
       if (state.chatTransport === "chatgpt_subscription" && !subscriptionReady()) { say(subscriptionProfileIssue() || "请先核对订阅连接与当前请求；原文字和图片保留。", true); return; }
       const intent = composeIntent(), text = intent.text; state.busy = true; updateControls(); say("");
       try { if (draftSync) await draftSync; requireGeneration(generation); await ensureSession(); requireGeneration(generation); const uploadedIds = !state.pending ? await uploadFiles(intent) : []; requireGeneration(generation); const payload = durablePayload("mobile/dialogue/send", submission(intent, uploadedIds), ["sessionId", "text", "attachmentIds", "requestedProfile", "chatTransport", "subscription"]);
@@ -1007,7 +1085,7 @@
       if (state.pending?.action === "mobile/dialogue/guide-send") { await recoverGuideReceipt(); await refresh(); return; }
       if (state.pending) { say("上一项请求还需要核对，原目标与内容保留；未交给 Codex Guide。", true); return; }
       if (!composerInput.value.trim() && !currentFiles().length && !(state.session?.draft?.attachmentIds || []).length) return;
-      if (offline) { if (!saveLocalDraft()) return; say("这段 Codex Guide 草稿留在此手机；连接电脑后再明确发送。"); options.onConnect?.(); return; }
+      if (offline) { if (!saveLocalDraft()) return; say(t("这段 Codex Guide 草稿留在此手机；连接电脑后再明确发送。", "Draft saved on this phone. Connect your computer to send it to Codex Guide.")); options.onConnect?.(); return; }
       if (!state.guide?.available) { say("Codex Guide 暂未就绪，原文字与选图保留。", true); return; }
       const intent = composeIntent(); state.busy = true; updateControls(); say("");
       try {
@@ -1026,7 +1104,7 @@
       if (state.busy || state.composing || !composerInput.value.trim() && !currentFiles().length && !(state.session?.draft?.attachmentIds || []).length) return;
       const intent = composeIntent(), text = intent.text; state.busy = true; updateControls();
       try { if (draftSync) await draftSync; requireGeneration(generation); await ensureSession(); requireGeneration(generation); const uploadedIds = !state.pending ? await uploadFiles(intent) : []; requireGeneration(generation); const payload = durablePayload("mobile/dialogue/save", submission(intent, uploadedIds), ["sessionId", "text", "requestedProfile"]), data = await call("mobile/dialogue/save", payload); state.pending = null; applyDialogue(data, payload.sessionId);
-        if (composerInput.value === text) { composerInput.value = ""; state.drafts[payload.sessionId] = { text: "", tier: state.tier, unsynced: false }; state.dirty = false; autosize(composerInput); } persist(); say(offline ? "想法已保存在此手机。" : "想法已保存到电脑，随时可以接着聊。"); if (data.idea) state.idea = data.idea;
+        if (composerInput.value === text) { composerInput.value = ""; state.drafts[payload.sessionId] = { text: "", tier: state.tier, unsynced: false }; state.dirty = false; autosize(composerInput); } persist(); say(offline ? t("想法已保存在此手机。", "Idea saved on this phone.") : "想法已保存到电脑，随时可以接着聊。"); if (data.idea) state.idea = data.idea;
       } catch (error) { if (generation === state.generation && writeRejected(error)) { state.pending = null; persist(); } fail(error); } finally { if (generation === state.generation) { state.busy = false; updateControls(); } }
     }
     function matchingClearReceipt(data) {
@@ -1079,10 +1157,10 @@
       catch (error) { if (state.active && generation === state.generation) fail(error); }
     }
     function renderIdeas() {
-      project.replaceChildren(); for (const item of [{ id: "", name: "全部项目" }, { id: "unclassified", name: "未归类" }, ...state.projects]) { const option = make("option", item.name || item.label || item.id); option.value = item.id; project.append(option); } project.value = state.project;
-      ideaList.replaceChildren(); archiveToggle.textContent = state.archived ? "返回未归档" : "查看归档"; if (state.view === "ideas") title.textContent = state.archived ? "Plan · 归档" : "Plan";
-      if (!state.ideas.length) ideaList.append(make("p", state.search ? "没有找到这条想法，试试别的词。" : state.archived ? "还没有归档的想法。" : "值得留下的念头，点「只保存」就会出现在这里。", "dialogue-empty"));
-      for (const idea of state.ideas) { const row = button("", () => void openIdea(idea.id), "dialogue-idea-row"), meta = make("div", "", "dialogue-idea-meta"); row.append(make("h3", idea.title || "未命名想法"), make("p", String(idea.body || "").slice(0, 220), "dialogue-idea-preview")); meta.append(make("span", state.projects.find(item => item.id === idea.projectId)?.name || "未归类"), make("span", when(idea.updatedAt))); if (idea.archived) meta.append(make("span", "已归档", "dialogue-archive-label")); row.append(meta); ideaList.append(row); }
+      project.replaceChildren(); for (const item of [{ id: "", name: t("全部项目", "All projects") }, { id: "unclassified", name: t("未归类", "Unassigned") }, ...state.projects]) { const option = make("option", item.name || item.label || item.id); option.value = item.id; project.append(option); } project.value = state.project;
+      ideaList.replaceChildren(); archiveToggle.textContent = state.archived ? t("返回未归档", "Show active ideas") : t("查看归档", "View archive"); if (state.view === "ideas") title.textContent = state.archived ? t("Plan · 归档", "Plan · Archive") : "Plan";
+      if (!state.ideas.length) ideaList.append(make("p", state.search ? t("没有找到这条想法，试试别的词。", "No matches. Try another keyword.") : state.archived ? t("还没有归档的想法。", "No archived ideas yet.") : t("值得留下的念头，点「只保存」就会出现在这里。", "Tap “Save only” to keep an idea here."), "dialogue-empty"));
+      for (const idea of state.ideas) { const row = button("", () => void openIdea(idea.id), "dialogue-idea-row"), meta = make("div", "", "dialogue-idea-meta"); row.append(make("h3", idea.title || t("未命名想法", "Untitled idea")), make("p", String(idea.body || "").slice(0, 220), "dialogue-idea-preview")); meta.append(make("span", state.projects.find(item => item.id === idea.projectId)?.name || t("未归类", "Unassigned")), make("span", when(idea.updatedAt))); if (idea.archived) meta.append(make("span", t("已归档", "Archived"), "dialogue-archive-label")); row.append(meta); ideaList.append(row); }
       renderSidebarIdeas();
     }
     async function openIdea(id, refreshing = false, origin = null) {
@@ -1101,14 +1179,17 @@
       }
       catch (error) { if (state.active && generation === state.generation && sequence === ideaSequence && ["detail", "execution"].includes(state.view)) fail(error); }
     }
+    function renderIdeaMeta(idea) {
+      detailMeta.textContent = `${when(idea.updatedAt)} · ${state.projects.find(item => item.id === idea.projectId)?.name || t("未归类", "Unassigned")}${idea.archived ? t(" · 已归档", " · Archived") : ""}`; archiveIdea.textContent = idea.archived ? t("取消归档", "Unarchive") : t("归档想法", "Archive idea");
+    }
     function renderIdea() {
-      if (state.view === "detail") title.textContent = state.idea?.title || "想法";
+      if (state.view === "detail") title.textContent = state.idea?.title || t("想法", "Idea");
       const idea = state.idea;
       if (!idea) { ideaTitle.value = ideaBody.value = executionText.value = detailMeta.textContent = ""; pointsList.replaceChildren(); points.hidden = true; detailAttachments.replaceChildren(); renderEditReviews(); updateControls(); return; }
-      capturePointEditor(); pointEditor = null; detailMeta.textContent = `${when(idea.updatedAt)} · ${state.projects.find(item => item.id === idea.projectId)?.name || "未归类"}${idea.archived ? " · 已归档" : ""}`; archiveIdea.textContent = idea.archived ? "取消归档" : "归档想法"; autosize(ideaBody, 12000); pointsList.replaceChildren();
+      capturePointEditor(); pointEditor = null; renderIdeaMeta(idea); autosize(ideaBody, 12000); pointsList.replaceChildren();
       if (packUrl && (packIdeaId !== idea.id || packRevision !== idea.revision)) clearPack();
       const keyPoints = Array.isArray(idea.keyPoints) ? idea.keyPoints : [], draft = state.pointDrafts[idea.id]; points.hidden = !keyPoints.length && !draft;
-      for (const point of keyPoints) { const row = make("div", "", "dialogue-point"), actions = make("div", "", "dialogue-point-actions"), pointText = make("p", point.text || ""); actions.append(make("span", point.kind === "decision" ? "你确认的决定" : "待确认的建议"), button(point.kind === "decision" ? "改为建议" : "确认为决定", () => void changePointKind(idea.id, point.id, point.kind === "decision" ? "suggestion" : "decision")), button("编辑", () => editPoint(idea.id, point, row)), button("删除", () => void updateIdea({ keyPoints: keyPoints.filter(item => item.id !== point.id).map(pointInput) }, idea.id))); row.append(pointText, actions); pointsList.append(row); if (draft?.pointId === point.id) renderPointDraft(row, draft); }
+      for (const point of keyPoints) { const row = make("div", "", "dialogue-point"), actions = make("div", "", "dialogue-point-actions"), pointText = make("p", point.text || ""); actions.append(make("span", point.kind === "decision" ? t("你确认的决定", "Decision") : t("待确认的建议", "Suggestion")), button(point.kind === "decision" ? t("改为建议", "Make suggestion") : t("确认为决定", "Confirm decision"), () => void changePointKind(idea.id, point.id, point.kind === "decision" ? "suggestion" : "decision")), button(t("编辑", "Edit"), () => editPoint(idea.id, point, row)), button(t("删除", "Delete"), () => void updateIdea({ keyPoints: keyPoints.filter(item => item.id !== point.id).map(pointInput) }, idea.id))); row.append(pointText, actions); pointsList.append(row); if (draft?.pointId === point.id) renderPointDraft(row, draft); }
       if (draft && !keyPoints.some(point => point.id === draft.pointId)) { const row = make("div", "", "dialogue-point"); pointsList.append(row); renderPointDraft(row, draft); }
       detailAttachments.replaceChildren(); for (const attachment of state.ideaDetail?.attachments || []) { const source = attachment.url || attachment.href; if (!source || !/^image\//.test(attachment.mimeType || attachment.mime || "")) continue; try { const url = new URL(source, window.location.href); if (url.origin !== location.origin) continue; const image = make("img"); image.src = url.href; image.alt = attachment.name || "想法图片"; detailAttachments.append(image); } catch { /* An invalid attachment address is not rendered. */ } } renderEditReviews(); updateControls();
     }
@@ -1420,6 +1501,7 @@
     window.addEventListener("online", () => { if (state.active) void refresh(); });
     window.addEventListener("codex:dialogue-result", event => { if (state.active && event.detail?.clientId === state.clientId && event.detail?.sessionId === state.session?.id && event.detail?.recordId === state.session?.recordId) void refresh(); });
     persist(); restoreDraft(); renderCapability(); renderView();
+    if (offline) setupPhoneLanguage();
     fileReading = blobs.get(filesKey).then(value => { if (value?.files) { files = value.files; fileOwner = value.fileOwner || null; uploadRequest = value.uploadRequest || null; renderFiles(); } }).catch(() => { /* No claim of file recovery is made without a readable store. */ }).finally(() => { fileReading = null; });
     return { setConnectionStatus, focusComposer, setActive(value) { const changed = state.active !== Boolean(value); state.active = Boolean(value); if (state.active && changed) { root.hidden = false; void refresh(); } else if (!state.active) { closeInputPanels(); closeSidebar(false); closeResultStream(); capturePointEditor(); saveLocalDraft(); more.open = false; modelSettingsOpen = false; renderSubscription(); } }, refresh, getWorkSource, getWorkScope, hasDraft() { return state.busy || fileReading || fileWriting || fileError || currentFiles().length > 0 || state.dirty && Boolean(composerInput.value.trim()) || state.editorDirty || Object.values(state.editDrafts).some(draft => draft?.dirty || draft?.executionDirty) || Object.keys(state.pointDrafts).length > 0 || state.manageDirty || Boolean(state.pending); }, canReload() { return !speech && !state.busy && !state.manageDirty && !draftSync && !fileReading && !fileWriting && !fileError && !state.storageFailed && !state.composing && !pointEditor?.composing && !editComposing.body && !editComposing.execution; }, async prepareReload() { if (speech) return false; capturePointEditor(); saveLocalDraft(); if (state.editorDirty) persistEditor(); if (state.view === "execution" && state.idea && executionText.value !== (state.idea.executionDraft || "")) persistExecution(); return !state.storageFailed && !state.busy && !state.manageDirty && !draftSync && !fileReading && !fileWriting && !fileError && !state.composing && !pointEditor?.composing && !editComposing.body && !editComposing.execution; }, clear() { closeInputPanels(); saveLocalDraft(); closeSidebar(false); closeResultStream(); resultKey = resultCursor = ""; resultPending = null; capturePointEditor(); pointEditor = null; state.generation += 1; state.busy = state.reading = state.composing = state.subscriptionReading = false; receiptReading = resultDraining = resultTransition = resultStopped = false; resultReconnectAttempts = 0; absentReceiptOperation = null; draftSync = null; editComposing.body = editComposing.execution = false; window.clearTimeout(draftTimer); controllers.forEach(item => item.abort()); controllers.clear(); state.active = false; state.session = state.detail = state.guide = state.idea = state.ideaDetail = state.management = null; queuedReplyTarget = null; modelSettingsOpen = false; state.manageDirty = false; managementSequence++; managementView.hidden = true; state.ideas = []; loadedIdeaList = detailReturn = null; renderSidebarIdeas(); state.messageIds.clear(); messages.replaceChildren(); ideaList.replaceChildren(); detailAttachments.replaceChildren(); root.hidden = true; }, openIdea, showIdeas, showCurrentDiscussion };
   }

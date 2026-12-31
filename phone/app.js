@@ -8,6 +8,7 @@
   const IMAGE_MIME_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 
   const el = id => document.getElementById(id);
+  const ui = (zh, en) => document.documentElement?.lang === "en" ? en : zh;
   const state = { ready: true, generation: 0, busy: false, tab: "work", inbox: "inbox", dashboard: null, reader: null, readerSequence: 0, mutationBusy: false, font: 18, headings: new Map(), library: null, catalog: [], saved: new Set(), pendingImport: null, registration: null, applyingUpdate: false, downloadController: null, music: { tracks: [], selected: null, loaded: false, loading: false, sequence: 0, playSequence: 0, lyricsSequence: 0, tier: "", visible: 60, repeat: "all", lyrics: [], synced: false, activeLine: -1 } };
   const MUSIC_TIERS = [{ value: "first", number: "1", suffix: "st" }, { value: "second", number: "2", suffix: "nd" }, { value: "third", number: "3", suffix: "rd" }];
   const taskSync = { generation: 0, controller: null, timer: null, config: null, busy: false, connected: false };
@@ -186,10 +187,12 @@
   }
   async function openComputerWork(view = "api") {
     if (rememberedTransferAddress) { await openTransferConnection(true, view); return; }
+    if (state.tab === "more" && !history.state?.phoneTransfer) history.pushState({phoneTransfer:true}, "");
     selectTab("transfer");
     transferDestination = view;
+    el("transferBack").hidden = !["articles", "documents", "review"].includes(view);
     el("transferOpen").textContent = connectionLabel(view);
-    notice("transferNotice", "配对后" + connectionLabel(view));
+    notice("transferNotice", ui("配对后" + connectionLabel(view), "Pair to " + connectionLabel(view).replace(/^Open /, "open ")));
   }
   function mutateLibrary(change) {
     const pending = libraryMutationQueue.then(async () => { if (!state.library) throw new Error("请先导入资料。"); const next = structuredClone(state.library); change(next); await PhoneStore.put("records", next); state.library = next; state.dashboard = next.dashboard; return next; });
@@ -221,7 +224,8 @@
   async function refreshDashboard() {
     const data = await api("dashboard"); state.dashboard = data; state.ready = true;
     el("appScreen").hidden = false; el("bottomNav").hidden = false;
-    el("connectionLabel").textContent = navigator.serviceWorker?.controller ? "本机离线" : "离线准备中"; el("connectionLabel").dataset.connected = "true";
+    el("connectionLabel").textContent = navigator.serviceWorker?.controller ? ui("可离线使用", "Offline ready") : ui("手机版", "Mobile");
+    el("connectionLabel").dataset.connected = "true";
     el("updatedLabel").textContent = `本版 v${VERSION}`;
     renderPlan(data.plan); renderDevice(data.device); renderDocuments(); selectTab(state.tab); notice("appNotice");
   }
@@ -238,7 +242,8 @@
     if (value !== "transfer") transferScanner?.stop();
     if (value === "transfer" && state.tab !== "transfer") {
       transferDestination = "transfer";
-      el("transferOpen").textContent = "用地址打开互传";
+      el("transferBack").hidden = true;
+      el("transferOpen").textContent = ui("用地址打开互传", "Open transfer by address");
       notice("transferNotice");
     }
     const changed = state.tab !== value;
@@ -377,18 +382,26 @@
     });
     libraryMutationQueue = pending.catch(() => {}); return pending;
   }
-  function syncAddress(value) {
-    let url; try { url = new URL(String(value).trim()); } catch { throw new Error("请输入电脑显示的完整手机地址。"); }
-    const parts = url.hostname.split(".").map(Number), privateAddress = parts.length === 4 && parts.every(part => Number.isInteger(part) && part >= 0 && part <= 255) && (parts[0] === 10 || parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31 || parts[0] === 192 && parts[1] === 168);
-    if (url.protocol !== "http:" || !privateAddress || url.username || url.password || url.search || url.hash || !["/", "/mobile.html"].includes(url.pathname)) throw new Error("请使用电脑显示的同 Wi-Fi 手机地址，不要使用公网、localhost 或其他网页地址。");
-    return url.origin;
-  }
-  function parseTransferAddress(value, allowPairing = false) {
+  function computerAddress(value, sync = false) {
     let url; try { url = new URL(String(value).trim()); } catch { throw new Error("请输入电脑显示的完整手机地址。"); }
     const parts = url.hostname.split(".").map(Number);
     const privateAddress = parts.length === 4 && parts.every(part => Number.isInteger(part) && part >= 0 && part <= 255) && (parts[0] === 10 || parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31 || parts[0] === 192 && parts[1] === 168);
-    const consoleName = /^codex-[a-z0-9]{8,64}\.local$/.test(url.hostname);
-    const validQuery = !url.search || url.search === "?tab=transfer";
+    // Preserve the chosen origin, including its scheme. Old PCs may still use HTTP.
+    const consoleName = url.protocol === "https:" ? /^codex-[a-f0-9]{12,32}\.local$/.test(url.hostname) :
+      !sync && /^codex-[a-z0-9]{8,64}\.local$/.test(url.hostname);
+    if (!["https:", "http:"].includes(url.protocol) || !(privateAddress || consoleName) ||
+        url.username || url.password || (url.search && url.search !== "?tab=transfer") ||
+        !["/", "/mobile.html"].includes(url.pathname)) throw new Error("请使用电脑 Console 的同 Wi-Fi 连接二维码或地址。");
+    return url;
+  }
+  function syncAddress(value) {
+    const url = computerAddress(value, true);
+    if (url.hash) throw new Error("请使用电脑显示的手机地址，不要附加配对信息。");
+    return url.origin;
+  }
+  function parseTransferAddress(value, allowPairing = false) {
+    const url = computerAddress(value);
+    if (url.hash && !allowPairing) throw new Error("请使用电脑显示的手机地址，不要附加配对信息。");
     let pairing = "";
     if (url.hash && allowPairing) {
       const params = new URLSearchParams(url.hash.slice(1)), entries = [...params];
@@ -396,7 +409,6 @@
       else if (entries.length === 1 && entries[0][0] === "pair" && /^\d{6}$/.test(entries[0][1])) pairing = `#pair=${entries[0][1]}`;
       else throw new Error("二维码连接信息无效，请扫描电脑 Console 显示的新二维码。");
     }
-    if (url.protocol !== "http:" || !(privateAddress || consoleName) || url.username || url.password || !validQuery || (url.hash && !allowPairing) || !["/", "/mobile.html"].includes(url.pathname)) throw new Error("请使用电脑 Console 的同 Wi-Fi 连接二维码或地址。");
     return { address: url.origin + "/?tab=transfer", pairing };
   }
   function transferAddress(value) { return parseTransferAddress(value).address; }
@@ -408,13 +420,17 @@
     return generation;
   }
   function connectionLabel(view) {
-    return ({ api: "打开 ChatGPT", plan: "打开 Plan" })[view] || "打开互传";
+    const name = { api: "ChatGPT", plan: "Plan", documents: ui("报告", "reports"),
+      articles: ui("大厅文章", "lobby articles"), review: ui("作品评审", "reviews") }[view] || ui("互传", "transfer");
+    return ui("打开" + (/^[A-Z]/.test(name) ? " " : ""), "Open ") + name;
   }
   function launchAddress(address, view) {
     const target = new URL(address);
     if (["api", "plan"].includes(view)) {
       target.searchParams.set("tab", "work");
       target.searchParams.set("workView", view);
+    } else if (["documents", "articles", "review"].includes(view)) {
+      target.searchParams.set("tab", view);
     }
     return target.href;
   }
@@ -429,8 +445,9 @@
   function renderTransferConnection(address) {
     rememberedTransferAddress = address; el("transferAddress").value = address;
     el("transferRemembered").hidden = !address; el("transferForget").hidden = !address;
-    el("transferComputerName").textContent = address ? `已保存电脑入口 · ${new URL(address).hostname}` : "";
-    el("transferScan").textContent = address ? "扫描新的电脑二维码" : "扫码连接电脑";
+    el("transferComputerName").textContent = address ?
+      new URL(address).hostname + (address.startsWith("https:") ? " · HTTPS" : " · HTTP 未加密，可重新扫码连接新版电脑") : "";
+    el("transferScan").textContent = address ? ui("扫描新的电脑二维码", "Scan a different PC") : ui("扫码连接电脑", "Scan to connect");
     el("transferScan").classList.toggle("primary", !address);
   }
   async function restoreTransferConnection() {
@@ -457,7 +474,7 @@
       transferScanner?.stop(); showTransferLaunch(target, generation, view);
       // Safari requires the user's synchronous gesture; noopener may return null even after opening.
       try { window.open(target, "_blank", "noopener,noreferrer"); } catch { /* The same explicit link remains available when a popup is blocked. */ }
-      notice("transferNotice", "已准备电脑页面；未打开时可点击页面中的打开链接。");
+      notice("transferNotice", ui("已准备电脑页面；未打开时可点击页面中的打开链接。", "If the page did not open, tap the link above."));
       await saveTransferConnection(address, generation);
     } catch (error) { failure(error, "transferNotice"); }
   }
@@ -467,7 +484,7 @@
     transferScanner?.stop();
     if (el("transferQrDialog").open) el("transferQrDialog").close();
     showTransferLaunch(launchAddress(parsed.address, transferDestination) + parsed.pairing, generation, transferDestination);
-    notice("transferNotice", "二维码已识别，点击打开链接进入电脑页面。");
+    notice("transferNotice", ui("二维码已识别，点击打开链接进入电脑页面。", "QR code recognized. Tap the link to open the PC page."));
     await saveTransferConnection(parsed.address, generation);
   }
   function scanTransferConnection() {
@@ -608,8 +625,8 @@
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" })), anchor = node("a"); anchor.href = url; anchor.download = `Codex-Console-手机资料-${new Date().toISOString().slice(0, 10)}.json`; document.body.append(anchor); anchor.click(); anchor.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 60000); notice("settingsNotice", "资料备份已准备，音频仍保留在手机和原文件中。");
   }
   async function updateStorageNotice() {
-    try { if (navigator.storage?.estimate) { const value = await navigator.storage.estimate(); el("storageNotice").textContent = `本机资料使用约 ${bytes(value.usage)}${value.quota ? `，可用配额约 ${bytes(Math.max(0, value.quota - value.usage))}` : ""}。`; } }
-    catch { el("storageNotice").textContent = "资料保存在这台手机，可随时导出备份。"; }
+    try { if (navigator.storage?.estimate) { const value = await navigator.storage.estimate(); el("storageNotice").textContent = ui(`本机资料使用约 ${bytes(value.usage)}${value.quota ? `，可用配额约 ${bytes(Math.max(0, value.quota - value.usage))}` : ""}。`, `${bytes(value.usage)} used on this phone`); } }
+    catch { el("storageNotice").textContent = ui("资料保存在这台手机，可随时导出备份。", "Data is stored on this phone. Export a backup at any time."); }
   }
   async function requestPersistence() { try { if (navigator.storage?.persist) await navigator.storage.persist(); } catch { /* Storage availability is checked on every write. */ } }
   function updateIsIdle() {
@@ -653,8 +670,8 @@
       const watch = () => prepareWaitingUpdate();
       watch(); state.registration.addEventListener("updatefound", () => state.registration.installing?.addEventListener("statechange", watch));
       await navigator.serviceWorker.ready; updateMusicControls();
-      el("connectionLabel").textContent = "本机离线";
-      if (!state.updatePending) notice("updateNotice", "离线程序已保存，联网打开时会自动检查更新。");
+      el("connectionLabel").textContent = ui("可离线使用", "Offline ready");
+      if (!state.updatePending) notice("updateNotice", ui("离线程序已保存，联网打开时会自动检查更新。", "Available offline. Updates are checked when you open the app online."));
       await checkUpdate({ automatic: true });
     } catch { notice("updateNotice", "离线程序尚未完整保存。首次使用请联网后重开一次。", true); }
   }
@@ -664,16 +681,16 @@
     state.lastUpdateCheck = Date.now();
     state.updatePromise = (async () => {
       el("checkUpdate").disabled = true;
-      if (!automatic) notice("updateNotice", "正在检查程序更新…");
+      if (!automatic) notice("updateNotice", ui("正在检查程序更新…", "Checking for updates…"));
       const controller = new AbortController(), timeout = window.setTimeout(() => controller.abort(), 8000);
       try {
         const response = await fetch("./version.json", { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error(); const data = await response.json();
         if (typeof data.version !== "string" || typeof data.buildId !== "string") throw new Error();
         await state.registration?.update();
-        if (!state.updatePending) notice("updateNotice", data.version === VERSION && data.buildId === BUILD ? `当前已是 v${VERSION}。` : `正在更新到 v${data.version}，资料和音乐保留。`);
+        if (!state.updatePending) notice("updateNotice", data.version === VERSION && data.buildId === BUILD ? ui(`当前已是 v${VERSION}。`, `Up to date · v${VERSION}`) : ui(`正在更新到 v${data.version}，资料和音乐保留。`, `Updating to v${data.version}. Saved items and music will be kept.`));
         prepareWaitingUpdate(); await maybeReloadUpdate();
-      } catch { notice("updateNotice", "当前无法检查更新；已保存的资料和音乐可以继续使用。"); }
+      } catch { notice("updateNotice", ui("当前无法检查更新；已保存的资料和音乐可以继续使用。", "Update unavailable. Saved items and music are still available.")); }
       finally { window.clearTimeout(timeout); el("checkUpdate").disabled = false; state.updatePromise = null; }
     })();
     return state.updatePromise;
@@ -763,7 +780,7 @@
     const item = MUSIC_TIERS.find(item => item.value === tier);
     container.replaceChildren();
     if (item) { container.textContent = item.number; container.append(node("sup", item.suffix)); }
-    else container.textContent = "全部";
+    else container.textContent = ui("全部", "All");
   }
   function renderMusicTierTabs() {
     for (const button of document.querySelectorAll("button[data-music-tier]")) {
@@ -778,10 +795,10 @@
       const row = node("div", "", "music-track-row"), button = node("button", "", "music-track"); button.type = "button"; button.setAttribute("aria-pressed", String(track.path === state.music.selected?.path));
       button.append(node("span", track.path === state.music.selected?.path ? "♫" : String(index + 1), "music-track-number")); const label = node("span", "", "music-track-label"); label.append(node("span", track.name, "music-track-name")); button.append(label); button.addEventListener("click", () => selectMusicTrack(track.path)); row.append(button); groupTracks.append(row);
     });
-    if (!tracks.length) container.append(node("p", state.music.loaded ? "这个分类还没有音乐。" : "正在读取手机曲库…", "empty-state"));
+    if (!tracks.length) container.append(node("p", state.music.loaded ? ui("这个分类还没有音乐。", "No tracks in this category.") : ui("正在读取手机曲库…", "Loading music…"), "empty-state"));
     el("musicMore").hidden = tracks.length <= state.music.visible;
     const pending = state.music.tracks.filter(track => track.source && !state.saved.has(track.path)), downloadable = state.music.tracks.filter(track => track.source), download = el("musicDownloadAll");
-    download.hidden = !pending.length && !state.downloadController; download.textContent = state.downloadController ? "正在下载…" : pending.length < downloadable.length ? "继续下载" : "全部下载"; download.disabled = Boolean(state.downloadController);
+    download.hidden = !pending.length && !state.downloadController; download.textContent = state.downloadController ? ui("正在下载…", "Downloading…") : pending.length < downloadable.length ? ui("继续下载", "Resume download") : ui("全部下载", "Download all"); download.disabled = Boolean(state.downloadController);
     el("musicDownloadActions").hidden = download.hidden && el("musicDownloadStop").hidden;
   }
   async function loadMusic(force = false) {
@@ -806,7 +823,7 @@
   function stopMusicPlayback() {
     state.music.playSequence += 1; state.music.selected = null;
     const audio = el("musicAudio"); audio.pause(); audio.removeAttribute("src"); audio.load(); clearMusicLyrics();
-    el("musicTrackTitle").textContent = "选择一首音乐";
+    el("musicTrackTitle").textContent = ui("选择一首音乐", "Select a track");
     el("musicAddLyrics").hidden = true; el("musicSeek").value = "0"; el("musicElapsed").textContent = "0:00"; el("musicDuration").textContent = "0:00";
     try { if (navigator.mediaSession) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = "none"; } } catch { /* Optional system media controls. */ }
     updateMusicControls();
@@ -819,8 +836,8 @@
     const audio = el("musicAudio"), selected = state.ready && Boolean(state.music.selected);
     el("musicPlayer").hidden = !selected;
     el("musicPlay").disabled = !selected; el("musicPrevious").disabled = !selected || state.music.tracks.length < 2; el("musicNext").disabled = !selected || state.music.tracks.length < 2;
-    el("musicPlay").textContent = audio.paused ? "播放" : "暂停";
-    el("musicRepeat").textContent = state.music.repeat === "one" ? "单曲循环" : state.music.repeat === "off" ? "播完停止" : "列表循环";
+    el("musicPlay").textContent = audio.paused ? ui("播放", "Play") : ui("暂停", "Pause");
+    el("musicRepeat").textContent = state.music.repeat === "one" ? ui("单曲循环", "Repeat one") : state.music.repeat === "off" ? "播完停止" : ui("列表循环", "Repeat all");
     el("musicRepeat").setAttribute("aria-label", `切换循环模式，当前${el("musicRepeat").textContent}`);
     updateMusicPosition();
     try { if (navigator.mediaSession) navigator.mediaSession.playbackState = selected ? audio.paused ? "paused" : "playing" : "none"; } catch { /* Optional system media controls. */ }
@@ -926,9 +943,9 @@
     const plan = payload?.plan, container = el("taskGroups"), opened = new Map(Array.from(container.children).map(card => [card.dataset.group, card.open])); container.replaceChildren();
     const sync = state.library?.planSync;
     el("planMode").hidden = el("planNotice").hidden = !plan?.groups?.length;
-    el("planMode").textContent = sync ? "已保存 · 只读" : "本机保存";
-    el("planNotice").textContent = sync ? `保存于 ${date(sync.updatedAt)}，可离线查看。` : "勾选进度保存在这台手机。";
-    if (!plan?.groups?.length) { container.append(node("p", "还没有保存的计划。", "empty-state")); return; }
+    el("planMode").textContent = sync ? ui("已保存 · 只读", "Saved · Read only") : ui("本机保存", "Saved locally");
+    el("planNotice").textContent = sync ? `保存于 ${date(sync.updatedAt)}，可离线查看。` : ui("勾选进度保存在这台手机。", "Progress is saved on this phone.");
+    if (!plan?.groups?.length) { container.append(node("p", ui("还没有保存的计划。", "No saved plans yet."), "empty-state")); return; }
     plan.groups.forEach((group, index) => {
       const card = node("details", "", "card task-card"), heading = node("summary"); card.dataset.group = group.id; card.open = Boolean(opened.get(group.id)); heading.append(node("span", `0${index + 1}`, "task-number"), node("span", group.title)); card.append(heading);
       if (group.summary) card.append(node("p", group.summary, "muted")); const list = node("ul", "", "task-items");
@@ -942,18 +959,18 @@
   }
   function renderDevice(device) {
     const memory = device?.currentMemory || {};
-    const card = el("memoryCard"); card.replaceChildren(node("p", "上次保存的记忆体", "eyebrow"));
+    const card = el("memoryCard"); card.replaceChildren(node("p", ui("上次保存的记忆体", "Saved memory usage"), "eyebrow"));
     if (memory.status === "available" && typeof memory.usedPercent === "number" && Number.isFinite(memory.usedPercent) && memory.usedPercent >= 0 && memory.usedPercent <= 100) {
-      const value = node("p", String(memory.usedPercent), "memory-value"); value.append(node("span", "% 已用")); card.append(value);
+      const value = node("p", String(memory.usedPercent), "memory-value"); value.append(node("span", ui("% 已用", "% used"))); card.append(value);
       const track = node("div", "", "memory-track"); const fill = node("div", "", "memory-fill"); fill.style.width = `${memory.usedPercent}%`; fill.dataset.high = String(memory.usedPercent >= 95); track.append(fill); card.append(track);
       const line = node("p", "", "memory-line"); line.append(node("span", `可用 ${bytes(memory.availableBytes)}`), node("span", `总计 ${bytes(memory.totalBytes)}`)); card.append(line);
       if (memory.usedPercent >= 98) card.append(node("p", "这次保存的记忆体接近满载；离线版不读取电脑当前占用。", "small"));
-    } else card.append(node("p", "上次保存的记忆体暂时无法读取。", "muted"));
-    card.append(node("p", `电脑采样时间：${date(memory.readAt)}`, "muted small"));
-    const hardware = el("hardwareCard"); hardware.replaceChildren(node("h3", "设备信息"), node("p", `保存的硬件采样 · ${date(device?.sampledAt)}`, "muted small"));
-    if (!device?.sampledAt) { hardware.append(node("p", "还没有保存的设备资料。", "muted small")); return; }
+    } else card.append(node("p", ui("上次保存的记忆体暂时无法读取。", "No memory sample available."), "muted"));
+    card.append(node("p", ui("电脑采样时间", "Sampled") + " · " + date(memory.readAt), "muted small"));
+    const hardware = el("hardwareCard"); hardware.replaceChildren(node("h3", ui("设备信息", "Device information")), node("p", ui("保存的硬件采样", "Sampled") + " · " + date(device?.sampledAt), "muted small"));
+    if (!device?.sampledAt) { hardware.append(node("p", ui("还没有保存的设备资料。", "No saved device data."), "muted small")); return; }
     const list = node("dl", "", "hardware-list");
-    for (const [label, value] of [["电脑", device.model], ["处理器", device.cpuModel], ["显卡", (device.gpuModels || []).join(" / ")], ["已安装记忆体", bytes(device.installedMemoryBytes)]]) {
+    for (const [label, value] of [[ui("电脑", "PC"), device.model], [ui("处理器", "Processor"), device.cpuModel], [ui("显卡", "Graphics"), (device.gpuModels || []).join(" / ")], [ui("已安装记忆体", "Installed RAM"), bytes(device.installedMemoryBytes)]]) {
       if (value) list.append(node("dt", label), node("dd", value));
     }
     hardware.append(list);
@@ -976,7 +993,7 @@
       if (Array.isArray(item.highlights) && item.highlights.length) { const list = node("ul", "", "guide-highlights"); for (const highlight of item.highlights.slice(0, 8)) list.append(node("li", highlight)); wrapper.append(list); }
       guide.append(wrapper);
     }
-    if (!guide.children.length) guide.append(node("p", data.guide?.error || data.error || "还没有保存的阅读重点。", "empty-state"));
+    if (!guide.children.length) guide.append(node("p", data.guide?.error || data.error || ui("还没有保存的阅读重点。", "No highlights saved yet."), "empty-state"));
     const references = el("referenceList"); references.replaceChildren();
     for (const reference of Array.isArray(data.references?.items) ? data.references.items : []) {
       const variants = Array.isArray(reference.variants) ? reference.variants.filter(item => pathValue(item.path)) : [];
@@ -987,12 +1004,12 @@
       for (const variant of variants) { const button = node("button", variant.label || variant.language); button.type = "button"; button.disabled = !variant.available; button.addEventListener("click", () => void openDocument(variant.path, { reference })); buttons.append(button); }
       card.append(buttons); references.append(card);
     }
-    if (!references.children.length) references.append(node("p", data.references?.error || data.error || "暂无登记的参考资料。", "empty-state"));
+    if (!references.children.length) references.append(node("p", data.references?.error || data.error || ui("暂无登记的参考资料。", "No references saved yet."), "empty-state"));
     const records = el("recordList"); records.replaceChildren();
     for (const record of Array.isArray(data.records?.items) ? data.records.items : []) {
-      if (pathValue(record.path)) records.append(documentButton(record, "AI 原始记录"));
+      if (pathValue(record.path)) records.append(documentButton(record, ui("AI 原始记录", "AI logs")));
     }
-    if (!records.children.length) records.append(node("p", "AI 原始记录保存在电脑资料库中。", "muted small"));
+    if (!records.children.length) records.append(node("p", ui("AI 原始记录保存在电脑资料库中。", "AI logs are kept on the PC."), "muted small"));
   }
   function renderInbox() {
     const list = entries();
@@ -1002,7 +1019,7 @@
     for (const item of list.filter(item => entryStatus(item) === state.inbox)) {
       if (pathValue(item.path)) container.append(documentButton(item, [item.source, date(item.createdAt)].filter(Boolean).join(" · ")));
     }
-    if (!container.children.length) container.append(node("p", state.dashboard?.documents?.inbox?.error || state.dashboard?.documents?.error || (state.inbox === "archive" ? "还没有归档的阅读记录。" : state.inbox === "later" ? "稍后阅读的内容会放在这里。" : "没有待阅读的内容，先做重要的事。"), "empty-state"));
+    if (!container.children.length) container.append(node("p", state.dashboard?.documents?.inbox?.error || state.dashboard?.documents?.error || (state.inbox === "archive" ? ui("还没有归档的阅读记录。", "No archived items.") : state.inbox === "later" ? ui("稍后阅读的内容会放在这里。", "Items saved for later appear here.") : ui("没有待阅读的内容，先做重要的事。", "No unread items.")), "empty-state"));
   }
 
   function closeReader(pop = false) {
@@ -1026,7 +1043,7 @@
     if (push && !old) history.pushState({ phoneReader: true }, "", window.location.href);
     el("readerScreen").hidden = false; document.body.dataset.reading = "true";
     el("main").inert = true; el("bottomNav").inert = true; el("appHeader").inert = true;
-    el("readerScreen").scrollTop = 0; el("readerScreen").focus(); el("readerTitle").textContent = "正在打开…"; el("readerMeta").textContent = "";
+    el("readerScreen").scrollTop = 0; el("readerScreen").focus(); el("readerTitle").textContent = ui("正在打开…", "Opening…"); el("readerMeta").textContent = "";
     el("readerContent").replaceChildren(); el("readerHeadings").replaceChildren(); el("readerContents").hidden = true; notice("readerNotice", "正在打开本机文档…"); updateReaderControls();
     try {
       const file = await api(`document?path=${encodeURIComponent(path)}`);
@@ -1205,7 +1222,21 @@
   }
 
   el("refreshButton").addEventListener("click", () => void refresh());
-  el("openMaterials").addEventListener("click", () => selectTab("materials"));
+  el("openMaterials").addEventListener("click", () => {
+    if (state.tab === "more" && !history.state?.phoneMaterials) history.pushState({phoneMaterials:true}, "");
+    selectTab("materials");
+  });
+  el("materialsBack").addEventListener("click", () => {
+    if (history.state?.phoneMaterials) history.back();
+    else selectTab("more");
+  });
+  el("openReports").addEventListener("click", () => void openComputerWork("documents"));
+  el("transferBack").addEventListener("click", () => {
+    if (history.state?.phoneTransfer) history.back();
+    else selectTab("more");
+  });
+  el("openArticles").addEventListener("click", () => void openComputerWork("articles"));
+  el("openReview").addEventListener("click", () => void openComputerWork("review"));
   el("openComputerPlan").addEventListener("click", () => void openComputerWork("plan"));
   el("phoneSettings").addEventListener("toggle", () => void loadSavedIdeaExports());
   el("importButton").addEventListener("click", () => el("dataFile").click());
@@ -1255,7 +1286,25 @@
   el("readerRead").addEventListener("click", () => void moveReader("read"));
   el("fontSmaller").addEventListener("click", () => setFont(state.font - 2));
   el("fontLarger").addEventListener("click", () => setFont(state.font + 2));
-  window.addEventListener("popstate", () => closeReader(false));
+  window.addEventListener("console-phone-language", () => {
+    el("connectionLabel").textContent = navigator.serviceWorker?.controller ? ui("可离线使用", "Offline ready") : ui("手机版", "Mobile");
+    if (state.dashboard) {
+      renderPlan(state.dashboard.plan);
+      renderDevice(state.dashboard.device);
+      renderDocuments();
+    }
+    if (state.music.loaded) renderMusicTracks();
+    if (!el("transferLaunchLink").hidden) el("transferLaunchLink").textContent = connectionLabel(transferDestination) + " ↗";
+    if (rememberedTransferAddress) renderTransferConnection(rememberedTransferAddress);
+    void updateStorageNotice();
+    if (!state.updatePending && !state.updatePromise) notice("updateNotice");
+  });
+  window.addEventListener("popstate", () => {
+    if (state.reader) closeReader(false);
+    else if (state.tab === "transfer" && !el("transferBack").hidden && !history.state?.phoneTransfer) selectTab("more");
+    else if (state.tab === "materials" && !history.state?.phoneMaterials) selectTab("more");
+    else if (state.tab === "more" && history.state?.phoneMaterials) selectTab("materials");
+  });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { void maybeReloadUpdate(); void checkUpdate({ automatic: true }); } });
   window.addEventListener("online", () => void checkUpdate({ automatic: true }));
   if (TASK_SYNC_ENABLED) {

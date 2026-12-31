@@ -34,3 +34,9 @@ body[data-phone-tab=more] .toolbar {float:right;margin:0}
 .transfer-launcher #transferRemembered:not([hidden]) {order:-1;border-top:0;padding-top:0;margin:0 0 10px}
 .transfer-launcher:has(#transferRemembered:not([hidden])) > p:first-child {display:none}
 .transfer-launcher #transferRememberedOpen {flex-grow:1}
+.phone-language {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:15px;clear:both;padding:5px 10px 5px 14px;margin-bottom:12px;border-radius:16px;background:var(--panel);border:1px solid var(--line)}
+#phoneLanguage {font:inherit;font-size:16px;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:5px 8px}
+.more-back {display:inline-flex;align-items:center;gap:7px;min-height:44px;padding-inline:5px 8px;font-size:15px;font-weight:600}
+.more-back::before {content:"";width:9px;height:9px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(45deg)}
+.more-back[hidden] {display:none}
+html[lang=en] #phoneDialogue .dialogue-list-tools {grid-template-columns:minmax(0,1fr) 126px}

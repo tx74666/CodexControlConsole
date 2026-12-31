@@ -51,6 +51,30 @@ await test("sender reserves synchronously and rejects unofficial or public desti
   const unofficial = surface("http://localhost:4000/"), official = surface("https://tx74666.github.io/codex-console/"); let opens = 0;
   unofficial.window.open = official.window.open = () => { opens++; return {}; }; assert.throws(() => unofficial.api.createSender({ getAddress: () => "http://192.168.1.20:8899/" }).reserve(), /正式手机/); assert.throws(() => official.api.createSender({ getAddress: () => "https://example.com/" }).reserve(), /同 Wi-Fi/); assert.equal(opens, 0);
 });
+await test("HTTPS handoff binds the exact origin and rejects an HTTP reply from the same host", async () => {
+  const h = local(); await h.ready;
+  const origin = "https://codex-012345abcdef.local:8899";
+  assert.equal(h.api.targetAddress("https://192.168.1.20:8899/").origin, "https://192.168.1.20:8899");
+  for (const value of [origin + "/?token=x", origin + "/#pair=123456", "https://codex-012345abcdef.local.evil.test/",
+    "https://user@192.168.1.20/", "https://127.0.0.1/", "ftp://192.168.1.20/"]) assert.throws(() => h.api.targetAddress(value));
+  const payloads = [], popup = { location: {href:"about:blank"}, postMessage(message, target) { payloads.push({message, target}); } };
+  h.window.open = () => popup;
+  const sender = h.api.createSender({ getAddress: () => origin + "/?tab=transfer", buildExport:h.local.buildExport,
+    markAttempted:h.local.markAttempted, saveReceipt:h.local.saveReceipt });
+  const reserved = sender.reserve(), sending = sender.send(reserved, h.ideaId, 1);
+  await until(() => popup.location.href !== "about:blank");
+  assert.equal(new URL(popup.location.href).origin, origin);
+  const ready = {protocol:"codex-console-idea-handoff-v1", type:"ready", nonce:reserved.nonce, challenge:randomUUID()};
+  h.message({source:popup, origin:origin.replace("https:", "http:"), data:ready});
+  await flush(); assert.equal(payloads.length, 0);
+  h.message({source:popup, origin, data:ready});
+  await until(() => payloads.length === 1);
+  assert.equal(payloads[0].target, origin);
+  const exported = await h.local.buildPendingExport(h.ideaId);
+  assert.equal(exported.destinationOrigin, origin);
+  h.message({source:popup, origin, data:{...ready, type:"receipt", receipt:receipt(exported)}});
+  await sending;
+});
 await test("paired LAN HTTP receiver works without SubtleCrypto and accepts only exact opener origin nonce and challenge", async () => {
   const h = local(); await h.ready; const exported = await h.local.buildExport(h.ideaId, 1), nonce = randomUUID(), calls = [], replies = [], opened = [], opener = { postMessage(message, origin) { replies.push({ message, origin }); } }, httpCrypto = { getRandomValues: crypto.getRandomValues };
   const lan = surface(`http://192.168.1.20:8899/mobile.html?ideaHandoff=${nonce}`, { crypto: httpCrypto, async fetch(url, config) { calls.push({ url, config }); return { ok: true, json: async () => receipt(exported) }; } }); lan.window.opener = opener; let paired = false;
